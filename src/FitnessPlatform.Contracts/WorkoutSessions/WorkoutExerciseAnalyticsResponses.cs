@@ -1,5 +1,7 @@
 namespace FitnessPlatform.Contracts.WorkoutSessions;
 
+public sealed record WorkoutPersonalRecordExerciseResponse(Guid ExerciseId, string ExerciseName);
+
 public sealed record WorkoutExercisePersonalRecordsResponse(
     Guid ExerciseId,
     decimal? MaxWeightKg,

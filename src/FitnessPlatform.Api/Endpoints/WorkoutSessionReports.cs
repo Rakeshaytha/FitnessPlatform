@@ -111,6 +111,34 @@ public static partial class WorkoutSessionEndpoints
         return Results.Ok(WorkoutSessionResponseMapper.MapSessionSummaryResponse(session));
     }
 
+    private static async Task<IResult> GetPersonalRecordExercisesAsync(
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId(httpContext);
+        if (!userId.HasValue)
+        {
+            return Results.Unauthorized();
+        }
+
+        var profileId = await GetMemberProfileIdAsync(db, userId.Value, cancellationToken);
+        if (!profileId.HasValue)
+        {
+            return Results.NotFound(new { Error = "Member profile not found." });
+        }
+
+        var exercises = await CompletedExerciseHistory(db, profileId.Value)
+            .Where(x => x.Sets.Any(set => set.Status == WorkoutSessionSetStatuses.Completed))
+            .Select(x => new { x.ExerciseId, ExerciseName = x.Exercise.Name })
+            .Distinct()
+            .OrderBy(x => x.ExerciseName).ThenBy(x => x.ExerciseId)
+            .Select(x => new WorkoutPersonalRecordExerciseResponse(x.ExerciseId, x.ExerciseName))
+            .ToListAsync(cancellationToken);
+
+        return Results.Ok(exercises);
+    }
+
     private static async Task<IResult> GetWorkoutPersonalRecordsAsync(
         Guid exerciseId,
         HttpContext httpContext,
@@ -134,7 +162,7 @@ public static partial class WorkoutSessionEndpoints
             return Results.NotFound(new { Error = "Member profile not found." });
         }
 
-        var records = await CompletedExerciseHistory(db, profileId.Value, exerciseId)
+        var records = await CompletedExerciseHistory(db, profileId.Value).Where(x => x.ExerciseId == exerciseId)
             .SelectMany(x => x.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed))
             .GroupBy(x => x.WorkoutSessionExercise.ExerciseId)
             .Select(x => new WorkoutExercisePersonalRecordsResponse(
@@ -172,7 +200,7 @@ public static partial class WorkoutSessionEndpoints
             return Results.NotFound(new { Error = "Member profile not found." });
         }
 
-        var exercise = await CompletedExerciseHistory(db, profileId.Value, exerciseId)
+        var exercise = await CompletedExerciseHistory(db, profileId.Value).Where(x => x.ExerciseId == exerciseId)
             .OrderByDescending(x => x.WorkoutSession.CompletedAtUtc)
             .ThenByDescending(x => x.CompletedAtUtc).ThenByDescending(x => x.Id)
             .Include(x => x.Sets)
@@ -201,10 +229,10 @@ public static partial class WorkoutSessionEndpoints
     }
 
     private static IQueryable<WorkoutSessionExercise> CompletedExerciseHistory(
-        FitnessPlatformDbContext db, Guid profileId, Guid exerciseId)
+        FitnessPlatformDbContext db, Guid profileId)
     {
         return db.Set<WorkoutSessionExercise>().AsNoTracking().Where(x =>
-            x.ExerciseId == exerciseId && x.Status == WorkoutSessionExerciseStatuses.Completed &&
+            x.Status == WorkoutSessionExerciseStatuses.Completed &&
             x.WorkoutSession.UserProfileId == profileId &&
             x.WorkoutSession.Status == WorkoutSessionStatuses.Completed);
     }

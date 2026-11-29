@@ -1,0 +1,159 @@
+@page "/workout/records"
+@rendermode InteractiveServer
+@using System.Net
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+
+<PageTitle>Personal Records | FitnessPlatform</PageTitle>
+
+<section class="records">
+    <h1>Personal records</h1>
+
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+
+    @if (!ready)
+    {
+        <p role="status">Loading personal records…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in on the Workout page</a> to see your records.</p>
+    }
+    else if (exercises is null)
+    {
+        <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
+    }
+    else if (exercises.Count == 0)
+    {
+        <p>Complete a workout with recorded sets to see your personal records.</p>
+        <a class="btn btn-primary" href="workout">Go to workout</a>
+    }
+    else
+    {
+        <section class="record-card" aria-label="Exercise records">
+            <label for="record-exercise">Exercise</label>
+            <select id="record-exercise" class="form-select" disabled="@busy" @bind="exerciseId" @bind:after="SelectExerciseAsync">
+                @foreach (var exercise in exercises)
+                {
+                    <option value="@exercise.ExerciseId">@exercise.ExerciseName</option>
+                }
+            </select>
+
+            @if (busy && record is null)
+            {
+                <p role="status">Loading exercise records…</p>
+            }
+            else if (record is { } result)
+            {
+                <dl class="record-metrics">
+                    @if (result.MaxWeightKg is decimal weight)
+                    {
+                        <div><dt>Heaviest set</dt><dd>@weight.ToString("0.###") kg</dd></div>
+                    }
+                    @if (result.MaxReps is int reps)
+                    {
+                        <div><dt>Most reps in a set</dt><dd>@reps</dd></div>
+                    }
+                    @if (result.MaxSetVolumeKg is decimal volume)
+                    {
+                        <div><dt>Highest set volume</dt><dd>@volume.ToString("0.###") kg</dd></div>
+                    }
+                    @if (result.MaxDurationSeconds is int duration)
+                    {
+                        <div><dt>Longest set</dt><dd>@duration s</dd></div>
+                    }
+                    @if (result.MaxDistanceMeters is decimal distance)
+                    {
+                        <div><dt>Farthest set</dt><dd>@distance.ToString("0.##") m</dd></div>
+                    }
+                </dl>
+            }
+            else if (error is not null)
+            {
+                <button class="btn btn-outline-primary" @onclick="SelectExerciseAsync">Try again</button>
+            }
+            else
+            {
+                <p role="status">No records are available for this exercise.</p>
+            }
+        </section>
+    }
+</section>
+
+@code {
+    private const string Sessions = "api/member/workout-sessions";
+    private bool ready;
+    private bool signedIn;
+    private bool busy;
+    private Guid exerciseId;
+    private string? error;
+    private List<WorkoutPersonalRecordExerciseResponse>? exercises;
+    private WorkoutExercisePersonalRecordsResponse? record;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        await LoadAsync();
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        signedIn = await Api.RestoreAsync();
+        if (!signedIn) return;
+
+        exercises = await Api.SendAsync<List<WorkoutPersonalRecordExerciseResponse>>(
+            HttpMethod.Get, Sessions + "/personal-records/exercises");
+        if (exercises is { Count: > 0 })
+        {
+            exerciseId = exercises[0].ExerciseId;
+            await FetchRecordAsync();
+        }
+    });
+
+    private Task SelectExerciseAsync() => RunAsync(FetchRecordAsync);
+
+    private async Task FetchRecordAsync()
+    {
+        record = null;
+        record = await Api.SendAsync<WorkoutExercisePersonalRecordsResponse>(
+            HttpMethod.Get, $"{Sessions}/exercises/{exerciseId}/personal-records");
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+
+        busy = true;
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            exercises = null;
+            record = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "Personal records could not be loaded. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

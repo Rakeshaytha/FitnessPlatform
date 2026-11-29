@@ -40,6 +40,13 @@ public static partial class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status404NotFound);
 
+        memberGroup.MapGet("/personal-records/exercises", GetPersonalRecordExercisesAsync)
+            .WithName("GetWorkoutPersonalRecordExercises")
+            .Produces<List<WorkoutPersonalRecordExerciseResponse>>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+
         memberGroup.MapGet("/exercises/{exerciseId:guid}/personal-records", GetWorkoutPersonalRecordsAsync)
             .WithName("GetWorkoutPersonalRecords")
             .Produces<WorkoutExercisePersonalRecordsResponse>()

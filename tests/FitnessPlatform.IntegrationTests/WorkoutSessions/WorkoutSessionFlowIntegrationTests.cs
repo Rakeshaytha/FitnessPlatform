@@ -93,6 +93,13 @@ public sealed class WorkoutSessionFlowIntegrationTests
         Assert.Equal(1, filtered.TotalRecords);
         Assert.Single(filtered.Sessions);
 
+        var recordExercisesRoute = $"{WorkoutSessionExecutionTestData.Route}/personal-records/exercises";
+        var recordExercises = await client.GetFromJsonAsync<List<WorkoutPersonalRecordExerciseResponse>>(recordExercisesRoute);
+        Assert.NotNull(recordExercises);
+        var recordExercise = Assert.Single(recordExercises);
+        Assert.Equal(first.ExerciseId, recordExercise.ExerciseId);
+        Assert.Equal(first.ExerciseName, recordExercise.ExerciseName);
+
         var analytics = $"{WorkoutSessionExecutionTestData.Route}/exercises/{first.ExerciseId}";
         var records = await client.GetFromJsonAsync<WorkoutExercisePersonalRecordsResponse>($"{analytics}/personal-records");
         Assert.NotNull(records);
@@ -107,6 +114,10 @@ public sealed class WorkoutSessionFlowIntegrationTests
         using var other = WorkoutSessionTestData.CreateClient(factory);
         var member = await WorkoutSessionTestData.CreateMemberAsync(factory, createProfile: true);
         await WorkoutSessionTestData.AuthenticateAsync(other, member.Email);
+        var otherExercises = await other.GetFromJsonAsync<List<WorkoutPersonalRecordExerciseResponse>>(recordExercisesRoute);
+        Assert.NotNull(otherExercises);
+        Assert.Empty(otherExercises);
+
         using var hiddenSummary = await other.GetAsync($"{root}/summary");
         using var hiddenRecords = await other.GetAsync($"{analytics}/personal-records");
         using var hiddenProgression = await other.GetAsync($"{analytics}/progression");
