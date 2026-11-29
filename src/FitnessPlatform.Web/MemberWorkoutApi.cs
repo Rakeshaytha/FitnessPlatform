@@ -1,0 +1,109 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
+
+namespace FitnessPlatform.Web;
+
+internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage storage)
+{
+    private const string StorageKey = "fitness-member-login";
+    private string? token;
+
+    public async Task<bool> RestoreAsync()
+    {
+        try
+        {
+            var saved = await storage.GetAsync<MemberLogin>(StorageKey);
+            if (saved.Success && saved.Value is { } login && login.ExpiresAtUtc > DateTime.UtcNow)
+            {
+                token = login.AccessToken;
+                return true;
+            }
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            // A token protected with a previous server key can no longer be restored.
+        }
+
+        await SignOutAsync();
+        return false;
+    }
+
+    public async Task SignInAsync(FitnessPlatform.Contracts.Authentication.LoginRequest login)
+    {
+        var result = await SendAsync<FitnessPlatform.Contracts.Authentication.LoginResponse>(
+            HttpMethod.Post, "api/auth/login", login, authenticate: false);
+        if (result is null || !result.Roles.Contains("Member", StringComparer.Ordinal))
+        {
+            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, "Sign in with a member account.");
+        }
+
+        await storage.SetAsync(StorageKey, new MemberLogin(result.AccessToken, result.ExpiresAtUtc));
+        token = result.AccessToken;
+    }
+
+    public async Task SignOutAsync()
+    {
+        token = null;
+        await storage.DeleteAsync(StorageKey);
+    }
+
+    public async Task<T?> SendAsync<T>(
+        HttpMethod method, string path, object? body = null, bool allowMissing = false, bool authenticate = true)
+        where T : class
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (authenticate)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        using var response = await http.SendAsync(request);
+        if (response.StatusCode == HttpStatusCode.NoContent ||
+            (allowMissing && response.StatusCode == HttpStatusCode.NotFound))
+        {
+            return null;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            string? code = null;
+            string? error = null;
+            try
+            {
+                var details = await response.Content.ReadFromJsonAsync<ApiError>();
+                code = details?.Code;
+                error = details?.Error;
+            }
+            catch (JsonException)
+            {
+                // Some API responses have no JSON error body.
+            }
+            catch (NotSupportedException)
+            {
+                // Keep the HTTP status available to the caller.
+            }
+
+            throw new WorkoutApiException(response.StatusCode, code,
+                error ?? (authenticate ? "The workout request could not be completed." : "Sign-in failed."));
+        }
+
+        return await response.Content.ReadFromJsonAsync<T>();
+    }
+
+    private sealed record MemberLogin(string AccessToken, DateTime ExpiresAtUtc);
+    private sealed record ApiError(string? Code, string? Error);
+}
+
+internal sealed class WorkoutApiException(HttpStatusCode status, string? code, string message) : Exception(message)
+{
+    public HttpStatusCode Status { get; } = status;
+    public string? Code { get; } = code;
+}

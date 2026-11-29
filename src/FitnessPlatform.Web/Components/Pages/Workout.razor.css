@@ -1,0 +1,43 @@
+.workout {
+    max-width: 68rem;
+    margin: 0 auto;
+    padding: 1.25rem 0 3rem;
+    color: #17263a;
+}
+.workout-header, .workout-actions, .workout-set, .workout-set-inputs fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+}
+.workout-header { justify-content: space-between; margin-bottom: .75rem; }
+.workout h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.05em; font-weight: 750; }
+.workout h2 { font-size: 1.35rem; font-weight: 700; margin-bottom: .25rem; }
+.workout-card {
+    background: #fff;
+    border: 1px solid #dce4ed;
+    border-radius: 1rem;
+    padding: clamp(1rem, 3vw, 1.65rem);
+    margin-bottom: 1rem;
+}
+.workout-login { max-width: 28rem; display: grid; gap: .85rem; }
+.workout-login .btn { justify-self: start; }
+.workout-card label { font-weight: 600; }
+.workout-meta { margin: 0 0 .25rem; color: #506074; }
+.workout-state {
+    display: inline-block;
+    padding: .3rem .65rem;
+    border-radius: 1rem;
+    background: #e9f0f8;
+    color: #284b70;
+    font-weight: 650;
+}
+.workout-set { border-top: 1px solid #e5eaf0; padding: .85rem 0; }
+.workout-set-inputs fieldset { align-items: end; padding: 0; margin: 0; border: 0; }
+.workout-set-inputs input { width: 7rem; }
+.workout-plan { list-style: none; padding: 0; margin: .85rem 0; }
+.workout-plan li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding: .65rem 0; border-bottom: 1px solid #e5eaf0; }
+.workout-plan span { color: #506074; }
+.workout-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin-top: 1rem; }
+.workout-stats div { background: #eef4fa; border-radius: .65rem; padding: .85rem; }
+.workout-stats dd { margin: 0; font-size: 1.35rem; font-weight: 700; }

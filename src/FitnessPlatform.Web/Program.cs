@@ -1,3 +1,4 @@
+using FitnessPlatform.Web;
 using FitnessPlatform.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -5,6 +6,14 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+
+builder.Services.AddHttpClient<MemberWorkoutApi>(client =>
+{
+    var apiBaseUrl = builder.Configuration["FitnessApi:BaseUrl"]
+        ?? "https://localhost:7278/";
+    client.BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(20);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 var app = builder.Build();
 

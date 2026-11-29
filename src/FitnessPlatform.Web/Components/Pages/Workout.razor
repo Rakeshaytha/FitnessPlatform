@@ -1,0 +1,422 @@
+@page "/workout"
+@rendermode InteractiveServer
+@using System.Net
+@using FitnessPlatform.Contracts.Authentication
+@using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
+@using FitnessPlatform.Contracts.WorkoutPlans
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<PageTitle>Workout | FitnessPlatform</PageTitle>
+
+<section class="workout">
+    <header class="workout-header">
+        <h1>Workout</h1>
+        @if (signedIn)
+        {
+            <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="SignOutAsync">Sign out</button>
+        }
+    </header>
+
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+    @if (!ready)
+    {
+        <p role="status">Loading your workout…</p>
+    }
+    else if (!signedIn)
+    {
+        <form class="workout-card workout-login" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+            <h2>Member sign-in</h2>
+            <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
+            <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
+            <button class="btn btn-primary" disabled="@busy">Sign in</button>
+        </form>
+    }
+    else if (session is { } current)
+    {
+        <section class="workout-card">
+            <div class="workout-header">
+                <div>
+                    <p class="workout-meta">@current.Session.WorkoutPlanName</p>
+                    <h2>@current.Session.WorkoutDayName</h2>
+                </div>
+                <span class="workout-state">@StatusLabel(current.Session.Status)</span>
+            </div>
+            <p>@current.Session.CompletedExercises of @current.Exercises.Count exercises completed</p>
+            <div class="workout-actions">
+                @if (current.Session.Status == "Paused")
+                {
+                    <button class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button>
+                }
+                @if (current.Session.Status == "InProgress")
+                {
+                    <button class="btn btn-outline-secondary" disabled="@busy" @onclick='() => MoveSessionAsync("pause")'>Pause</button>
+                    <button class="btn btn-primary" disabled="@(busy || !CanFinish(current))" @onclick='() => MoveSessionAsync("complete")'>Finish workout</button>
+                }
+                @if (current.Session.Status is "InProgress" or "Paused")
+                {
+                    @if (confirmCancel)
+                    {
+                        <button class="btn btn-outline-danger" disabled="@busy" @onclick='() => MoveSessionAsync("cancel")'>Confirm cancellation</button>
+                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => confirmCancel = false">Keep workout</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => confirmCancel = true">Cancel workout</button>
+                    }
+                }
+            </div>
+        </section>
+
+        @if (current.Session.Status is "Completed" or "Cancelled")
+        {
+            <section class="workout-card">
+                <h2>Workout summary</h2>
+                @if (summary is { } result)
+                {
+                    <dl class="workout-stats">
+                        <div><dt>Completed sets</dt><dd>@result.CompletedSets</dd></div>
+                        <div><dt>Active time</dt><dd>@FormatDuration(result.TotalDurationSeconds)</dd></div>
+                        <div><dt>Volume</dt><dd>@result.TotalVolumeKg.ToString("0.##") kg</dd></div>
+                    </dl>
+                }
+                else
+                {
+                    <button class="btn btn-outline-secondary" disabled="@busy" @onclick="RefreshSummaryAsync">Load summary</button>
+                }
+                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="LoadWorkoutAsync">Back to plan</button>
+            </section>
+        }
+        else
+        {
+            <div class="workout-exercises">
+                @foreach (var exercise in current.Exercises)
+                {
+                    <section class="workout-card" @key="exercise.Id">
+                        <div class="workout-header">
+                            <div>
+                                <h2>@exercise.ExerciseName</h2>
+                                <p class="workout-meta">@exercise.PlannedSets sets · @exercise.PlannedReps reps</p>
+                            </div>
+                            <span class="workout-state">@StatusLabel(exercise.Status)</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(exercise.PlannedNotes))
+                        {
+                            <p>@exercise.PlannedNotes</p>
+                        }
+                        @foreach (var set in exercise.Sets)
+                        {
+                            <div class="workout-set" @key="set.Id">
+                                <strong>Set @set.SetNumber</strong>
+                                @if (set.Status == "Pending" && exercise.Status == "InProgress")
+                                {
+                                    var draft = DraftFor(set);
+                                    <form class="workout-set-inputs" @onsubmit="() => CompleteSetAsync(exercise.Id, set.Id, draft)" @onsubmit:preventDefault>
+                                        <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
+                                            <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
+                                            <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step="0.001" @bind="draft.Weight" /></label>
+                                            <label>Duration (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Duration" /></label>
+                                            <label>Distance (m) <input class="form-control" type="number" min="0" max="500000" step="0.01" @bind="draft.Distance" /></label>
+                                            <button class="btn btn-primary">Record set</button>
+                                            <button type="button" class="btn btn-outline-secondary" @onclick='() => SkipSetAsync(exercise.Id, set.Id)'>Skip set</button>
+                                        </fieldset>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span>@StatusLabel(set.Status)</span>
+                                    @if (set.ActualReps is int reps) { <span>@reps reps</span> }
+                                    @if (set.ActualWeightKg is decimal weight) { <span>@weight kg</span> }
+                                    @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
+                                    @if (set.ActualDistanceMeters is decimal distance) { <span>@distance m</span> }
+                                }
+                            </div>
+                        }
+                        @if (current.Session.Status == "InProgress" && exercise.Status is "Pending" or "InProgress")
+                        {
+                            <div class="workout-actions">
+                                @if (exercise.Status == "Pending")
+                                {
+                                    <button class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'>Start exercise</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-outline-primary" disabled="@busy" @onclick="() => AddSetAsync(exercise.Id)">Add set</button>
+                                    <button class="btn btn-primary" disabled="@(busy || exercise.CompletedSets == 0 || exercise.PendingSets != 0)" @onclick='() => MoveExerciseAsync(exercise.Id, "complete")'>Finish exercise</button>
+                                }
+                                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => SkipExerciseAsync(exercise.Id)">Skip exercise</button>
+                            </div>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    }
+    else if (plan is { } assigned)
+    {
+        <section class="workout-card">
+            <h2>@assigned.Assignment.WorkoutPlanName</h2>
+            @if (assigned.Days.Count == 0)
+            {
+                <p>Your assigned plan has no workout days.</p>
+            }
+            else
+            {
+                <label>Training day
+                    <select class="form-select" disabled="@busy" @bind="selectedDay">
+                        @foreach (var day in assigned.Days.OrderBy(x => x.DayNumber))
+                        {
+                            <option value="@day.Id">Day @day.DayNumber · @day.Name</option>
+                        }
+                    </select>
+                </label>
+                @if (assigned.Days.FirstOrDefault(x => x.Id == selectedDay) is { } dayDetails)
+                {
+                    @if (dayDetails.IsRestDay)
+                    {
+                        <p>This is a rest day.</p>
+                    }
+                    else
+                    {
+                        <ul class="workout-plan">
+                            @foreach (var exercise in dayDetails.Exercises)
+                            {
+                                <li>@exercise.ExerciseName <span>@exercise.Sets sets · @exercise.Reps reps</span></li>
+                            }
+                        </ul>
+                        <button class="btn btn-primary" disabled="@(busy || dayDetails.Exercises.Count == 0)" @onclick="StartWorkoutAsync">Start workout</button>
+                    }
+                }
+            }
+        </section>
+    }
+    else
+    {
+        <section class="workout-card">
+            <h2>@(error is null ? "No assigned workout" : "Workout unavailable")</h2>
+            @if (error is null) { <p>Your training plan will appear here when one is assigned.</p> }
+            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="LoadWorkoutAsync">Refresh</button>
+        </section>
+    }
+</section>
+
+@code {
+    private const string Sessions = "api/member/workout-sessions";
+    private string email = "";
+    private string password = "";
+    private string? error;
+    private bool ready;
+    private bool busy;
+    private bool signedIn;
+    private bool confirmCancel;
+    private Guid selectedDay;
+    private MemberWorkoutPlanDetailResponse? plan;
+    private WorkoutSessionDetailResponse? session;
+    private WorkoutSessionSummaryResponse? summary;
+    private readonly Dictionary<Guid, SetDraft> drafts = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RunAsync(async () =>
+        {
+            signedIn = await Api.RestoreAsync();
+            if (signedIn) await LoadAsync();
+        });
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task SignInAsync() => RunAsync(async () =>
+    {
+        var login = new LoginRequest { Email = email.Trim(), Password = password };
+        password = "";
+        await Api.SignInAsync(login);
+        signedIn = true;
+        await LoadAsync();
+    });
+
+    private Task SignOutAsync() => RunAsync(ClearSignInAsync);
+
+    private async Task ClearSignInAsync()
+    {
+        signedIn = false;
+        session = null;
+        plan = null;
+        summary = null;
+        confirmCancel = false;
+        drafts.Clear();
+        await Api.SignOutAsync();
+    }
+
+    private Task LoadWorkoutAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        var active = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Get, Sessions + "/active");
+        session = active;
+        summary = null;
+        confirmCancel = false;
+        if (active is not null) return;
+
+        drafts.Clear();
+        plan = await Api.SendAsync<MemberWorkoutPlanDetailResponse>(
+            HttpMethod.Get, "api/member/workout-plans/active/details", allowMissing: true);
+        selectedDay = plan?.Days.OrderBy(x => x.DayNumber).FirstOrDefault(x => !x.IsRestDay)?.Id
+            ?? plan?.Days.FirstOrDefault()?.Id ?? Guid.Empty;
+    }
+
+    private Task StartWorkoutAsync() => RunAsync(async () =>
+    {
+        if (plan is null || selectedDay == Guid.Empty) return;
+
+        await using var zoneModule = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+        var zone = await zoneModule.InvokeAsync<string>("timeZone");
+        session = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, Sessions + "/start",
+            new StartWorkoutSessionRequest
+            {
+                MemberWorkoutPlanAssignmentId = plan.Assignment.Id,
+                WorkoutPlanDayId = selectedDay,
+                TimeZoneId = zone
+            });
+    }, refreshOnConflict: true);
+
+    private Task MoveSessionAsync(string action) => MutateAsync(action,
+        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion });
+
+    private Task MoveExerciseAsync(Guid id, string action) => MutateAsync($"exercises/{id}/{action}",
+        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion });
+
+    private Task SkipExerciseAsync(Guid id) => MutateAsync($"exercises/{id}/skip",
+        current => new SkipWorkoutSessionExerciseRequest { RowVersion = current.Session.RowVersion });
+
+    private Task AddSetAsync(Guid exerciseId) => MutateAsync($"exercises/{exerciseId}/sets",
+        current => new AddWorkoutSessionSetRequest { RowVersion = current.Session.RowVersion });
+
+    private Task SkipSetAsync(Guid exerciseId, Guid setId) => MutateAsync($"exercises/{exerciseId}/sets/{setId}/skip",
+        current => new SkipWorkoutSessionSetRequest { RowVersion = current.Session.RowVersion }, setId);
+
+    private Task CompleteSetAsync(Guid exerciseId, Guid setId, SetDraft draft) =>
+        MutateAsync($"exercises/{exerciseId}/sets/{setId}/complete",
+            current =>
+            {
+                var set = current.Exercises.Single(x => x.Id == exerciseId).Sets.Single(x => x.Id == setId);
+                return new CompleteWorkoutSessionSetRequest
+                {
+                    RowVersion = current.Session.RowVersion,
+                    ActualReps = draft.Reps,
+                    ActualWeightKg = draft.Weight,
+                    ActualDurationSeconds = draft.Duration,
+                    ActualDistanceMeters = draft.Distance,
+                    ActualRestSeconds = set.ActualRestSeconds,
+                    Rpe = set.Rpe,
+                    Notes = set.Notes
+                };
+            }, setId);
+
+    private Task MutateAsync(string path, Func<WorkoutSessionDetailResponse, object> request, Guid? draftId = null) =>
+        RunAsync(async () =>
+        {
+            if (session is not { } current) return;
+            var updated = await Api.SendAsync<WorkoutSessionDetailResponse>(
+                HttpMethod.Post, $"{Sessions}/{current.Session.Id}/{path}", request(current));
+            if (updated is null) return;
+
+            session = updated;
+            if (draftId is Guid id) drafts.Remove(id);
+            confirmCancel = false;
+            if (updated.Session.Status is "Completed" or "Cancelled") await LoadSummaryAsync();
+        }, refreshOnConflict: true);
+
+    private Task RefreshSummaryAsync() => RunAsync(LoadSummaryAsync);
+
+    private async Task LoadSummaryAsync()
+    {
+        if (session is not null)
+        {
+            summary = await Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get, $"{Sessions}/{session.Session.Id}/summary");
+        }
+    }
+
+    private async Task RunAsync(Func<Task> operation, bool refreshOnConflict = false)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await operation();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized && signedIn)
+        {
+            await ClearSignInAsync();
+            error = "Your sign-in expired. Sign in again to resume your workout.";
+        }
+        catch (WorkoutApiException problem) when (refreshOnConflict &&
+            problem.Code is "CONCURRENCY_CONFLICT" or "UNFINISHED_WORKOUT_SESSION_EXISTS")
+        {
+            try
+            {
+                if (session is { } current)
+                {
+                    session = await Api.SendAsync<WorkoutSessionDetailResponse>(
+                        HttpMethod.Get, $"{Sessions}/{current.Session.Id}");
+                    error = "The workout changed. Review the refreshed session before retrying.";
+                }
+                else
+                {
+                    await LoadAsync();
+                    error = "An existing workout was loaded.";
+                }
+            }
+            catch (Exception refreshError) when (refreshError is WorkoutApiException or HttpRequestException or TaskCanceledException)
+            {
+                error = "The workout changed, but it could not be refreshed. Try again.";
+            }
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "The workout service could not be reached. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private SetDraft DraftFor(WorkoutSessionSetResponse set)
+    {
+        if (!drafts.TryGetValue(set.Id, out var draft))
+        {
+            draft = new SetDraft { Reps = set.ActualReps, Weight = set.ActualWeightKg,
+                Duration = set.ActualDurationSeconds, Distance = set.ActualDistanceMeters };
+            drafts.Add(set.Id, draft);
+        }
+
+        return draft;
+    }
+
+    private static bool CanFinish(WorkoutSessionDetailResponse current) =>
+        current.Session.CompletedExercises > 0 && current.Exercises.All(x => x.Status is "Completed" or "Skipped");
+
+    private static string StatusLabel(string status) => status == "InProgress" ? "In progress" : status;
+
+    private static string FormatDuration(int? seconds) =>
+        seconds is int value ? $"{value / 60}m {value % 60}s" : "—";
+
+    private sealed class SetDraft
+    {
+        public int? Reps { get; set; }
+        public decimal? Weight { get; set; }
+        public int? Duration { get; set; }
+        public decimal? Distance { get; set; }
+    }
+}
