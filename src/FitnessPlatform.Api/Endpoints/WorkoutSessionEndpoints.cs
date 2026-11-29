@@ -95,6 +95,19 @@ public static class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status409Conflict);
 
         memberGroup.MapPut(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/notes",
+            UpdateWorkoutSessionExerciseNotesAsync)
+            .WithName("UpdateWorkoutSessionExerciseNotes")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPut(
             "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}",
             UpdateWorkoutSessionSetAsync)
             .WithName("UpdateWorkoutSessionSet")
@@ -929,11 +942,126 @@ public static class WorkoutSessionEndpoints
             UpdatedAtUtc = utcNow
         });
 
-        await SaveWorkoutSessionSetChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
+        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
 
         return Results.Created(
             $"{RoutePrefix}/{session.Id}",
             WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
+    }
+
+    private static async Task<IResult> UpdateWorkoutSessionExerciseNotesAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        UpdateWorkoutSessionExerciseNotesRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId(httpContext);
+        if (!userId.HasValue)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (sessionId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_ID"
+            });
+        }
+
+        if (exerciseId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session exercise ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_EXERCISE_ID"
+            });
+        }
+
+        var validationError = WorkoutSessionRequestValidator.Validate(request);
+        if (validationError is not null)
+        {
+            var code = WorkoutSessionRequestValidator.ValidateRowVersion(request.RowVersion)
+                is not null ? "INVALID_ROW_VERSION" : "INVALID_WORKOUT_SESSION_EXERCISE_NOTES";
+            return Results.BadRequest(new { Error = validationError, Code = code });
+        }
+
+        WorkoutSessionRequestValidator.TryDecodeRowVersion(
+            request.RowVersion, out var requestedRowVersion);
+
+        var profileId = await GetMemberProfileIdAsync(
+            db, userId.Value, cancellationToken);
+
+        if (!profileId.HasValue)
+        {
+            return Results.NotFound(new { Error = "Member profile not found." });
+        }
+
+        var session = await db.WorkoutSessions
+            .AsTracking()
+            .AsSingleQuery()
+            .Include(x => x.Exercises)
+                .ThenInclude(x => x.Sets)
+            .SingleOrDefaultAsync(
+                x => x.Id == sessionId && x.UserProfileId == profileId.Value,
+                cancellationToken);
+
+        if (session is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session not found.",
+                Code = "WORKOUT_SESSION_NOT_FOUND"
+            });
+        }
+
+        var exercise = session.Exercises.SingleOrDefault(x => x.Id == exerciseId);
+        if (exercise is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session exercise not found.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_FOUND"
+            });
+        }
+
+        if (!session.RowVersion.SequenceEqual(requestedRowVersion))
+        {
+            return Results.Conflict(new
+            {
+                Error = "The workout session has changed. Refresh the data and try again.",
+                Code = "CONCURRENCY_CONFLICT"
+            });
+        }
+
+        if (!WorkoutSessionLifecycleValidator.CanUpdateExerciseNotes(session.Status, exercise.Status))
+        {
+            if (session.Status != WorkoutSessionStatuses.InProgress)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "The workout session must be in progress.",
+                    Code = "WORKOUT_SESSION_NOT_IN_PROGRESS"
+                });
+            }
+
+            return Results.Conflict(new
+            {
+                Error = "Notes can only be updated on pending or in-progress workout exercises.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_EDITABLE"
+            });
+        }
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        exercise.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+        exercise.UpdatedAtUtc = utcNow;
+        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
+
+        return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 
     private static Task<IResult> UpdateWorkoutSessionSetAsync(
@@ -1231,12 +1359,12 @@ public static class WorkoutSessionEndpoints
             return error;
         }
 
-        await SaveWorkoutSessionSetChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
+        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
 
         return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 
-    private static async Task SaveWorkoutSessionSetChangeAsync(
+    private static async Task SaveWorkoutSessionChangeAsync(
         FitnessPlatformDbContext db,
         WorkoutSession session,
         byte[] requestedRowVersion,
