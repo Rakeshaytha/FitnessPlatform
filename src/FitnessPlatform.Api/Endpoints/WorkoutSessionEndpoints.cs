@@ -64,6 +64,20 @@ public static class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        // Start a specific exercise within a workout session.
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/start",
+            StartWorkoutSessionExerciseAsync)
+            .WithName("StartWorkoutSessionExercise")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
     }
     private static async Task<IResult> StartWorkoutSessionAsync(
         StartWorkoutSessionRequest request,
@@ -524,6 +538,187 @@ public static class WorkoutSessionEndpoints
                 session);
 
         // Step 7: Return the requested workout session.
+        return Results.Ok(response);
+    }
+
+    private static async Task<IResult>
+    StartWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        // Step 1: Resolve the authenticated user.
+        var userId = GetAuthenticatedUserId(httpContext);
+
+        if (!userId.HasValue)
+        {
+            return Results.Unauthorized();
+        }
+
+        // Step 2: Validate the workout session ID.
+        if (sessionId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_ID"
+            });
+        }
+
+        // Step 3: Validate the session exercise ID.
+        if (exerciseId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session exercise ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_EXERCISE_ID"
+            });
+        }
+
+        // Step 4: Validate the concurrency request.
+        var validationError =
+            WorkoutSessionRequestValidator.Validate(request);
+
+        if (validationError is not null)
+        {
+            return Results.BadRequest(new
+            {
+                Error = validationError,
+                Code = "INVALID_ROW_VERSION"
+            });
+        }
+
+        // Step 5: Decode the supplied RowVersion.
+        if (!WorkoutSessionRequestValidator.TryDecodeRowVersion(
+            request.RowVersion,
+            out var requestedRowVersion))
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Invalid workout session RowVersion.",
+                Code = "INVALID_ROW_VERSION"
+            });
+        }
+
+        // Step 6: Resolve the authenticated member profile.
+        var profileId = await GetMemberProfileIdAsync(
+            db,
+            userId.Value,
+            cancellationToken);
+
+        if (!profileId.HasValue)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Member profile not found."
+            });
+        }
+
+        // Step 7: Retrieve the owned workout session
+        // as a tracked entity graph.
+        var session = await db.WorkoutSessions
+            .AsTracking()
+            .AsSingleQuery()
+            .Include(x => x.Exercises)
+                .ThenInclude(x => x.Sets)
+            .SingleOrDefaultAsync(
+                x => x.Id == sessionId
+                    && x.UserProfileId == profileId.Value,
+                cancellationToken);
+
+        if (session is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session not found.",
+                Code = "WORKOUT_SESSION_NOT_FOUND"
+            });
+        }
+
+        // Step 8: Retrieve the requested session exercise.
+        var exercise = session.Exercises
+            .SingleOrDefault(x => x.Id == exerciseId);
+
+        if (exercise is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session exercise not found.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_FOUND"
+            });
+        }
+
+        // Step 9: Reject stale client updates.
+        if (!session.RowVersion.SequenceEqual(
+            requestedRowVersion))
+        {
+            return Results.Conflict(new
+            {
+                Error = "The workout session has changed. Refresh the data and try again.",
+                Code = "CONCURRENCY_CONFLICT"
+            });
+        }
+
+        // Step 10: Validate the exercise lifecycle transition.
+        if (!WorkoutSessionLifecycleValidator.CanStartExercise(
+            session.Status,
+            exercise.Status))
+        {
+            if (session.Status !=
+                WorkoutSessionStatuses.InProgress)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "The workout session must be in progress.",
+                    Code = "WORKOUT_SESSION_NOT_IN_PROGRESS"
+                });
+            }
+
+            return Results.Conflict(new
+            {
+                Error = "Only pending workout exercises can be started.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_PENDING"
+            });
+        }
+
+        // Step 11: Capture the server-generated UTC timestamp.
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+
+        // Step 12: Apply the exercise lifecycle transition.
+        exercise.Status =
+            WorkoutSessionExerciseStatuses.InProgress;
+
+        exercise.StartedAtUtc = utcNow;
+        exercise.UpdatedAtUtc = utcNow;
+
+        // Step 13: Update the parent workout session.
+        session.UpdatedAtUtc = utcNow;
+
+        // Force a parent update even when the timestamp
+        // matches the previous value.
+        db.Entry(session)
+            .Property(x => x.UpdatedAtUtc)
+            .IsModified = true;
+
+        // Step 14: Apply optimistic concurrency protection.
+        db.Entry(session)
+            .Property(x => x.RowVersion)
+            .OriginalValue = requestedRowVersion;
+
+        // Step 15: Persist the exercise and parent session
+        // changes within the existing serializable transaction.
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Step 16: Return the updated session, including
+        // the newly generated RowVersion.
+        var response =
+            WorkoutSessionResponseMapper
+                .MapSessionDetailResponse(session);
+
         return Results.Ok(response);
     }
 

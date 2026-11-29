@@ -39,6 +39,55 @@ internal static class WorkoutSessionExecutionTestData
         return result;
     }
 
+    public static string ExerciseStartRoute(
+    Guid sessionId,
+    Guid exerciseId)
+    {
+        return $"{Route}/{sessionId}/exercises/{exerciseId}/start";
+    }
+
+    public static WorkoutSessionConcurrencyRequest
+        CreateConcurrencyRequest(string rowVersion)
+    {
+        return new WorkoutSessionConcurrencyRequest
+        {
+            RowVersion = rowVersion
+        };
+    }
+
+    public static async Task<WorkoutSessionDetailResponse>
+        StartExerciseAsync(
+            HttpClient client,
+            Guid sessionId,
+            Guid exerciseId,
+            string rowVersion)
+    {
+        using var response = await client.PostAsJsonAsync(
+            ExerciseStartRoute(sessionId, exerciseId),
+            CreateConcurrencyRequest(rowVersion));
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
+
+        var result = await response.Content
+            .ReadFromJsonAsync<WorkoutSessionDetailResponse>();
+
+        Assert.NotNull(result);
+
+        Assert.Equal(sessionId, result.Session.Id);
+
+        Assert.Equal(
+            8,
+            Convert.FromBase64String(
+                result.Session.RowVersion).Length);
+
+        Assert.NotEqual(
+            rowVersion,
+            result.Session.RowVersion);
+
+        return result;
+    }
     public static async Task<WorkoutSessionDetailResponse> GetAsync(
         HttpClient client,
         Guid sessionId)
