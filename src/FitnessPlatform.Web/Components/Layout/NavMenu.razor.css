@@ -103,3 +103,5 @@
         overflow-y: auto;
     }
 }
+
+.menu-sign-out { background: transparent; border: 0; width: 100%; text-align: start; }

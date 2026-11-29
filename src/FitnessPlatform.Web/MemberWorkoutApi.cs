@@ -11,6 +11,16 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
     private const string StorageKey = "fitness-member-login";
     private string? token;
 
+    public bool IsSignedIn => token is not null;
+    public event Action? SignInChanged;
+
+    private void SetToken(string? value)
+    {
+        var wasSignedIn = IsSignedIn;
+        token = value;
+        if (wasSignedIn != IsSignedIn) SignInChanged?.Invoke();
+    }
+
     public async Task<bool> RestoreAsync()
     {
         try
@@ -18,7 +28,7 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
             var saved = await storage.GetAsync<MemberLogin>(StorageKey);
             if (saved.Success && saved.Value is { } login && login.ExpiresAtUtc > DateTime.UtcNow)
             {
-                token = login.AccessToken;
+                SetToken(login.AccessToken);
                 return true;
             }
         }
@@ -41,12 +51,12 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
         }
 
         await storage.SetAsync(StorageKey, new MemberLogin(result.AccessToken, result.ExpiresAtUtc));
-        token = result.AccessToken;
+        SetToken(result.AccessToken);
     }
 
     public async Task SignOutAsync()
     {
-        token = null;
+        SetToken(null);
         await storage.DeleteAsync(StorageKey);
     }
 
@@ -81,6 +91,10 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
                 var details = await response.Content.ReadFromJsonAsync<ApiError>();
                 code = details?.Code;
                 error = details?.Error;
+                if (error is null && details?.Errors is { Length: > 0 } validationErrors)
+                {
+                    error = string.Join(" ", validationErrors);
+                }
             }
             catch (JsonException)
             {
@@ -92,14 +106,14 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
             }
 
             throw new WorkoutApiException(response.StatusCode, code,
-                error ?? (authenticate ? "The workout request could not be completed." : "Sign-in failed."));
+                error ?? (path == "api/auth/login" ? "Sign-in failed." : "The request could not be completed."));
         }
 
         return await response.Content.ReadFromJsonAsync<T>();
     }
 
     private sealed record MemberLogin(string AccessToken, DateTime ExpiresAtUtc);
-    private sealed record ApiError(string? Code, string? Error);
+    private sealed record ApiError(string? Code, string? Error, string[]? Errors);
 }
 
 internal sealed class WorkoutApiException(HttpStatusCode status, string? code, string message) : Exception(message)

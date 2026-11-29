@@ -58,6 +58,73 @@ public class ProfileIntegrityIntegrationTests
         Assert.Equal(77.5m, profile.WeightKg);
     }
 
+    [Fact]
+    public async Task RegisterMember_CanCreateProfileAndCheckPlanStatus()
+    {
+        using var factory = new FitnessPlatformWebApplicationFactory();
+        using var client = CreateClient(factory);
+        var email = $"onboarding-{Guid.NewGuid():N}@fitnessplatform.local";
+        var request = new
+        {
+            Email = email,
+            Password = TestIdentitySeeder.TestPassword,
+            ConfirmPassword = TestIdentitySeeder.TestPassword
+        };
+
+        using var registered = await client.PostAsJsonAsync("/api/auth/register", request);
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+
+        using var duplicate = await client.PostAsJsonAsync("/api/auth/register", request);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        await AuthenticateAsync(client, email);
+
+        using var missing = await client.GetAsync("/api/profiles/me");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var created = await client.PostAsJsonAsync("/api/profiles", CreateRequest());
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var stored = await client.GetFromJsonAsync<UserProfileResponse>("/api/profiles/me");
+        Assert.NotNull(stored);
+        Assert.Equal("Profile", stored.FirstName);
+
+        var route = $"/api/profiles/{stored.Id}";
+        var incomplete = await client.GetFromJsonAsync<FitnessPlatform.Contracts.Onboarding.UserOnboardingResponse>(
+            route + "/onboarding");
+        Assert.NotNull(incomplete);
+        Assert.False(incomplete.IsOnboardingComplete);
+
+        var goals = await client.GetFromJsonAsync<List<FitnessPlatform.Contracts.FitnessGoals.FitnessGoalResponse>>(
+            "/api/fitness-goals?activeOnly=true");
+        Assert.NotNull(goals);
+        var goal = Assert.Single(goals, x => x.Code == "GENERAL_FITNESS");
+        using var goalSave = await client.PutAsJsonAsync(route + "/fitness-goals", new { FitnessGoalIds = new[] { goal.Id } });
+        Assert.Equal(HttpStatusCode.OK, goalSave.StatusCode);
+
+        using var workoutSave = await client.PutAsJsonAsync(route + "/workout-preferences", new
+        {
+            TrainingLocation = "Gym", ExperienceLevel = "Beginner", DaysPerWeek = 3, SessionDurationMinutes = 45
+        });
+        Assert.Equal(HttpStatusCode.Created, workoutSave.StatusCode);
+
+        using var dietSave = await client.PutAsJsonAsync(route + "/dietary-preferences", new
+        {
+            DietType = "Vegetarian", PreferredCuisine = "Indian", IncludesEggs = true, IncludesMeat = false
+        });
+        Assert.Equal(HttpStatusCode.Created, dietSave.StatusCode);
+
+        var completed = await client.GetFromJsonAsync<FitnessPlatform.Contracts.Onboarding.UserOnboardingResponse>(
+            route + "/onboarding");
+        Assert.NotNull(completed);
+        Assert.True(completed.IsOnboardingComplete);
+        Assert.Equal(goal.Id, Assert.Single(completed.FitnessGoals).Id);
+        Assert.Equal(45, completed.WorkoutPreferences?.SessionDurationMinutes);
+        Assert.Equal("Indian", completed.DietaryPreferences?.PreferredCuisine);
+
+        using var noSession = await client.GetAsync("/api/member/workout-sessions/active");
+        Assert.Equal(HttpStatusCode.NoContent, noSession.StatusCode);
+        using var noPlan = await client.GetAsync("/api/member/workout-plans/active/details");
+        Assert.Equal(HttpStatusCode.NotFound, noPlan.StatusCode);
+    }
+
     private static HttpClient CreateClient(
         FitnessPlatformWebApplicationFactory factory)
     {

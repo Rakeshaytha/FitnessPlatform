@@ -1,0 +1,275 @@
+@page "/onboarding"
+@using System.Net
+@using System.Text.Json.Nodes
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.FitnessGoals
+@using FitnessPlatform.Contracts.Onboarding
+@using FitnessPlatform.Contracts.WorkoutPreferences
+@using FitnessPlatform.Contracts.DietaryPreferences
+@inject MemberWorkoutApi Api
+
+<PageTitle>Member Setup | FitnessPlatform</PageTitle>
+<section class="setup">
+    <h1>Member setup</h1>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    <p class="text-success setup-status" role="status">@notice</p>
+
+    @if (!ready)
+    {
+        <p role="status">Loading member setup…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in</a> or <a href="register">create an account</a> to continue.</p>
+    }
+    else if (state is { } current)
+    {
+        <div class="setup-status-bar">
+            <span>@(current.IsOnboardingComplete ? "Setup complete" : "Setup in progress")</span>
+            @if (current.IsOnboardingComplete)
+            {
+                <a class="btn btn-primary" href="workout">Continue to workout</a>
+            }
+            <a href="profile">Edit personal details</a>
+        </div>
+
+        <section class="setup-card">
+            <h2>Fitness goals</h2>
+            @if (goals.Count == 0)
+            {
+                <p>No fitness goals are currently available.</p>
+            }
+            else
+            {
+                <form @onsubmit="SaveGoalsAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@busy">
+                        <legend class="setup-legend">Select at least one goal</legend>
+                        <div class="setup-checks">
+                            @foreach (var goal in goals)
+                            {
+                                <label class="form-check" @key="goal.Id">
+                                    <input type="checkbox" class="form-check-input" checked="@selectedGoals.Contains(goal.Id)"
+                                           @onchange="args => SetGoal(goal.Id, args.Value is true)" />
+                                    @goal.Name
+                                </label>
+                            }
+                        </div>
+                        <button class="btn btn-outline-primary" type="submit" disabled="@(selectedGoals.Count == 0)">Save goals</button>
+                    </fieldset>
+                </form>
+            }
+        </section>
+
+        <section class="setup-card">
+            <h2>Workout preferences</h2>
+            <form @onsubmit="SaveWorkoutAsync" @onsubmit:preventDefault>
+                <fieldset class="setup-fields" disabled="@busy">
+                    <label>Training location
+                        <select class="form-select" required @bind="workout.TrainingLocation">
+                            @foreach (var option in IncludeSaved(TrainingLocations, workout.TrainingLocation))
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Experience level
+                        <select class="form-select" required @bind="workout.ExperienceLevel">
+                            @foreach (var option in IncludeSaved(ExperienceLevels, workout.ExperienceLevel))
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Days per week
+                        <select class="form-select" @bind="workout.DaysPerWeek">
+                            @for (var days = 1; days <= 7; days++)
+                            {
+                                <option value="@days">@days</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Minutes per session
+                        <select class="form-select" @bind="workout.SessionDurationMinutes">
+                            @for (var minutes = 15; minutes <= 180; minutes++)
+                            {
+                                <option value="@minutes">@minutes minutes</option>
+                            }
+                        </select>
+                    </label>
+                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">Save workout preferences</button></div>
+                </fieldset>
+            </form>
+        </section>
+
+        <section class="setup-card">
+            <h2>Dietary preferences</h2>
+            <form @onsubmit="SaveDietAsync" @onsubmit:preventDefault>
+                <fieldset class="setup-fields" disabled="@busy">
+                    <label>Diet type
+                        <select class="form-select" required @bind="diet.DietType">
+                            <option value="">Select a diet type</option>
+                            @foreach (var option in IncludeSaved(DietTypes, diet.DietType))
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Preferred cuisine
+                        <select class="form-select" required @bind="diet.PreferredCuisine">
+                            <option value="">Select a cuisine</option>
+                            @foreach (var option in IncludeSaved(Cuisines, diet.PreferredCuisine))
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesEggs" /> Include eggs</label>
+                    <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesMeat" /> Include meat</label>
+                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">Save dietary preferences</button></div>
+                </fieldset>
+            </form>
+        </section>
+    }
+    else if (missingProfile)
+    {
+        <p>Create your profile before setting your goals and preferences.</p>
+        <a class="btn btn-primary" href="profile">Create my profile</a>
+    }
+    else
+    {
+        <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
+    }
+</section>
+
+@code {
+    private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
+    private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
+    private static readonly string[] DietTypes =
+        ["No preference", "Omnivore", "Vegetarian", "Vegan", "Pescatarian", "Flexitarian", "Other"];
+    private static readonly string[] Cuisines =
+    [
+        "No preference", "African", "American", "Caribbean", "Chinese", "Emirati", "French", "Indian",
+        "Italian", "Japanese", "Korean", "Latin American", "Mediterranean", "Mexican", "Middle Eastern",
+        "Pakistani", "Southeast Asian", "Thai", "Turkish", "Vietnamese", "Other"
+    ];
+
+    private static IEnumerable<string> IncludeSaved(string[] options, string saved) =>
+        string.IsNullOrWhiteSpace(saved) || options.Contains(saved, StringComparer.Ordinal)
+            ? options
+            : options.Append(saved);
+
+    private bool ready;
+    private bool signedIn;
+    private bool busy;
+    private bool missingProfile;
+    private string? error;
+    private string? notice;
+    private UserOnboardingResponse? state;
+    private List<FitnessGoalResponse> goals = [];
+    private HashSet<int> selectedGoals = [];
+    private SaveWorkoutPreferenceRequest workout = new();
+    private SaveDietaryPreferenceRequest diet = new();
+    private static string ProfileRoute(Guid id) => $"api/profiles/{id}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await LoadAsync();
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        signedIn = await Api.RestoreAsync();
+        if (!signedIn) return;
+
+        var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me", allowMissing: true);
+        missingProfile = profile is null;
+        if (profile is null) return;
+
+        var status = Api.SendAsync<UserOnboardingResponse>(HttpMethod.Get, ProfileRoute(profile.Id) + "/onboarding");
+        var catalog = Api.SendAsync<List<FitnessGoalResponse>>(HttpMethod.Get, "api/fitness-goals?activeOnly=true");
+        await Task.WhenAll(status, catalog);
+        var snapshot = await status;
+        if (snapshot is null)
+        {
+            error = "Member setup could not be loaded.";
+            return;
+        }
+
+        goals = await catalog ?? [];
+        selectedGoals = snapshot.FitnessGoals.Select(x => x.Id).ToHashSet();
+        if (snapshot.WorkoutPreferences is { } training)
+        {
+            workout = new SaveWorkoutPreferenceRequest
+            {
+                TrainingLocation = training.TrainingLocation, ExperienceLevel = training.ExperienceLevel,
+                DaysPerWeek = training.DaysPerWeek, SessionDurationMinutes = training.SessionDurationMinutes
+            };
+        }
+        if (snapshot.DietaryPreferences is { } food)
+        {
+            diet = new SaveDietaryPreferenceRequest
+            {
+                DietType = food.DietType, PreferredCuisine = food.PreferredCuisine,
+                IncludesEggs = food.IncludesEggs, IncludesMeat = food.IncludesMeat
+            };
+        }
+        state = snapshot;
+    });
+
+    private void SetGoal(int id, bool selected)
+    {
+        if (selected) selectedGoals.Add(id);
+        else selectedGoals.Remove(id);
+    }
+
+    private Task SaveGoalsAsync() => SaveAsync("fitness-goals",
+        new AssignFitnessGoalsRequest { FitnessGoalIds = selectedGoals.ToList() }, "Goals saved.");
+
+    private Task SaveWorkoutAsync() => SaveAsync("workout-preferences", workout, "Workout preferences saved.");
+
+    private Task SaveDietAsync() => SaveAsync("dietary-preferences", diet, "Dietary preferences saved.");
+
+    private Task SaveAsync(string section, object request, string success) => RunAsync(async () =>
+    {
+        if (state is not { } current) return;
+
+        var path = ProfileRoute(current.ProfileId);
+        await Api.SendAsync<JsonObject>(HttpMethod.Put, $"{path}/{section}", request);
+        notice = success;
+        state = await Api.SendAsync<UserOnboardingResponse>(HttpMethod.Get, path + "/onboarding") ?? current;
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+
+        busy = true;
+        notice = error = null;
+        try
+        {
+            await action();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            state = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "Member setup could not reach the API. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

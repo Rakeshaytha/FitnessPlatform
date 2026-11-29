@@ -7,13 +7,17 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-builder.Services.AddHttpClient<MemberWorkoutApi>(client =>
+builder.Services.AddHttpClient("MemberWorkout", client =>
 {
     var apiBaseUrl = builder.Configuration["FitnessApi:BaseUrl"]
         ?? "https://localhost:7278/";
     client.BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(20);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
+builder.Services.AddScoped(services => new MemberWorkoutApi(
+    services.GetRequiredService<IHttpClientFactory>().CreateClient("MemberWorkout"),
+    services.GetRequiredService<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>()));
 
 var app = builder.Build();
 

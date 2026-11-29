@@ -13,10 +13,6 @@
 <section class="workout">
     <header class="workout-header">
         <h1>Workout</h1>
-        @if (signedIn)
-        {
-            <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="SignOutAsync">Sign out</button>
-        }
     </header>
 
     @if (error is not null)
@@ -34,6 +30,7 @@
             <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
+            <p class="mb-0">New member? <a href="register">Create an account</a></p>
         </form>
     }
     else if (session is { } current)
@@ -295,7 +292,7 @@
     {
         <section class="workout-card">
             <h2>@(error is null ? "No assigned workout" : "Workout unavailable")</h2>
-            @if (error is null) { <p>Your training plan will appear here when one is assigned.</p> }
+            @if (error is null) { <p>Your profile is ready. Your training plan will appear here after an administrator assigns it.</p> }
             @if (error == "Member profile not found.")
             {
                 <p>Create your member profile before starting a workout.</p>
@@ -345,8 +342,6 @@
         signedIn = true;
         await LoadAsync();
     });
-
-    private Task SignOutAsync() => RunAsync(ClearSignInAsync);
 
     private async Task ClearSignInAsync()
     {

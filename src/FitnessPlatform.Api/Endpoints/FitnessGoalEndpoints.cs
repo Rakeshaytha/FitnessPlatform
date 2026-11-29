@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Contracts.FitnessGoals;
+using FitnessPlatform.Contracts.FitnessGoals;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,11 +14,13 @@ public static class FitnessGoalEndpoints
 
         // GET: Retrieve all fitness goals
         group.MapGet("/", async (
+            bool? activeOnly,
             FitnessPlatformDbContext db,
             CancellationToken cancellationToken) =>
         {
             var goals = await db.FitnessGoals
                 .AsNoTracking()
+                .Where(x => activeOnly != true || x.IsActive)
                 .OrderBy(x => x.Name)
                 .Select(x => new FitnessGoalResponse
                 {

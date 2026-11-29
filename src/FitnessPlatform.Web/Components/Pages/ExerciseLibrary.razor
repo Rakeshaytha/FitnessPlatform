@@ -1,0 +1,140 @@
+@page "/exercises"
+@using System.Net
+@using FitnessPlatform.Contracts.Exercises
+@inject MemberWorkoutApi Api
+
+<PageTitle>Exercise Library | FitnessPlatform</PageTitle>
+<section class="member-catalog">
+    <h1>Exercise library</h1>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if (!ready)
+    {
+        <p role="status">Loading exercise library…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in</a> to browse exercises.</p>
+    }
+    else
+    {
+        <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
+            <fieldset class="catalog-grid" disabled="@busy">
+                <label>Search <input class="form-control" type="search" @bind="search" /></label>
+                <label>Muscle group <input class="form-control" @bind="muscle" /></label>
+                <label>Equipment <input class="form-control" @bind="equipment" /></label>
+                <label>Difficulty <input class="form-control" @bind="difficulty" /></label>
+                <label>Training location <input class="form-control" @bind="location" /></label>
+                <div class="catalog-actions"><button class="btn btn-primary" type="submit">Search</button></div>
+            </fieldset>
+        </form>
+
+        @if (selected is { } detail)
+        {
+            <section class="catalog-card catalog-selected" aria-label="Exercise details">
+                <div class="catalog-row">
+                    <h2>@detail.Name</h2>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close details</button>
+                </div>
+                <p>@detail.Description</p>
+                <h3>Instructions</h3>
+                <p class="catalog-instructions">@detail.Instructions</p>
+                @if (MediaLink(detail.VideoUrl) is { } video) { <p><a href="@video" target="_blank" rel="noopener noreferrer">Exercise video</a></p> }
+                @if (MediaLink(detail.GifUrl) is { } animation) { <p><a href="@animation" target="_blank" rel="noopener noreferrer">Exercise animation</a></p> }
+            </section>
+        }
+
+        @if (results is { } exercises)
+        {
+            @if (exercises.Count == 0) { <p role="status">No exercises match these filters.</p> }
+            @foreach (var exercise in exercises)
+            {
+                <article class="catalog-card catalog-row" @key="exercise.Id">
+                    <div>
+                        <h2>@exercise.Name</h2>
+                        <p class="catalog-meta">@exercise.MuscleGroup · @exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
+                    </div>
+                    <button class="btn btn-outline-primary" type="button" disabled="@busy"
+                            aria-label="@($"View details for {exercise.Name}")" @onclick="() => OpenAsync(exercise.Id)">View details</button>
+                </article>
+            }
+            @if (page > 1 || exercises.Count == PageSize)
+            {
+                <nav class="catalog-actions" aria-label="Exercise results pages">
+                    <button class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => ChangePageAsync(page - 1)">Previous</button>
+                    <span>Page @(page)</span>
+                    <button class="btn btn-outline-secondary" disabled="@(busy || exercises.Count < PageSize)" @onclick="() => ChangePageAsync(page + 1)">Next</button>
+                </nav>
+            }
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 20;
+    private bool ready, signedIn, busy;
+    private int page = 1;
+    private string? error, search, muscle, equipment, difficulty, location;
+    private string appliedQuery = "";
+    private List<ExerciseResponse>? results;
+    private ExerciseResponse? selected;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RunAsync(async () =>
+        {
+            signedIn = await Api.RestoreAsync();
+            if (signedIn) await LoadAsync(1, "");
+        });
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task SearchAsync() => RunAsync(() => LoadAsync(1, string.Concat(
+        Filter("search", search), Filter("muscleGroup", muscle), Filter("equipment", equipment),
+        Filter("difficultyLevel", difficulty), Filter("trainingLocation", location))));
+
+    private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery));
+
+    private async Task LoadAsync(int target, string query)
+    {
+        results = await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
+            $"api/exercise-library?page={target}&pageSize={PageSize}{query}");
+        page = target;
+        appliedQuery = query;
+        selected = null;
+    }
+
+    private Task OpenAsync(Guid id) => RunAsync(async () =>
+    {
+        selected = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get, $"api/exercise-library/{id}");
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            results = null;
+            selected = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "The exercise library could not be loaded. Try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private static string Filter(string key, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "" : $"&{key}={Uri.EscapeDataString(value.Trim())}";
+
+    private static string? MediaLink(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri.AbsoluteUri : null;
+}

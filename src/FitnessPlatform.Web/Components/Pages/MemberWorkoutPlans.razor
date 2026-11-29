@@ -1,0 +1,133 @@
+@page "/workout/plans"
+@using System.Net
+@using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>Workout Plans | FitnessPlatform</PageTitle>
+<section class="member-catalog">
+    <h1>Workout plans</h1>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if (!ready)
+    {
+        <p role="status">Loading workout plans…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in</a> to view your workout plans.</p>
+    }
+    else if (missingProfile)
+    {
+        <p><a href="profile">Create your profile</a> to view assigned plans.</p>
+    }
+    else if (history is { } assignments)
+    {
+        @if (active is { } plan)
+        {
+            <section class="catalog-card catalog-selected">
+                <div class="catalog-row">
+                    <div>
+                        <h2>@plan.Assignment.WorkoutPlanName</h2>
+                        <p class="catalog-meta">Active plan · Version @plan.Assignment.VersionNumber</p>
+                    </div>
+                    <a class="btn btn-primary" href="workout">Go to workout</a>
+                </div>
+                <p>@plan.Assignment.Description</p>
+                <p>@plan.Assignment.TrainingLocation · @plan.Assignment.ExperienceLevel · @plan.Assignment.DaysPerWeek days per week · @plan.Assignment.DurationWeeks weeks</p>
+                @foreach (var day in plan.Days)
+                {
+                    <details class="catalog-card" @key="day.Id">
+                        <summary>Day @day.DayNumber · @day.Name</summary>
+                        <p>@day.Description</p>
+                        @if (day.IsRestDay) { <p>Rest day</p> }
+                        @if (day.EstimatedDurationMinutes is int minutes) { <p>Estimated time: @minutes min</p> }
+                        @if (!day.IsRestDay)
+                        {
+                            <ul>
+                                @foreach (var exercise in day.Exercises)
+                                {
+                                    <li @key="exercise.Id">
+                                        <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @exercise.RestSeconds s rest
+                                        @if (exercise.DurationSeconds is int seconds) { <span> · @seconds s</span> }
+                                        @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </details>
+                }
+            </section>
+        }
+        else
+        {
+            <p>No active workout plan has been assigned.</p>
+        }
+
+        <h2>Assignment history</h2>
+        @if (assignments.Assignments.Count == 0) { <p>No previous assignments.</p> }
+        @foreach (var assignment in assignments.Assignments)
+        {
+            <article class="catalog-card" @key="assignment.Id">
+                <h3>@assignment.WorkoutPlanName</h3>
+                <p class="catalog-meta">@assignment.Status · Version @assignment.VersionNumber · Starts @assignment.StartDate.ToString("d MMM yyyy")</p>
+                @if (assignment.EndDate is DateOnly end) { <p class="catalog-meta">Ends @end.ToString("d MMM yyyy")</p> }
+            </article>
+        }
+    }
+    else
+    {
+        <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
+    }
+</section>
+
+@code {
+    private bool ready, signedIn, busy, missingProfile;
+    private string? error;
+    private MemberWorkoutPlanHistoryResponse? history;
+    private MemberWorkoutPlanDetailResponse? active;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await LoadAsync();
+        ready = true;
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            signedIn = await Api.RestoreAsync();
+            if (!signedIn) return;
+
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me", allowMissing: true);
+            missingProfile = profile is null;
+            if (missingProfile) return;
+
+            var past = Api.SendAsync<MemberWorkoutPlanHistoryResponse>(HttpMethod.Get, "api/member/workout-plans/history");
+            var current = Api.SendAsync<MemberWorkoutPlanDetailResponse>(HttpMethod.Get,
+                "api/member/workout-plans/active/details", allowMissing: true);
+            await Task.WhenAll(past, current);
+            history = await past;
+            active = await current;
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            history = null;
+            active = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "Workout plans could not be loaded. Try again.";
+        }
+        finally { busy = false; }
+    }
+}

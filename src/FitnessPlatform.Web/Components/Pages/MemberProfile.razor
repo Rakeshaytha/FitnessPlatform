@@ -51,8 +51,18 @@
                         <ValidationMessage For="() => editor.DateOfBirth" />
                     </div>
                     <div>
-                        <label for="profile-country">Country code</label>
-                        <InputText id="profile-country" class="form-control" maxlength="2" placeholder="AE" autocomplete="country" @bind-Value="editor.CountryCode" />
+                        <label for="profile-country">Country</label>
+                        <InputSelect id="profile-country" class="form-select" autocomplete="country" @bind-Value="editor.CountryCode">
+                            <option value="">Select a country</option>
+                            @if (editor.CountryCode.Length > 0 && !Countries.Any(x => x.Code == editor.CountryCode))
+                            {
+                                <option value="@editor.CountryCode">@editor.CountryCode</option>
+                            }
+                            @foreach (var country in Countries)
+                            {
+                                <option value="@country.Code">@country.Name</option>
+                            }
+                        </InputSelect>
                         <ValidationMessage For="() => editor.CountryCode" />
                     </div>
                     <div>
@@ -83,9 +93,17 @@
                 <h2>@current.FirstName @current.LastName</h2>
                 <button class="btn btn-outline-primary" type="button" @onclick="BeginEdit">Edit profile</button>
             </div>
+            @if (showSetupLink)
+            {
+                <p><a class="btn btn-primary" href="onboarding">Continue to member setup</a></p>
+            }
+            @if (!showSetupLink)
+            {
+                <a href="onboarding">Manage goals and preferences</a>
+            }
             <dl class="profile-details">
                 <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
-                <div><dt>Country code</dt><dd>@current.CountryCode</dd></div>
+                <div><dt>Country</dt><dd>@(Countries.FirstOrDefault(x => x.Code == current.CountryCode)?.Name ?? current.CountryCode)</dd></div>
                 <div><dt>Height</dt><dd>@current.HeightCm.ToString("0.##") cm</dd></div>
                 <div><dt>Weight</dt><dd>@current.WeightKg.ToString("0.##") kg</dd></div>
             </dl>
@@ -94,11 +112,23 @@
 </section>
 
 @code {
+    private static readonly CountryOption[] Countries = System.Globalization.CultureInfo
+        .GetCultures(System.Globalization.CultureTypes.SpecificCultures)
+        .Select(culture => new System.Globalization.RegionInfo(culture.Name))
+        .Where(region => region.TwoLetterISORegionName.Length == 2)
+        .GroupBy(region => region.TwoLetterISORegionName, StringComparer.Ordinal)
+        .Select(group => new CountryOption(group.Key, group.First().EnglishName))
+        .OrderBy(country => country.Name, StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    private sealed record CountryOption(string Code, string Name);
+
     private const string Profiles = "api/profiles";
     private bool ready;
     private bool signedIn;
     private bool loaded;
     private bool busy;
+    private bool showSetupLink;
     private string? error;
     private string? notice;
     private UserProfileResponse? profile;
@@ -175,7 +205,8 @@
             return;
         }
 
-        notice = profile is null ? "Profile created." : "Profile saved.";
+        showSetupLink = profile is null;
+        notice = showSetupLink ? "Profile created." : "Profile saved.";
         profile = saved;
         draft = null;
     });
@@ -224,7 +255,7 @@
         public DateOnly? DateOfBirth { get; set; }
 
         [Required(ErrorMessage = "Enter your country code.")]
-        [RegularExpression("[A-Za-z]{2}", ErrorMessage = "Enter a two-letter country code, such as AE.")]
+        [RegularExpression("[A-Za-z]{2}", ErrorMessage = "Choose a country from the list.")]
         public string CountryCode { get; set; } = "";
 
         [Required(ErrorMessage = "Enter your height."), Range(typeof(decimal), "0.01", "300")]

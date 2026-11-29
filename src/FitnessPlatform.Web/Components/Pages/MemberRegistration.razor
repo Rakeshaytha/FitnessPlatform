@@ -1,0 +1,143 @@
+@page "/register"
+@rendermode InteractiveServer
+@using System.ComponentModel.DataAnnotations
+@using FitnessPlatform.Contracts.Authentication
+@inject MemberWorkoutApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Create Account | FitnessPlatform</PageTitle>
+<section class="member-registration">
+    <h1>Create a member account</h1>
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+
+    @if (!ready)
+    {
+        <p role="status">Checking sign-in…</p>
+    }
+    else if (signedIn)
+    {
+        <a class="btn btn-primary" href="profile">Continue to my profile</a>
+    }
+    else if (registered)
+    {
+        <p role="status">Your account was created. Sign in to set up your profile.</p>
+        <a class="btn btn-primary" href="workout">Go to sign-in</a>
+    }
+    else
+    {
+        <div class="registration-card">
+            <EditForm Model="draft" OnValidSubmit="RegisterAsync" FormName="member-registration">
+                <DataAnnotationsValidator />
+                <fieldset disabled="@busy" class="registration-fields">
+                    <div>
+                        <label for="register-email">Email</label>
+                        <InputText id="register-email" class="form-control" type="email" autocomplete="username" @bind-Value="draft.Email" />
+                        <ValidationMessage For="() => draft.Email" />
+                    </div>
+                    <div>
+                        <label for="register-password">Password</label>
+                        <InputText id="register-password" class="form-control" type="password" autocomplete="new-password"
+                                   aria-describedby="password-rules" @bind-Value="draft.Password" />
+                        <p id="password-rules">Use at least 12 characters with uppercase and lowercase letters, a number, and a symbol.</p>
+                        <ValidationMessage For="() => draft.Password" />
+                    </div>
+                    <div>
+                        <label for="register-confirm">Confirm password</label>
+                        <InputText id="register-confirm" class="form-control" type="password" autocomplete="new-password" @bind-Value="draft.ConfirmPassword" />
+                        <ValidationMessage For="() => draft.ConfirmPassword" />
+                    </div>
+                    <button class="btn btn-primary" type="submit">@(busy ? "Creating account…" : "Create account")</button>
+                </fieldset>
+            </EditForm>
+            <p class="registration-sign-in">Already have an account? <a href="workout">Sign in</a></p>
+        </div>
+    }
+</section>
+
+@code {
+    private readonly RegistrationDraft draft = new();
+    private bool ready;
+    private bool signedIn;
+    private bool registered;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            signedIn = await Api.RestoreAsync();
+        }
+        catch (JSException)
+        {
+            error = "The browser could not restore your sign-in.";
+        }
+        finally
+        {
+            ready = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RegisterAsync()
+    {
+        if (busy || registered || signedIn) return;
+
+        busy = true;
+        error = null;
+        try
+        {
+            var email = draft.Email.Trim();
+            var result = await Api.SendAsync<RegisterResponse>(
+                HttpMethod.Post, "api/auth/register", new RegisterRequest
+                {
+                    Email = email,
+                    Password = draft.Password,
+                    ConfirmPassword = draft.ConfirmPassword
+                }, authenticate: false);
+
+            if (result is null)
+            {
+                error = "The account could not be created.";
+                return;
+            }
+
+            registered = true;
+            await Api.SignInAsync(new LoginRequest { Email = email, Password = draft.Password });
+            Navigation.NavigateTo("profile");
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = registered ? null : problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = registered ? null : "Account registration could not be completed. Try again.";
+        }
+        finally
+        {
+            draft.Password = "";
+            draft.ConfirmPassword = "";
+            busy = false;
+        }
+    }
+
+    private sealed class RegistrationDraft
+    {
+        [Required(ErrorMessage = "Enter your email address."), EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a password."), MinLength(12)]
+        [RegularExpression(@"(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).*",
+            ErrorMessage = "Use an uppercase letter, a lowercase letter, a number, and a symbol.")]
+        public string Password { get; set; } = "";
+
+        [Required(ErrorMessage = "Confirm your password."), Compare(nameof(Password), ErrorMessage = "The passwords must match.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

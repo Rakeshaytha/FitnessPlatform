@@ -1,3 +1,7 @@
+@implements IDisposable
+@inject MemberWorkoutApi Api
+@inject NavigationManager Navigation
+
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand" href="workout">FitnessPlatform.Web</a>
@@ -20,6 +24,46 @@
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="profile">My profile</NavLink>
         </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="onboarding">Member setup</NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="workout/plans">Workout plans</NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="exercises">Exercise library</NavLink>
+        </div>
+        @if (Api.IsSignedIn)
+        {
+            <div class="nav-item px-3">
+                <button class="nav-link menu-sign-out" type="button" disabled="@signingOut" @onclick="SignOutAsync">Sign out</button>
+            </div>
+        }
     </nav>
 </div>
 
+@code {
+    private bool signingOut;
+
+    protected override void OnInitialized() => Api.SignInChanged += OnSignInChanged;
+
+    private void OnSignInChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task SignOutAsync()
+    {
+        if (signingOut) return;
+
+        signingOut = true;
+        try
+        {
+            await Api.SignOutAsync();
+            Navigation.NavigateTo("workout", forceLoad: true, replace: true);
+        }
+        finally
+        {
+            signingOut = false;
+        }
+    }
+
+    public void Dispose() => Api.SignInChanged -= OnSignInChanged;
+}
