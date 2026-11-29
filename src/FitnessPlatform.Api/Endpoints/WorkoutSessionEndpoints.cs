@@ -4,6 +4,7 @@ using FitnessPlatform.Contracts.WorkoutSessions;
 using FitnessPlatform.Domain.Constants;
 using FitnessPlatform.Domain.Entities;
 using FitnessPlatform.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
@@ -110,6 +111,32 @@ public static class WorkoutSessionEndpoints
             "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}/complete",
             CompleteWorkoutSessionSetAsync)
             .WithName("CompleteWorkoutSessionSet")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}/skip",
+            SkipWorkoutSessionSetAsync)
+            .WithName("SkipWorkoutSessionSet")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapDelete(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}",
+            DeleteWorkoutSessionSetAsync)
+            .WithName("DeleteWorkoutSessionSet")
             .AddEndpointFilter<SerializableTransactionFilter>()
             .Produces<WorkoutSessionDetailResponse>(
                 StatusCodes.Status200OK)
@@ -957,6 +984,7 @@ public static class WorkoutSessionEndpoints
                 set.ActualRestSeconds = request.ActualRestSeconds;
                 set.Rpe = request.Rpe;
                 set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                set.UpdatedAtUtc = utcNow;
                 return null;
             });
     }
@@ -995,6 +1023,75 @@ public static class WorkoutSessionEndpoints
                 set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
                 set.Status = WorkoutSessionSetStatuses.Completed;
                 set.CompletedAtUtc = utcNow;
+                set.UpdatedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+    private static Task<IResult> SkipWorkoutSessionSetAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        Guid setId,
+        SkipWorkoutSessionSetRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionSetAsync(
+            sessionId, exerciseId, setId, request.RowVersion,
+            WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, set, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanSkipSet(session.Status, exercise.Status, set.Status))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Only pending workout session sets can be skipped.",
+                        Code = "WORKOUT_SESSION_SET_NOT_PENDING"
+                    });
+                }
+
+                if (request.Notes is not null)
+                {
+                    set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                }
+
+                set.Status = WorkoutSessionSetStatuses.Skipped;
+                set.SkippedAtUtc = utcNow;
+                set.UpdatedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+    private static Task<IResult> DeleteWorkoutSessionSetAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        Guid setId,
+        [FromBody] WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionSetAsync(
+            sessionId, exerciseId, setId, request.RowVersion,
+            WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, set, _) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanDeleteSet(session.Status, exercise.Status, set.Status))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Only pending workout session sets can be deleted.",
+                        Code = "WORKOUT_SESSION_SET_NOT_PENDING"
+                    });
+                }
+
+                db.WorkoutSessionSets.Remove(set);
+                exercise.Sets.Remove(set);
                 return null;
             });
     }
@@ -1134,7 +1231,6 @@ public static class WorkoutSessionEndpoints
             return error;
         }
 
-        set.UpdatedAtUtc = utcNow;
         await SaveWorkoutSessionSetChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
 
         return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
