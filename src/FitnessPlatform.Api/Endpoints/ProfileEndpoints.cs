@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,6 +97,29 @@ public static class ProfileEndpoints
                 $"/api/profiles/{profile.Id}",
                 ToResponse(profile));
         });
+
+        group.MapGet("/me", async (
+            FitnessPlatformDbContext db,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var userId = GetAuthenticatedUserId(httpContext);
+            if (userId is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            var profile = await db.UserProfiles.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.UserId == userId.Value, cancellationToken);
+
+            return profile is null
+                ? Results.NotFound(new { Error = "User profile not found." })
+                : Results.Ok(ToResponse(profile));
+        })
+        .WithName("GetOwnUserProfile")
+        .Produces<UserProfileResponse>()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
 
         // GET: Retrieve profile by ID
         group.MapGet("/{id:guid}", async (

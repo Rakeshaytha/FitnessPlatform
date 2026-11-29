@@ -35,18 +35,22 @@
                     <option value="Cancelled">Cancelled</option>
                 </select>
             </label>
+            <label>From <input class="form-control" type="date" @bind="fromDate" /></label>
+            <label>To <input class="form-control" type="date" @bind="toDate" /></label>
             <button class="btn btn-outline-primary" disabled="@busy">Apply filter</button>
+            <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
         </form>
 
         @if (selected is { } summary)
         {
-            <section class="history-card" aria-labelledby="summary-title">
+            <section class="history-card history-summary" aria-labelledby="summary-title">
                 <header class="history-header">
                     <div>
-                        <h2 id="summary-title">@summary.WorkoutDayName</h2>
+                        <h2 id="summary-title">Workout summary</h2>
+                        <p class="history-summary-name">@summary.WorkoutDayName</p>
                         <p class="history-meta">@summary.WorkoutPlanName · @summary.WorkoutDate.ToString("d MMM yyyy")</p>
                     </div>
-                    <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close summary</button>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="CloseSummary">Close summary</button>
                 </header>
                 <dl class="history-stats">
                     <div><dt>Status</dt><dd>@summary.Status</dd></div>
@@ -55,6 +59,43 @@
                     <div><dt>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
                     <div><dt>Total volume</dt><dd>@summary.TotalVolumeKg.ToString("0.##") kg</dd></div>
                 </dl>
+                @if (selectedDetail is { Exercises.Count: > 0 } detail)
+                {
+                    <section class="history-exercises" aria-labelledby="history-exercises-title">
+                        <h3 id="history-exercises-title">Exercises</h3>
+                        @foreach (var exercise in detail.Exercises)
+                        {
+                            <details class="history-exercise" @key="exercise.Id">
+                                <summary>
+                                    <strong>@exercise.ExerciseName</strong>
+                                    <span>@exercise.Status · @exercise.CompletedSets completed sets · @exercise.TotalVolumeKg.ToString("0.##") kg</span>
+                                </summary>
+                                @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
+                                @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
+                                @if (exercise.Sets.Count == 0)
+                                {
+                                    <p>No sets recorded.</p>
+                                }
+                                else
+                                {
+                                    <ul class="history-exercise-sets">
+                                        @foreach (var set in exercise.Sets)
+                                        {
+                                            <li @key="set.Id">
+                                                <strong>Set @set.SetNumber</strong>
+                                                <span>@set.SetType · @set.Status</span>
+                                                @if (set.ActualReps is int reps) { <span>@reps reps</span> }
+                                                @if (set.ActualWeightKg is decimal weight) { <span>@weight.ToString("0.###") kg</span> }
+                                                @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
+                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@distance.ToString("0.##") m</span> }
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </details>
+                        }
+                    </section>
+                }
                 @if (!string.IsNullOrWhiteSpace(summary.Notes))
                 {
                     <h3>Notes</h3>
@@ -78,7 +119,7 @@
                             <div>
                                 <h2>@workout.WorkoutDayName</h2>
                                 <p class="history-meta">@workout.WorkoutPlanName · @workout.WorkoutDate.ToString("d MMM yyyy")</p>
-                                <p class="history-meta">@workout.Status · @workout.CompletedSets completed sets</p>
+                                <p class="history-meta">@workout.Status · @workout.TotalExercises exercises · @workout.CompletedSets completed sets</p>
                             </div>
                             <button class="btn btn-outline-primary" type="button" disabled="@busy"
                                     aria-label="@($"View summary for {workout.WorkoutDayName} on {workout.WorkoutDate:d MMM yyyy}")"
@@ -112,10 +153,13 @@
     private bool signedIn;
     private bool busy;
     private string status = "";
-    private string appliedStatus = "";
+    private DateOnly? fromDate;
+    private DateOnly? toDate;
+    private HistoryFilter appliedFilter = new("", null, null);
     private string? error;
     private WorkoutSessionHistoryResponse? history;
     private WorkoutSessionSummaryResponse? selected;
+    private WorkoutSessionDetailResponse? selectedDetail;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -124,33 +168,52 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
-            if (signedIn) await FetchPageAsync(1, appliedStatus);
+            if (signedIn) await FetchPageAsync(1, appliedFilter);
         });
         ready = true;
         StateHasChanged();
     }
 
-    private Task LoadPageAsync(int page) => RunAsync(() => FetchPageAsync(page, status));
+    private Task LoadPageAsync(int page) => RunAsync(() => FetchPageAsync(page, new HistoryFilter(status, fromDate, toDate)));
 
-    private Task ChangePageAsync(int page) => RunAsync(() => FetchPageAsync(page, appliedStatus));
+    private Task ChangePageAsync(int page) => RunAsync(() => FetchPageAsync(page, appliedFilter));
 
-    private async Task FetchPageAsync(int page, string filter)
+    private async Task FetchPageAsync(int page, HistoryFilter filter)
     {
         var route = $"{Sessions}/history?pageNumber={page}";
-        if (filter.Length > 0)
+        if (filter.Status.Length > 0)
         {
-            route += "&status=" + Uri.EscapeDataString(filter);
+            route += "&status=" + Uri.EscapeDataString(filter.Status);
+        }
+
+        if (filter.From is DateOnly from)
+        {
+            route += "&fromDate=" + from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        }
+        if (filter.To is DateOnly to)
+        {
+            route += "&toDate=" + to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         history = await Api.SendAsync<WorkoutSessionHistoryResponse>(HttpMethod.Get, route);
-        appliedStatus = filter;
-        selected = null;
+        appliedFilter = filter;
+        CloseSummary();
     }
 
     private Task OpenSummaryAsync(Guid id) => RunAsync(async () =>
     {
-        selected = await Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get, $"{Sessions}/{id}/summary");
+        var summaryTask = Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get, $"{Sessions}/{id}/summary");
+        var detailTask = Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Get, $"{Sessions}/{id}");
+        await Task.WhenAll(summaryTask, detailTask);
+        selected = await summaryTask;
+        selectedDetail = await detailTask;
     });
+
+    private void CloseSummary()
+    {
+        selected = null;
+        selectedDetail = null;
+    }
 
     private async Task RunAsync(Func<Task> action)
     {
@@ -166,7 +229,7 @@
         {
             signedIn = false;
             history = null;
-            selected = null;
+            CloseSummary();
             await Api.SignOutAsync();
             error = "Your sign-in expired.";
         }
@@ -183,6 +246,8 @@
             busy = false;
         }
     }
+
+    private sealed record HistoryFilter(string Status, DateOnly? From, DateOnly? To);
 
     private static string Duration(int? seconds) =>
         seconds is int value ? $"{value / 60}m {value % 60}s" : "—";

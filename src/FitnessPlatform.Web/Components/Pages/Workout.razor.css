@@ -41,3 +41,10 @@
 .workout-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin-top: 1rem; }
 .workout-stats div { background: #eef4fa; border-radius: .65rem; padding: .85rem; }
 .workout-stats dd { margin: 0; font-size: 1.35rem; font-weight: 700; }
+.workout-notes { margin: .65rem 0; }
+.workout-notes summary { color: #174f8d; cursor: pointer; font-weight: 600; }
+.workout-notes form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin: .55rem 0; }
+.workout-notes label { flex: 1 1 15rem; }
+.workout-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workout-set-inputs .set-notes input { width: min(15rem, 100%); }
+.skip-exercise { flex: 1 1 100%; }

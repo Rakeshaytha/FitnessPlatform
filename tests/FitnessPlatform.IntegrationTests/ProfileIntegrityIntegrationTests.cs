@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -16,6 +16,48 @@ namespace FitnessPlatform.IntegrationTests;
 
 public class ProfileIntegrityIntegrationTests
 {
+    [Fact]
+    public async Task GetOwnProfile_ReturnsOnlyTheAuthenticatedMembersProfile()
+    {
+        using var factory = new FitnessPlatformWebApplicationFactory();
+        using var owner = CreateClient(factory);
+        using var other = CreateClient(factory);
+
+        using var anonymous = await other.GetAsync("/api/profiles/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        var member = await CreateMemberAsync(factory);
+        var otherMember = await CreateMemberAsync(factory);
+        await AuthenticateAsync(owner, member.Email);
+        await AuthenticateAsync(other, otherMember.Email);
+
+        using var missing = await owner.GetAsync("/api/profiles/me");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        using var created = await owner.PostAsJsonAsync("/api/profiles", CreateRequest());
+        var initial = await AssertCreatedAsync(created, member.UserId);
+        using var otherMissing = await other.GetAsync("/api/profiles/me");
+        Assert.Equal(HttpStatusCode.NotFound, otherMissing.StatusCode);
+
+        using var updated = await owner.PutAsJsonAsync($"/api/profiles/{initial.Id}", new UpdateUserProfileRequest
+        {
+            FirstName = "Updated",
+            LastName = initial.LastName,
+            DateOfBirth = initial.DateOfBirth,
+            HeightCm = initial.HeightCm,
+            WeightKg = 77.5m,
+            CountryCode = initial.CountryCode
+        });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+
+        var profile = await owner.GetFromJsonAsync<UserProfileResponse>("/api/profiles/me");
+        Assert.NotNull(profile);
+        Assert.Equal(initial.Id, profile.Id);
+        Assert.Equal(member.UserId, profile.UserId);
+        Assert.Equal("Updated", profile.FirstName);
+        Assert.Equal(77.5m, profile.WeightKg);
+    }
+
     private static HttpClient CreateClient(
         FitnessPlatformWebApplicationFactory factory)
     {

@@ -1,0 +1,236 @@
+@page "/profile"
+@rendermode InteractiveServer
+@using System.ComponentModel.DataAnnotations
+@using System.Net
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>My Profile | FitnessPlatform</PageTitle>
+
+<section class="member-profile">
+    <h1>My profile</h1>
+
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+    <p class="profile-status text-success" role="status">@notice</p>
+
+    @if (!ready)
+    {
+        <p role="status">Loading your profile…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in on the Workout page</a> to manage your profile.</p>
+    }
+    else if (!loaded)
+    {
+        <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
+    }
+    else if (draft is { } editor)
+    {
+        <section class="profile-card" aria-labelledby="profile-edit-title">
+            <h2 id="profile-edit-title">@(profile is null ? "Create your profile" : "Edit your profile")</h2>
+            <EditForm Model="editor" OnValidSubmit="SaveAsync" FormName="member-profile">
+                <DataAnnotationsValidator />
+                <fieldset class="profile-fields" disabled="@busy">
+                    <div>
+                        <label for="profile-first-name">First name</label>
+                        <InputText id="profile-first-name" class="form-control" maxlength="100" autocomplete="given-name" @bind-Value="editor.FirstName" />
+                        <ValidationMessage For="() => editor.FirstName" />
+                    </div>
+                    <div>
+                        <label for="profile-last-name">Last name (optional)</label>
+                        <InputText id="profile-last-name" class="form-control" maxlength="100" autocomplete="family-name" @bind-Value="editor.LastName" />
+                        <ValidationMessage For="() => editor.LastName" />
+                    </div>
+                    <div>
+                        <label for="profile-birth-date">Date of birth (optional)</label>
+                        <InputDate id="profile-birth-date" class="form-control" max="@DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" @bind-Value="editor.DateOfBirth" />
+                        <ValidationMessage For="() => editor.DateOfBirth" />
+                    </div>
+                    <div>
+                        <label for="profile-country">Country code</label>
+                        <InputText id="profile-country" class="form-control" maxlength="2" placeholder="AE" autocomplete="country" @bind-Value="editor.CountryCode" />
+                        <ValidationMessage For="() => editor.CountryCode" />
+                    </div>
+                    <div>
+                        <label for="profile-height">Height (cm)</label>
+                        <InputNumber id="profile-height" class="form-control" min="0.01" max="300" step="0.01" @bind-Value="editor.HeightCm" />
+                        <ValidationMessage For="() => editor.HeightCm" />
+                    </div>
+                    <div>
+                        <label for="profile-weight">Weight (kg)</label>
+                        <InputNumber id="profile-weight" class="form-control" min="0.01" max="500" step="0.01" @bind-Value="editor.WeightKg" />
+                        <ValidationMessage For="() => editor.WeightKg" />
+                    </div>
+                    <div class="profile-actions">
+                        <button class="btn btn-primary" type="submit">@(busy ? "Saving…" : profile is null ? "Create profile" : "Save profile")</button>
+                        @if (profile is not null)
+                        {
+                            <button class="btn btn-outline-secondary" type="button" @onclick="CancelEdit">Cancel</button>
+                        }
+                    </div>
+                </fieldset>
+            </EditForm>
+        </section>
+    }
+    else if (profile is { } current)
+    {
+        <section class="profile-card" aria-label="Profile details">
+            <div class="profile-header">
+                <h2>@current.FirstName @current.LastName</h2>
+                <button class="btn btn-outline-primary" type="button" @onclick="BeginEdit">Edit profile</button>
+            </div>
+            <dl class="profile-details">
+                <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
+                <div><dt>Country code</dt><dd>@current.CountryCode</dd></div>
+                <div><dt>Height</dt><dd>@current.HeightCm.ToString("0.##") cm</dd></div>
+                <div><dt>Weight</dt><dd>@current.WeightKg.ToString("0.##") kg</dd></div>
+            </dl>
+        </section>
+    }
+</section>
+
+@code {
+    private const string Profiles = "api/profiles";
+    private bool ready;
+    private bool signedIn;
+    private bool loaded;
+    private bool busy;
+    private string? error;
+    private string? notice;
+    private UserProfileResponse? profile;
+    private ProfileDraft? draft;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        await LoadAsync();
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        signedIn = await Api.RestoreAsync();
+        if (!signedIn) return;
+
+        profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, Profiles + "/me", allowMissing: true);
+        draft = profile is null ? new ProfileDraft() : null;
+        loaded = true;
+    });
+
+    private void BeginEdit()
+    {
+        if (profile is not { } current) return;
+
+        error = notice = null;
+        draft = new ProfileDraft
+        {
+            FirstName = current.FirstName,
+            LastName = current.LastName,
+            DateOfBirth = current.DateOfBirth,
+            CountryCode = current.CountryCode,
+            HeightCm = current.HeightCm,
+            WeightKg = current.WeightKg
+        };
+    }
+
+    private void CancelEdit()
+    {
+        error = null;
+        draft = null;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (draft is not { HeightCm: decimal height, WeightKg: decimal weight } editor) return;
+        if (editor.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow))
+        {
+            error = "Date of birth cannot be in the future.";
+            return;
+        }
+
+        var country = editor.CountryCode.Trim().ToUpperInvariant();
+        var first = editor.FirstName.Trim();
+        var last = editor.LastName.Trim();
+        var saved = profile is { } existing
+            ? await Api.SendAsync<UserProfileResponse>(HttpMethod.Put, $"{Profiles}/{existing.Id}", new UpdateUserProfileRequest
+            {
+                FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
+                CountryCode = country, HeightCm = height, WeightKg = weight
+            })
+            : await Api.SendAsync<UserProfileResponse>(HttpMethod.Post, Profiles, new CreateUserProfileRequest
+            {
+                FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
+                CountryCode = country, HeightCm = height, WeightKg = weight
+            });
+
+        if (saved is null)
+        {
+            error = "The profile could not be saved.";
+            return;
+        }
+
+        notice = profile is null ? "Profile created." : "Profile saved.";
+        profile = saved;
+        draft = null;
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+
+        busy = true;
+        error = notice = null;
+        try
+        {
+            await action();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            loaded = false;
+            profile = null;
+            draft = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "The profile service could not be reached. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private sealed class ProfileDraft
+    {
+        [Required(ErrorMessage = "Enter your first name."), StringLength(100)]
+        public string FirstName { get; set; } = "";
+
+        [StringLength(100)]
+        public string LastName { get; set; } = "";
+
+        public DateOnly? DateOfBirth { get; set; }
+
+        [Required(ErrorMessage = "Enter your country code.")]
+        [RegularExpression("[A-Za-z]{2}", ErrorMessage = "Enter a two-letter country code, such as AE.")]
+        public string CountryCode { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter your height."), Range(typeof(decimal), "0.01", "300")]
+        public decimal? HeightCm { get; set; }
+
+        [Required(ErrorMessage = "Enter your weight."), Range(typeof(decimal), "0.01", "500")]
+        public decimal? WeightKg { get; set; }
+    }
+}

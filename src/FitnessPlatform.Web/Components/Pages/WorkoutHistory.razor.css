@@ -17,3 +17,19 @@
 .history-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; }
 .history-stats div { background: #eef4fa; border-radius: .65rem; padding: .85rem; }
 .history-stats dd { font-size: 1.25rem; font-weight: 700; margin: 0; }
+.history-summary {
+    background: #eaf3ff;
+    border-color: #a7c6eb;
+    border-inline-start: .3rem solid #2868a8;
+    margin-bottom: 1.5rem;
+}
+.history-summary h2 { color: #164478; }
+.history-summary-name { font-weight: 650; margin: .35rem 0 .15rem; }
+.history-summary .history-stats div { background: #fff; border: 1px solid #c9dcf2; }
+.history-exercises { margin: 1.25rem 0; }
+.history-exercise { background: #fff; border: 1px solid #c9dcf2; border-radius: .65rem; margin-bottom: .5rem; padding: .65rem .85rem; }
+.history-exercise summary { color: #164478; cursor: pointer; }
+.history-exercise summary span { color: #506074; display: inline-block; margin-inline-start: .5rem; }
+.history-exercise p { margin: .65rem 0 0; }
+.history-exercise-sets { list-style: none; padding: 0; margin: .6rem 0 0; }
+.history-exercise-sets li { border-top: 1px solid #e3ebf4; display: flex; flex-wrap: wrap; gap: .65rem; padding: .45rem 0; }

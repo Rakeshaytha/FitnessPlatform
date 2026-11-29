@@ -70,6 +70,31 @@
                         <div><dt>Farthest set</dt><dd>@distance.ToString("0.##") m</dd></div>
                     }
                 </dl>
+                <section class="record-progression" aria-labelledby="progression-title">
+                    <h2 id="progression-title">Progression</h2>
+                    @if (progressionError is not null)
+                    {
+                        <p role="alert">@progressionError</p>
+                        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="RetryProgressionAsync">Retry progression</button>
+                    }
+                    else if (busy && progression is null)
+                    {
+                        <p role="status">Loading progression…</p>
+                    }
+                    else if (progression is { } advice)
+                    {
+                        <p><strong>@RecommendationLabel(advice.Recommendation)</strong></p>
+                        <dl class="record-metrics">
+                            <div><dt>Baseline weight</dt><dd>@advice.BaselineWeightKg.ToString("0.###") kg</dd></div>
+                            <div><dt>Recorded working sets</dt><dd>@advice.RecordedWorkingSets</dd></div>
+                            <div><dt>Plan target</dt><dd>@advice.PlannedSets sets of @advice.PlannedReps reps</dd></div>
+                        </dl>
+                    }
+                    else
+                    {
+                        <p>No load recommendation is available. Record reps and weight on working sets in a completed workout to get one.</p>
+                    }
+                </section>
             }
             else if (error is not null)
             {
@@ -92,6 +117,8 @@
     private string? error;
     private List<WorkoutPersonalRecordExerciseResponse>? exercises;
     private WorkoutExercisePersonalRecordsResponse? record;
+    private WorkoutExerciseProgressionResponse? progression;
+    private string? progressionError;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -121,9 +148,39 @@
     private async Task FetchRecordAsync()
     {
         record = null;
+        progression = null;
+        progressionError = null;
         record = await Api.SendAsync<WorkoutExercisePersonalRecordsResponse>(
             HttpMethod.Get, $"{Sessions}/exercises/{exerciseId}/personal-records");
+        if (record is not null) await FetchProgressionAsync();
     }
+
+    private Task RetryProgressionAsync() => RunAsync(FetchProgressionAsync);
+
+    private async Task FetchProgressionAsync()
+    {
+        progressionError = null;
+        try
+        {
+            progression = await Api.SendAsync<WorkoutExerciseProgressionResponse>(
+                HttpMethod.Get, $"{Sessions}/exercises/{exerciseId}/progression");
+        }
+        catch (WorkoutApiException problem) when (problem.Status != HttpStatusCode.Unauthorized)
+        {
+            progressionError = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        {
+            progressionError = "Progression could not be loaded.";
+        }
+    }
+
+    private static string RecommendationLabel(string recommendation) => recommendation switch
+    {
+        "ConsiderIncreasingLoad" => "Consider increasing the load.",
+        "MaintainLoad" => "Maintain your current load.",
+        _ => "No load recommendation is available."
+    };
 
     private async Task RunAsync(Func<Task> action)
     {

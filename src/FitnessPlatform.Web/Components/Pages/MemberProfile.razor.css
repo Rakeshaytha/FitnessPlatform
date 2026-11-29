@@ -1,0 +1,12 @@
+.member-profile { max-width: 56rem; margin: 0 auto; padding: 1.25rem 0 3rem; color: #17263a; }
+.member-profile h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.05em; font-weight: 750; }
+.profile-card { border: 1px solid #dce4ed; border-radius: 1rem; padding: clamp(1rem, 3vw, 1.65rem); }
+.profile-card h2 { font-size: 1.35rem; font-weight: 700; margin: 0 0 .75rem; }
+.profile-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.profile-fields, .profile-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
+.profile-fields label { font-weight: 600; margin-bottom: .25rem; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: .65rem; grid-column: 1 / -1; }
+.profile-details { margin: 1rem 0 0; }
+.profile-details div { background: #eef4fa; border-radius: .65rem; padding: .85rem; }
+.profile-details dd { font-weight: 700; margin: .25rem 0 0; }
+.profile-status:empty { margin: 0; }
