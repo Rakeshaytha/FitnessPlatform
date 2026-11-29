@@ -105,6 +105,19 @@ public static class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}/complete",
+            CompleteWorkoutSessionSetAsync)
+            .WithName("CompleteWorkoutSessionSet")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
     }
     private static async Task<IResult> StartWorkoutSessionAsync(
         StartWorkoutSessionRequest request,
@@ -896,7 +909,7 @@ public static class WorkoutSessionEndpoints
             WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 
-    private static async Task<IResult> UpdateWorkoutSessionSetAsync(
+    private static Task<IResult> UpdateWorkoutSessionSetAsync(
         Guid sessionId,
         Guid exerciseId,
         Guid setId,
@@ -905,6 +918,98 @@ public static class WorkoutSessionEndpoints
         FitnessPlatformDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionSetAsync(
+            sessionId, exerciseId, setId, request.RowVersion,
+            WorkoutSessionSetValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, set, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanUpdateSet(session.Status, exercise.Status, set.Status))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Only pending or completed workout session sets can be updated.",
+                        Code = "WORKOUT_SESSION_SET_NOT_EDITABLE"
+                    });
+                }
+
+                if (set.Status == WorkoutSessionSetStatuses.Completed)
+                {
+                    var performanceError = WorkoutSessionSetValidator.ValidateCompletedPerformance(
+                        request.ActualReps, request.ActualDurationSeconds, request.ActualDistanceMeters);
+
+                    if (performanceError is not null)
+                    {
+                        return Results.BadRequest(new
+                        {
+                            Error = performanceError,
+                            Code = "INVALID_WORKOUT_SESSION_SET"
+                        });
+                    }
+                }
+
+                set.SetType = request.SetType;
+                set.ActualReps = request.ActualReps;
+                set.ActualWeightKg = request.ActualWeightKg;
+                set.ActualDurationSeconds = request.ActualDurationSeconds;
+                set.ActualDistanceMeters = request.ActualDistanceMeters;
+                set.ActualRestSeconds = request.ActualRestSeconds;
+                set.Rpe = request.Rpe;
+                set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                return null;
+            });
+    }
+
+    private static Task<IResult> CompleteWorkoutSessionSetAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        Guid setId,
+        CompleteWorkoutSessionSetRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionSetAsync(
+            sessionId, exerciseId, setId, request.RowVersion,
+            WorkoutSessionSetValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, set, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanCompleteSet(session.Status, exercise.Status, set.Status))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Only pending workout session sets can be completed.",
+                        Code = "WORKOUT_SESSION_SET_NOT_PENDING"
+                    });
+                }
+
+                set.ActualReps = request.ActualReps;
+                set.ActualWeightKg = request.ActualWeightKg;
+                set.ActualDurationSeconds = request.ActualDurationSeconds;
+                set.ActualDistanceMeters = request.ActualDistanceMeters;
+                set.ActualRestSeconds = request.ActualRestSeconds;
+                set.Rpe = request.Rpe;
+                set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                set.Status = WorkoutSessionSetStatuses.Completed;
+                set.CompletedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+    private static async Task<IResult> ChangeWorkoutSessionSetAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        Guid setId,
+        string rowVersion,
+        string? validationError,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken,
+        Func<WorkoutSession, WorkoutSessionExercise, WorkoutSessionSet, DateTime, IResult?> applyChange)
     {
         var userId = GetAuthenticatedUserId(httpContext);
         if (!userId.HasValue)
@@ -939,16 +1044,15 @@ public static class WorkoutSessionEndpoints
             });
         }
 
-        var validationError = WorkoutSessionSetValidator.Validate(request);
         if (validationError is not null)
         {
-            var code = WorkoutSessionRequestValidator.ValidateRowVersion(request.RowVersion)
+            var code = WorkoutSessionRequestValidator.ValidateRowVersion(rowVersion)
                 is not null ? "INVALID_ROW_VERSION" : "INVALID_WORKOUT_SESSION_SET";
             return Results.BadRequest(new { Error = validationError, Code = code });
         }
 
         WorkoutSessionRequestValidator.TryDecodeRowVersion(
-            request.RowVersion, out var requestedRowVersion);
+            rowVersion, out var requestedRowVersion);
 
         var profileId = await GetMemberProfileIdAsync(
             db, userId.Value, cancellationToken);
@@ -1023,41 +1127,14 @@ public static class WorkoutSessionEndpoints
             });
         }
 
-        if (!WorkoutSessionLifecycleValidator.CanUpdateSet(session.Status, exercise.Status, set.Status))
-        {
-            return Results.Conflict(new
-            {
-                Error = "Only pending or completed workout session sets can be updated.",
-                Code = "WORKOUT_SESSION_SET_NOT_EDITABLE"
-            });
-        }
-
-        if (set.Status == WorkoutSessionSetStatuses.Completed)
-        {
-            var performanceError = WorkoutSessionSetValidator.ValidateCompletedPerformance(
-                request.ActualReps, request.ActualDurationSeconds, request.ActualDistanceMeters);
-
-            if (performanceError is not null)
-            {
-                return Results.BadRequest(new
-                {
-                    Error = performanceError,
-                    Code = "INVALID_WORKOUT_SESSION_SET"
-                });
-            }
-        }
-
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-        set.SetType = request.SetType;
-        set.ActualReps = request.ActualReps;
-        set.ActualWeightKg = request.ActualWeightKg;
-        set.ActualDurationSeconds = request.ActualDurationSeconds;
-        set.ActualDistanceMeters = request.ActualDistanceMeters;
-        set.ActualRestSeconds = request.ActualRestSeconds;
-        set.Rpe = request.Rpe;
-        set.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
-        set.UpdatedAtUtc = utcNow;
+        var error = applyChange(session, exercise, set, utcNow);
+        if (error is not null)
+        {
+            return error;
+        }
 
+        set.UpdatedAtUtc = utcNow;
         await SaveWorkoutSessionSetChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
 
         return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
