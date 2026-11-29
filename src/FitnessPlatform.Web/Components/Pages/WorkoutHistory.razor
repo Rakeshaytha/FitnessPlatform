@@ -1,0 +1,189 @@
+@page "/workout/history"
+@rendermode InteractiveServer
+@using System.Net
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+
+<PageTitle>Workout History | FitnessPlatform</PageTitle>
+
+<section class="history">
+    <header class="history-header">
+        <h1>Workout history</h1>
+        <a class="btn btn-outline-secondary" href="workout">Back to workout</a>
+    </header>
+
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+
+    @if (!ready)
+    {
+        <p role="status">Loading workout history…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in on the Workout page</a> to see your past sessions.</p>
+    }
+    else
+    {
+        <form class="history-filters" @onsubmit="() => LoadPageAsync(1)" @onsubmit:preventDefault>
+            <label>Status
+                <select class="form-select" @bind="status">
+                    <option value="">All sessions</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Cancelled">Cancelled</option>
+                </select>
+            </label>
+            <button class="btn btn-outline-primary" disabled="@busy">Apply filter</button>
+        </form>
+
+        @if (selected is { } summary)
+        {
+            <section class="history-card" aria-labelledby="summary-title">
+                <header class="history-header">
+                    <div>
+                        <h2 id="summary-title">@summary.WorkoutDayName</h2>
+                        <p class="history-meta">@summary.WorkoutPlanName · @summary.WorkoutDate.ToString("d MMM yyyy")</p>
+                    </div>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close summary</button>
+                </header>
+                <dl class="history-stats">
+                    <div><dt>Status</dt><dd>@summary.Status</dd></div>
+                    <div><dt>Completed exercises</dt><dd>@summary.CompletedExercises of @summary.TotalExercises</dd></div>
+                    <div><dt>Completed sets</dt><dd>@summary.CompletedSets</dd></div>
+                    <div><dt>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
+                    <div><dt>Total volume</dt><dd>@summary.TotalVolumeKg.ToString("0.##") kg</dd></div>
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(summary.Notes))
+                {
+                    <h3>Notes</h3>
+                    <p>@summary.Notes</p>
+                }
+            </section>
+        }
+
+        @if (history is { } result)
+        {
+            @if (result.Sessions.Count == 0)
+            {
+                <p role="status">No workouts match this filter.</p>
+            }
+            else
+            {
+                <ul class="history-list">
+                    @foreach (var workout in result.Sessions)
+                    {
+                        <li class="history-card history-header" @key="workout.Id">
+                            <div>
+                                <h2>@workout.WorkoutDayName</h2>
+                                <p class="history-meta">@workout.WorkoutPlanName · @workout.WorkoutDate.ToString("d MMM yyyy")</p>
+                                <p class="history-meta">@workout.Status · @workout.CompletedSets completed sets</p>
+                            </div>
+                            <button class="btn btn-outline-primary" type="button" disabled="@busy"
+                                    aria-label="@($"View summary for {workout.WorkoutDayName} on {workout.WorkoutDate:d MMM yyyy}")"
+                                    @onclick="() => OpenSummaryAsync(workout.Id)">View summary</button>
+                        </li>
+                    }
+                </ul>
+            }
+
+            @if (result.HasPreviousPage || result.HasNextPage)
+            {
+                <nav class="history-pagination" aria-label="Workout history pages">
+                    <button class="btn btn-outline-secondary" disabled="@(busy || !result.HasPreviousPage)"
+                            @onclick="() => ChangePageAsync(result.PageNumber - 1)">Previous</button>
+                    <span>Page @result.PageNumber of @result.TotalPages</span>
+                    <button class="btn btn-outline-secondary" disabled="@(busy || !result.HasNextPage)"
+                            @onclick="() => ChangePageAsync(result.PageNumber + 1)">Next</button>
+                </nav>
+            }
+        }
+        else if (!busy)
+        {
+            <button class="btn btn-outline-secondary" @onclick="() => LoadPageAsync(1)">Try again</button>
+        }
+    }
+</section>
+
+@code {
+    private const string Sessions = "api/member/workout-sessions";
+    private bool ready;
+    private bool signedIn;
+    private bool busy;
+    private string status = "";
+    private string appliedStatus = "";
+    private string? error;
+    private WorkoutSessionHistoryResponse? history;
+    private WorkoutSessionSummaryResponse? selected;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        await RunAsync(async () =>
+        {
+            signedIn = await Api.RestoreAsync();
+            if (signedIn) await FetchPageAsync(1, appliedStatus);
+        });
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task LoadPageAsync(int page) => RunAsync(() => FetchPageAsync(page, status));
+
+    private Task ChangePageAsync(int page) => RunAsync(() => FetchPageAsync(page, appliedStatus));
+
+    private async Task FetchPageAsync(int page, string filter)
+    {
+        var route = $"{Sessions}/history?pageNumber={page}";
+        if (filter.Length > 0)
+        {
+            route += "&status=" + Uri.EscapeDataString(filter);
+        }
+
+        history = await Api.SendAsync<WorkoutSessionHistoryResponse>(HttpMethod.Get, route);
+        appliedStatus = filter;
+        selected = null;
+    }
+
+    private Task OpenSummaryAsync(Guid id) => RunAsync(async () =>
+    {
+        selected = await Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get, $"{Sessions}/{id}/summary");
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+
+        busy = true;
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            history = null;
+            selected = null;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "Workout history could not be loaded. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Duration(int? seconds) =>
+        seconds is int value ? $"{value / 60}m {value % 60}s" : "—";
+}
