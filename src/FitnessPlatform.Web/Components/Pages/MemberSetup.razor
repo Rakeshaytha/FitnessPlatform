@@ -1,3 +1,4 @@
+@page "/profile/setup"
 @page "/onboarding"
 @using System.Net
 @using System.Text.Json.Nodes
@@ -9,8 +10,10 @@
 @inject MemberWorkoutApi Api
 
 <PageTitle>Member Setup | FitnessPlatform</PageTitle>
-<section class="setup">
-    <h1>Member setup</h1>
+<section class="setup member-workspace">
+    <h1 class="member-page-title">My profile</h1>
+    <MemberSectionNav Current="setup" Profile="true" />
+    <h2 class="member-subpage-title">Member setup</h2>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
     <p class="text-success setup-status" role="status">@notice</p>
 
@@ -24,16 +27,48 @@
     }
     else if (state is { } current)
     {
-        <div class="setup-status-bar">
-            <span>@(current.IsOnboardingComplete ? "Setup complete" : "Setup in progress")</span>
-            @if (current.IsOnboardingComplete)
+        var steps = new (string Title, string Key, bool Saved)[]
+        {
+            ("Fitness goals", "fitness-goals", current.FitnessGoals.Count > 0),
+            ("Workout preferences", "workout-preferences", current.WorkoutPreferences is not null),
+            ("Dietary preferences", "dietary-preferences", current.DietaryPreferences is not null)
+        };
+        var savedCount = steps.Count(step => step.Saved);
+        var completionPercent = (int)Math.Round(savedCount * 100.0 / steps.Length);
+        <section class="member-panel setup-checklist" aria-labelledby="setup-progress-title">
+            <div class="admin-row">
+                <h3 id="setup-progress-title">@(current.IsOnboardingComplete ? "Setup complete" : "Setup progress")</h3>
+                @if (current.IsOnboardingComplete)
+                {
+                    <a class="btn btn-primary" href="workout">Continue to workout</a>
+                }
+            </div>
+            <p>Your personal details are saved. <a href="profile">Edit personal details</a></p>
+            @if (!current.IsOnboardingComplete)
             {
-                <a class="btn btn-primary" href="workout">Continue to workout</a>
+                <p>Complete setup by saving each remaining section below. Save your preferences even if the displayed defaults suit you.</p>
             }
-            <a href="profile">Edit personal details</a>
-        </div>
+            <figure class="setup-progress">
+                <div class="setup-progress-pie" style="@($"--completion: {completionPercent}%;")" aria-hidden="true"></div>
+                <figcaption>
+                    <strong>@(completionPercent)% complete</strong>
+                    <span>@savedCount of @steps.Length setup sections saved</span>
+                </figcaption>
+            </figure>
+            <ul class="setup-checklist-items">
+                @foreach (var step in steps)
+                {
+                    <li>
+                        <button type="button" class="setup-group-choice" aria-pressed="@(selectedGroup == step.Key)" @onclick="() => selectedGroup = step.Key">@step.Title</button>
+                        <span class="member-status" data-status="@(step.Saved ? "Completed" : "Pending")">@(step.Saved ? "Saved" : "To do")</span>
+                    </li>
+                }
+            </ul>
+        </section>
 
-        <section class="setup-card">
+        @if (selectedGroup == "fitness-goals")
+        {
+        <section id="fitness-goals" class="setup-card member-panel member-setup-panel">
             <h2>Fitness goals</h2>
             @if (goals.Count == 0)
             {
@@ -59,8 +94,11 @@
                 </form>
             }
         </section>
+        }
 
-        <section class="setup-card">
+        @if (selectedGroup == "workout-preferences")
+        {
+        <section id="workout-preferences" class="setup-card member-panel member-setup-panel">
             <h2>Workout preferences</h2>
             <form @onsubmit="SaveWorkoutAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
@@ -100,8 +138,11 @@
                 </fieldset>
             </form>
         </section>
+        }
 
-        <section class="setup-card">
+        @if (selectedGroup == "dietary-preferences")
+        {
+        <section id="dietary-preferences" class="setup-card member-panel member-setup-panel">
             <h2>Dietary preferences</h2>
             <form @onsubmit="SaveDietAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
@@ -129,6 +170,7 @@
                 </fieldset>
             </form>
         </section>
+        }
     }
     else if (missingProfile)
     {
@@ -142,6 +184,7 @@
 </section>
 
 @code {
+    private string selectedGroup = "fitness-goals";
     private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
     private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
     private static readonly string[] DietTypes =

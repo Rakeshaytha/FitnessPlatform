@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -20,5 +20,8 @@ public sealed class ExerciseReviewAuditResponse
 
     public string? PerformedByUserId { get; set; }
 
+    public string? PerformedByEmail { get; set; }
+
     public DateTime PerformedAtUtc { get; set; }
+    public string? Comment { get; set; }
 }

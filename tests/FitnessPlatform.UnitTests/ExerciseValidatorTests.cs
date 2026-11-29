@@ -37,14 +37,14 @@ public class ExerciseValidatorTests
     [InlineData("")]
     [InlineData(" ")]
     [InlineData("   ")]
-    public void InvalidCode_ShouldReturnRequiredFieldError(string code)
+    public void OmittedCode_ShouldBeAccepted(string code)
     {
         var request = CreateValidRequest();
         request.Code = code;
 
         var result = ExerciseValidator.Validate(request);
 
-        Assert.Equal("Required exercise fields are missing.", result);
+        Assert.Null(result);
     }
 
     [Fact]
@@ -100,17 +100,6 @@ public class ExerciseValidatorTests
         var result = ExerciseValidator.Validate(request);
 
         Assert.Equal("Required exercise fields are missing.", result);
-    }
-
-    [Fact]
-    public void CodeExceeding50Characters_ShouldReturnLengthError()
-    {
-        var request = CreateValidRequest();
-        request.Code = new string('A', 51);
-
-        var result = ExerciseValidator.Validate(request);
-
-        Assert.Equal("One or more fields exceed their maximum length.", result);
     }
 
     [Fact]
@@ -189,16 +178,5 @@ public class ExerciseValidatorTests
         Assert.Null(result);
     }
 
-    [Theory]
-    [InlineData("push-up", "PUSH-UP")]
-    [InlineData(" push-up ", "PUSH-UP")]
-    [InlineData("Squat", "SQUAT")]
-    public void NormalizeCode_ShouldTrimAndConvertToUppercase(
-        string input,
-        string expected)
-    {
-        var result = ExerciseValidator.NormalizeCode(input);
 
-        Assert.Equal(expected, result);
-    }
 }

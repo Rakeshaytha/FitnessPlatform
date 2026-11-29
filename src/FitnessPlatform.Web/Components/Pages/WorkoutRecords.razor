@@ -1,13 +1,10 @@
-@page "/workout/records"
-@rendermode InteractiveServer
 @using System.Net
 @using FitnessPlatform.Contracts.WorkoutSessions
 @inject MemberWorkoutApi Api
 
-<PageTitle>Personal Records | FitnessPlatform</PageTitle>
 
-<section class="records">
-    <h1>Personal records</h1>
+<section class="records profile-records">
+    <h2 class="member-subpage-title">Personal records</h2>
 
     @if (error is not null)
     {
@@ -33,7 +30,7 @@
     }
     else
     {
-        <section class="record-card" aria-label="Exercise records">
+        <section class="record-card member-panel member-record-overview" aria-label="Exercise records">
             <label for="record-exercise">Exercise</label>
             <select id="record-exercise" class="form-select" disabled="@busy" @bind="exerciseId" @bind:after="SelectExerciseAsync">
                 @foreach (var exercise in exercises)
@@ -48,7 +45,7 @@
             }
             else if (record is { } result)
             {
-                <dl class="record-metrics">
+                <dl class="record-metrics member-stat-grid">
                     @if (result.MaxWeightKg is decimal weight)
                     {
                         <div><dt>Heaviest set</dt><dd>@weight.ToString("0.###") kg</dd></div>
@@ -70,7 +67,7 @@
                         <div><dt>Farthest set</dt><dd>@distance.ToString("0.##") m</dd></div>
                     }
                 </dl>
-                <section class="record-progression" aria-labelledby="progression-title">
+                <section class="record-progression member-progression" aria-labelledby="progression-title">
                     <h2 id="progression-title">Progression</h2>
                     @if (progressionError is not null)
                     {
@@ -84,7 +81,7 @@
                     else if (progression is { } advice)
                     {
                         <p><strong>@RecommendationLabel(advice.Recommendation)</strong></p>
-                        <dl class="record-metrics">
+                        <dl class="record-metrics member-stat-grid">
                             <div><dt>Baseline weight</dt><dd>@advice.BaselineWeightKg.ToString("0.###") kg</dd></div>
                             <div><dt>Recorded working sets</dt><dd>@advice.RecordedWorkingSets</dd></div>
                             <div><dt>Plan target</dt><dd>@advice.PlannedSets sets of @advice.PlannedReps reps</dd></div>

@@ -19,6 +19,11 @@ builder.Services.AddScoped(services => new MemberWorkoutApi(
     services.GetRequiredService<IHttpClientFactory>().CreateClient("MemberWorkout"),
     services.GetRequiredService<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>()));
 
+builder.Services.AddKeyedScoped<MemberWorkoutApi>("admin", (services, _) => new MemberWorkoutApi(
+    services.GetRequiredService<IHttpClientFactory>().CreateClient("MemberWorkout"),
+    services.GetRequiredService<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>(),
+    "Admin", "fitness-admin-login"));
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

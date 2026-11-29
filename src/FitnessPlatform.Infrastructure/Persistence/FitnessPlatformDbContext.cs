@@ -212,6 +212,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<ExerciseReviewAudit>(entity =>
         {
             entity.ToTable("ExerciseReviewAudits");
+            entity.Property(x => x.Comment).HasMaxLength(1000);
 
             entity.HasKey(x => x.Id);
 
@@ -251,6 +252,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<WorkoutPlan>(entity =>
         {
             entity.ToTable("WorkoutPlans");
+            entity.Property(x => x.ReviewComment).HasMaxLength(1000);
 
             entity.HasKey(x => x.Id);
 

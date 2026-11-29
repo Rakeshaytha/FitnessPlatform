@@ -16,4 +16,6 @@ public class CreateWorkoutPlanRequest
 	public int DaysPerWeek { get; set; }
 
 	public int DurationWeeks { get; set; }
+
+    public List<CreateWorkoutPlanDayRequest>? Days { get; set; }
 }

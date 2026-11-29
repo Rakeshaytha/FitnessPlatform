@@ -1,0 +1,29 @@
+<section class="admin-card admin-review-panel mt-3" aria-label="Review decision">
+    <h4>Review decision</h4>
+    <label class="d-block">
+        Reviewer comment
+        <textarea class="form-control" rows="3" maxlength="1000" required disabled="@Disabled"
+                  @bind="comment" @bind:event="oninput"></textarea>
+    </label>
+    <div class="admin-actions mt-2">
+        <button type="button" class="btn btn-primary" disabled="@CannotSubmit" @onclick='() => DecideAsync("approve")'>Approve</button>
+        @if (!ApprovalOnly)
+        {
+            <button type="button" class="btn btn-outline-primary" disabled="@CannotSubmit" @onclick='() => DecideAsync("request-correction")'>Request correction</button>
+            <button type="button" class="btn btn-outline-danger" disabled="@CannotSubmit" @onclick='() => DecideAsync("reject")'>Reject</button>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool ApprovalOnly { get; set; }
+    [Parameter, EditorRequired] public EventCallback<(string Action, string Comment)> OnDecision { get; set; }
+
+    private string comment = "";
+    private bool CannotSubmit => Disabled || string.IsNullOrWhiteSpace(comment);
+
+    private Task DecideAsync(string action) => CannotSubmit
+        ? Task.CompletedTask
+        : OnDecision.InvokeAsync((action, comment.Trim()));
+}

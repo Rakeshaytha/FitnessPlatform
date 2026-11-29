@@ -1,0 +1,59 @@
+@using System.Text.Encodings.Web
+@using System.Text.RegularExpressions
+@using System.Xml
+@using System.Xml.Linq
+
+<div class="exercise-instructions">@((MarkupString)Render(Value))</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+
+    private static readonly HashSet<string> AllowedTags =
+        ["p", "ol", "ul", "li", "strong", "b", "em", "i", "br"];
+
+    private static string Render(string value)
+    {
+        if (value.Contains('<'))
+        {
+            try
+            {
+                using var text = new StringReader($"<instructions>{value}</instructions>");
+                using var reader = XmlReader.Create(text, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null
+                });
+                var document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+                return string.Concat(document.Root!.Nodes().Select(RenderNode));
+            }
+            catch (XmlException)
+            {
+                // Legacy text and incomplete HTML are displayed as plain text.
+            }
+        }
+
+        if (Regex.IsMatch(value, @"^\s*1\.\s+"))
+        {
+            var steps = Regex.Split(value.Trim(), @"(?<!\d)\d{1,2}\.\s+")
+                .Where(step => !string.IsNullOrWhiteSpace(step))
+                .Select(step => $"<li>{HtmlEncoder.Default.Encode(step.Trim())}</li>");
+            return $"<ol>{string.Concat(steps)}</ol>";
+        }
+
+        return HtmlEncoder.Default.Encode(value);
+    }
+
+    private static string RenderNode(XNode node) => node switch
+    {
+        XText text => HtmlEncoder.Default.Encode(text.Value),
+        XElement element when element.Name.Namespace == XNamespace.None &&
+            AllowedTags.Contains(element.Name.LocalName) => RenderElement(element),
+        _ => ""
+    };
+
+    private static string RenderElement(XElement element)
+    {
+        var tag = element.Name.LocalName;
+        return tag == "br" ? "<br />" : $"<{tag}>{string.Concat(element.Nodes().Select(RenderNode))}</{tag}>";
+    }
+}

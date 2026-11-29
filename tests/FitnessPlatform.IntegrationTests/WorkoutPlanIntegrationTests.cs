@@ -16024,6 +16024,11 @@ public class WorkoutPlanIntegrationTests
         var originalReviewStatus = plan.ReviewStatus;
 
         // Step 3: Deactivate workout plan
+        using var dayResponse = await client.PostAsJsonAsync(
+            $"/api/admin/workout-plans/{plan.Id}/days",
+            new CreateWorkoutPlanDayRequest { DayNumber = 1, Name = "Rest day", IsRestDay = true });
+        Assert.Equal(HttpStatusCode.Created, dayResponse.StatusCode);
+
         var deactivateResponse = await client.PatchAsync(
             $"/api/admin/workout-plans/{plan.Id}/deactivate",
                    null);
@@ -16557,6 +16562,11 @@ public class WorkoutPlanIntegrationTests
             .ReadFromJsonAsync<WorkoutPlanResponse>();
 
         Assert.NotNull(plan);
+
+        using var dayResponse = await client.PostAsJsonAsync(
+            $"/api/admin/workout-plans/{plan.Id}/days",
+            new CreateWorkoutPlanDayRequest { DayNumber = 1, Name = "Rest day", IsRestDay = true });
+        Assert.Equal(HttpStatusCode.Created, dayResponse.StatusCode);
 
         var deactivateResponse = await client.PatchAsync(
             $"/api/admin/workout-plans/{plan.Id}/deactivate",

@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Administration;
 using FitnessPlatform.Api.Filters;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,47 @@ namespace FitnessPlatform.Api.Endpoints;
 
 public static class WorkoutPlanEndpoints
 {
+    private static bool ValidInitialDay(CreateWorkoutPlanDayRequest day) =>
+        day.DayNumber is >= 1 and <= 7 &&
+        !string.IsNullOrWhiteSpace(day.Name) && day.Name.Trim().Length <= 150 &&
+        (day.Description?.Length ?? 0) <= 1000 &&
+        day.EstimatedDurationMinutes is null or (>= 0 and <= 300) &&
+        (day.IsRestDay
+            ? day.Exercises is null or { Count: 0 }
+            : day.Exercises is { Count: > 0 } exercises &&
+              exercises.All(x => x is not null && ValidInitialExercise(x)) &&
+              exercises.Select(x => x.ExerciseId).Distinct().Count() == exercises.Count &&
+              exercises.Select(x => x.ExerciseOrder).Distinct().Count() == exercises.Count);
+
+    private static void AddInitialExercises(FitnessPlatformDbContext db, Guid dayId,
+        List<AddWorkoutPlanExerciseRequest>? exercises)
+    {
+        if (exercises is not { Count: > 0 }) return;
+
+        db.WorkoutPlanExercises.AddRange(exercises.Select(x => new WorkoutPlanExercise
+        {
+            Id = Guid.NewGuid(),
+            WorkoutPlanDayId = dayId,
+            ExerciseId = x.ExerciseId,
+            ExerciseOrder = x.ExerciseOrder,
+            Sets = x.Sets,
+            Reps = x.Reps,
+            RestSeconds = x.RestSeconds,
+            DurationSeconds = x.DurationSeconds,
+            Notes = x.Notes?.Trim() ?? ""
+        }));
+    }
+
+    private static bool ValidInitialExercise(AddWorkoutPlanExerciseRequest request) =>
+        request.ExerciseId != Guid.Empty &&
+        request.ExerciseOrder >= 1 &&
+        request.Sets is >= 1 and <= 20 &&
+        request.Reps is >= 0 and <= 500 &&
+        request.RestSeconds is >= 0 and <= 3600 &&
+        request.DurationSeconds is null or (>= 1 and <= 14400) &&
+        (request.Reps > 0 || request.DurationSeconds.HasValue) &&
+        (request.Notes?.Length ?? 0) <= 1000;
+
     public static IEndpointRouteBuilder MapWorkoutPlanEndpoints(
         this IEndpointRouteBuilder app)
     {
@@ -18,6 +60,49 @@ public static class WorkoutPlanEndpoints
                 policy.RequireRole("Admin"));
 
         // CREATE WORKOUT PLAN
+        group.MapGet("/", async (
+            string? search,
+            bool? assignableOnly,
+            bool? pendingApprovalOnly,
+            int? page,
+            FitnessPlatformDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            const int pageSize = 25;
+            var currentPage = page ?? 1;
+            if (currentPage < 1 || ((long)currentPage - 1) * pageSize > int.MaxValue)
+            {
+                return Results.BadRequest(new { Error = "Invalid page number." });
+            }
+
+            var query = db.WorkoutPlans.AsNoTracking();
+            if (pendingApprovalOnly == true)
+            {
+                query = query.Where(x => x.IsLatestVersion && x.IsActive && x.ReviewStatus == "In Review");
+            }
+
+            if (assignableOnly == true)
+            {
+                query = query.Where(x => x.IsLatestVersion && x.IsActive && x.ReviewStatus == "Approved");
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                query = query.Where(x => x.Name.Contains(term) || x.GoalCode.Contains(term));
+            }
+
+            var rows = await query.OrderBy(x => x.Name).ThenByDescending(x => x.VersionNumber).ThenBy(x => x.Id)
+                .Skip((currentPage - 1) * pageSize).Take(pageSize + 1)
+                .Select(x => new AdminWorkoutPlanListItem(
+                    x.Id, x.Name, x.GoalCode, x.ReviewStatus, x.IsActive, x.IsLatestVersion, x.VersionNumber))
+                .ToListAsync(cancellationToken);
+
+            return Results.Ok(new AdminCatalogPage<AdminWorkoutPlanListItem>(
+                currentPage, rows.Count > pageSize, rows.Take(pageSize).ToList()));
+        })
+        .WithName("ListAdminWorkoutPlans");
+
         group.MapPost("/", async (
             CreateWorkoutPlanRequest request,
             FitnessPlatformDbContext db,
@@ -65,6 +150,27 @@ public static class WorkoutPlanEndpoints
                 });
             }
 
+            if (request.Days is { } days)
+            {
+                if (days.Count is < 1 or > 7 || days.Any(x => x is null || !ValidInitialDay(x)) ||
+                    !days.Any(x => !x.IsRestDay) ||
+                    days.Select(x => x.DayNumber).Distinct().Count() != days.Count)
+                {
+                    return Results.BadRequest(new
+                    {
+                        Error = "Provide valid, uniquely numbered workout days, including at least one training day with exercises."
+                    });
+                }
+
+                var exerciseIds = days.SelectMany(x => x.Exercises ?? []).Select(x => x.ExerciseId).Distinct().ToList();
+                var eligible = await db.Exercises.CountAsync(x =>
+                    exerciseIds.Contains(x.Id) && x.IsActive && x.ReviewStatus == "Approved", cancellationToken);
+                if (eligible != exerciseIds.Count)
+                {
+                    return Results.BadRequest(new { Error = "Choose only active and approved exercises." });
+                }
+            }
+
             var now = DateTime.UtcNow;
             var newPlanId = Guid.NewGuid();
 
@@ -90,6 +196,24 @@ public static class WorkoutPlanEndpoints
             };
 
             db.WorkoutPlans.Add(plan);
+            if (request.Days is { } initialDays)
+            {
+                foreach (var initial in initialDays)
+                {
+                    var day = new WorkoutPlanDay
+                    {
+                        Id = Guid.NewGuid(),
+                        WorkoutPlanId = plan.Id,
+                        DayNumber = initial.DayNumber,
+                        Name = initial.Name.Trim(),
+                        Description = initial.Description?.Trim() ?? "",
+                        IsRestDay = initial.IsRestDay,
+                        EstimatedDurationMinutes = initial.EstimatedDurationMinutes
+                    };
+                    db.WorkoutPlanDays.Add(day);
+                    AddInitialExercises(db, day.Id, initial.Exercises);
+                }
+            }
 
             await db.SaveChangesAsync(cancellationToken);
 
@@ -108,6 +232,7 @@ public static class WorkoutPlanEndpoints
                     IsActive = plan.IsActive,
                     ReviewStatus = plan.ReviewStatus,
                     RejectionReason = plan.RejectionReason,
+                ReviewComment = plan.ReviewComment,
                     CreatedAtUtc = plan.CreatedAtUtc,
                     UpdatedAtUtc = plan.UpdatedAtUtc
                 });
@@ -219,6 +344,7 @@ public static class WorkoutPlanEndpoints
                 IsActive = plan.IsActive,
                 ReviewStatus = plan.ReviewStatus,
                 RejectionReason = plan.RejectionReason,
+                ReviewComment = plan.ReviewComment,
                 CreatedAtUtc = plan.CreatedAtUtc,
                 UpdatedAtUtc = plan.UpdatedAtUtc
             });
@@ -302,18 +428,19 @@ public static class WorkoutPlanEndpoints
 
             if (await HasMemberAssignmentsAsync(db, planId, cancellationToken)) { return Results.Conflict(new { Error = "This workout plan has been assigned to members and cannot be modified. Create a new workout plan version to make changes." }); }
 
-            if (!WorkoutPlanReviewWorkflowValidator.CanEdit(
-                    plan.ReviewStatus,
-                    plan.IsActive))
+            // An inactive empty draft must be able to add its first day before it can be activated.
+            var canAddDay = WorkoutPlanReviewWorkflowValidator.CanEdit(plan.ReviewStatus, plan.IsActive);
+            if (!canAddDay && !plan.IsActive && WorkoutPlanReviewWorkflowValidator.CanEdit(plan.ReviewStatus, true))
             {
-                return Results.Conflict(new
-                {
-                    Error = "Only active Draft or Rejected workout plans can be edited."
-                });
+                canAddDay = !await db.WorkoutPlanDays.AnyAsync(day => day.WorkoutPlanId == planId, cancellationToken);
             }
 
+            if (!canAddDay)
+            {
+                return Results.Conflict(new { Error = "Only active Draft or Rejected workout plans can be edited." });
+            }
 
-                    if (request.DayNumber < 1 ||
+            if (request.DayNumber < 1 ||
                 request.DayNumber > 7)
             {
                 return Results.BadRequest(new
@@ -358,6 +485,35 @@ public static class WorkoutPlanEndpoints
                 });
             }
 
+            if (request.Exercises is { } exercises)
+            {
+                if (request.IsRestDay ? exercises.Count != 0 : exercises.Count == 0)
+                {
+                    return Results.BadRequest(new
+                    {
+                        Error = request.IsRestDay ? "Rest days cannot contain exercises." : "Add at least one exercise to the training day."
+                    });
+                }
+
+                if (exercises.Any(x => x is null || !ValidInitialExercise(x)) ||
+                    exercises.Select(x => x.ExerciseId).Distinct().Count() != exercises.Count ||
+                    exercises.Select(x => x.ExerciseOrder).Distinct().Count() != exercises.Count)
+                {
+                    return Results.BadRequest(new { Error = "Enter valid values and choose a different exercise for each row." });
+                }
+
+                if (exercises.Count > 0)
+                {
+                    var ids = exercises.Select(x => x.ExerciseId).ToList();
+                    var approved = await db.Exercises.CountAsync(x =>
+                        ids.Contains(x.Id) && x.IsActive && x.ReviewStatus == "Approved", cancellationToken);
+                    if (approved != ids.Count)
+                    {
+                        return Results.BadRequest(new { Error = "Choose only active and approved exercises." });
+                    }
+                }
+            }
+
             var day = new WorkoutPlanDay
             {
                 Id = Guid.NewGuid(),
@@ -371,6 +527,7 @@ public static class WorkoutPlanEndpoints
             };
 
             db.WorkoutPlanDays.Add(day);
+            AddInitialExercises(db, day.Id, request.Exercises);
             plan.UpdatedAtUtc = DateTime.UtcNow;
 
             await db.SaveChangesAsync(cancellationToken);
@@ -1198,6 +1355,7 @@ public static class WorkoutPlanEndpoints
                     IsActive = p.IsActive,
                     ReviewStatus = p.ReviewStatus,
                     RejectionReason = p.RejectionReason,
+                    ReviewComment = p.ReviewComment,
                     CreatedAtUtc = p.CreatedAtUtc,
                     UpdatedAtUtc = p.UpdatedAtUtc,
 
@@ -1374,6 +1532,7 @@ public static class WorkoutPlanEndpoints
         // APPROVE WORKOUT PLAN
         group.MapPost("/{planId:guid}/approve", async (
             Guid planId,
+            ReviewCommentRequest? request,
             FitnessPlatformDbContext db,
             CancellationToken cancellationToken) =>
         {
@@ -1419,6 +1578,13 @@ public static class WorkoutPlanEndpoints
             }
 
             // Step 4: Approve workout plan
+            var comment = request?.Comment?.Trim();
+            if (comment?.Length > 1000)
+            {
+                return Results.BadRequest(new { Error = "Review comments cannot exceed 1000 characters." });
+            }
+
+            plan.ReviewComment = comment;
             plan.ReviewStatus = "Approved";
             plan.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -1491,6 +1657,7 @@ public static class WorkoutPlanEndpoints
             plan.ReviewStatus = "Rejected";
 
             plan.RejectionReason = request.Reason.Trim();
+            plan.ReviewComment = plan.RejectionReason;
             plan.UpdatedAtUtc = DateTime.UtcNow;
 
             await db.SaveChangesAsync(cancellationToken);
@@ -1506,6 +1673,77 @@ public static class WorkoutPlanEndpoints
             });
         })
         .WithName("RejectWorkoutPlan").AddEndpointFilter<SerializableTransactionFilter>();
+
+        // RETURN WORKOUT PLAN FOR CORRECTION
+        group.MapPost("/{planId:guid}/request-correction", async (
+            Guid planId,
+            ReviewCommentRequest request,
+            FitnessPlatformDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            var plan = await db.WorkoutPlans
+                .FindAsync(new object[] { planId }, cancellationToken);
+
+            if (plan is null)
+            {
+                return Results.NotFound(new
+                {
+                    Error = "Workout plan not found."
+                });
+            }
+            // Prevent rejecting historical workout plan versions.
+            if (!plan.IsLatestVersion)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "Historical workout plan versions cannot be modified."
+                });
+            }
+
+            if (!WorkoutPlanReviewWorkflowValidator.CanReject(
+                    plan.ReviewStatus))
+            {
+                return Results.Conflict(new
+                {
+                    Error = "Only workout plans under review can be returned for correction."
+                });
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Comment))
+            {
+                return Results.BadRequest(new
+                {
+                    Error = "A correction comment is required."
+                });
+            }
+
+            if (request.Comment.Trim().Length > 1000)
+            {
+                return Results.BadRequest(new
+                {
+                    Error = "Review comments cannot exceed 1000 characters."
+                });
+            }
+
+            plan.ReviewStatus = "Draft";
+
+            plan.RejectionReason = null;
+            plan.ReviewComment = request.Comment.Trim();
+            plan.UpdatedAtUtc = DateTime.UtcNow;
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            return Results.Ok(new
+            {
+                plan.Id,
+                plan.Name,
+                plan.ReviewStatus,
+                plan.ReviewComment,
+                plan.UpdatedAtUtc,
+                Message = "Workout plan returned for correction."
+            });
+        })
+        .WithName("RequestWorkoutPlanCorrection").AddEndpointFilter<SerializableTransactionFilter>();
 
         // REORDER WORKOUT DAYS WITHIN A WORKOUT PLAN
         group.MapPut("/{planId:guid}/days/reorder", async (
@@ -1708,7 +1946,12 @@ public static class WorkoutPlanEndpoints
                 });
             }
 
-            // Step 3: Activate workout plan
+                if (!await db.WorkoutPlanDays.AnyAsync(day => day.WorkoutPlanId == planId, cancellationToken))
+            {
+                return Results.Conflict(new { Error = "Add at least one workout day before activating the plan." });
+            }
+
+        // Step 3: Activate workout plan
             plan.IsActive = true;
 
             // Step 4: Update modification timestamp

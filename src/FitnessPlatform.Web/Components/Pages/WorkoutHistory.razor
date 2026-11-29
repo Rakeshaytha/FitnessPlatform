@@ -6,11 +6,11 @@
 
 <PageTitle>Workout History | FitnessPlatform</PageTitle>
 
-<section class="history">
+<section class="history member-workspace">
     <header class="history-header">
-        <h1>Workout history</h1>
-        <a class="btn btn-outline-secondary" href="workout">Back to workout</a>
+        <h1 class="member-page-title">Workout history</h1>
     </header>
+    <MemberSectionNav Current="history" />
 
     @if (error is not null)
     {
@@ -43,7 +43,7 @@
 
         @if (selected is { } summary)
         {
-            <section class="history-card history-summary" aria-labelledby="summary-title">
+            <section class="history-card member-panel history-summary" aria-labelledby="summary-title">
                 <header class="history-header">
                     <div>
                         <h2 id="summary-title">Workout summary</h2>
@@ -112,14 +112,15 @@
             }
             else
             {
-                <ul class="history-list">
+                <ul class="history-list member-history-timeline">
                     @foreach (var workout in result.Sessions)
                     {
-                        <li class="history-card history-header" @key="workout.Id">
+                        <li class="history-card member-panel member-history-entry" @key="workout.Id">
+                            <div class="member-history-date"><strong>@workout.WorkoutDate.ToString("dd")</strong><span>@workout.WorkoutDate.ToString("MMM yyyy")</span></div>
                             <div>
                                 <h2>@workout.WorkoutDayName</h2>
-                                <p class="history-meta">@workout.WorkoutPlanName · @workout.WorkoutDate.ToString("d MMM yyyy")</p>
-                                <p class="history-meta">@workout.Status · @workout.TotalExercises exercises · @workout.CompletedSets completed sets</p>
+                                <p class="history-meta">@workout.WorkoutPlanName</p>
+                                <p class="member-history-meta"><span class="member-status" data-status="@workout.Status">@workout.Status</span><span>@workout.TotalExercises exercises · @workout.CompletedSets completed sets</span></p>
                             </div>
                             <button class="btn btn-outline-primary" type="button" disabled="@busy"
                                     aria-label="@($"View summary for {workout.WorkoutDayName} on {workout.WorkoutDate:d MMM yyyy}")"

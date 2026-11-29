@@ -1,0 +1,216 @@
+.admin-workspace { max-width: 76rem; margin: 0 auto; padding: 1.25rem 0 3rem; color: #17263a; }
+.admin-workspace h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 750; letter-spacing: -.045em; }
+.admin-workspace h2 { font-size: 1.35rem; font-weight: 700; }
+.admin-workspace h3 { font-size: 1.1rem; font-weight: 700; }
+.admin-nav, .admin-actions, .admin-row { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
+.admin-nav { margin: 1rem 0 1.5rem; }
+.admin-row { justify-content:space-between; }
+.admin-card { border:1px solid #dce4ed; border-radius:.85rem; padding:1rem; margin-bottom:1rem; background:#fff; }
+.admin-editor { background:#f1f6fc; border-color:#bdd4ee; }
+.admin-login { display:grid; gap:.75rem; max-width:27rem; }
+.admin-login button { justify-self:start; }
+.admin-fields { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+.admin-fields label, .admin-login label { font-weight:600; }
+.admin-fields .wide { grid-column:1 / -1; }
+.admin-meta { color:#506074; }
+.admin-notice:empty { margin:0; }
+.admin-table { overflow-x:auto; }
+.admin-table td { vertical-align:middle; }
+.admin-list { padding:0; list-style:none; }
+.admin-list li { border-bottom:1px solid #dce4ed; padding:.65rem 0; }
+
+.admin-workflow { display:flex; flex-wrap:wrap; gap:.65rem; padding:0; list-style:none; }
+.admin-workflow li { background:#eef3f9; border-radius:.5rem; padding:.5rem .75rem; }
+.admin-workflow li[aria-current="step"] { background:#1d5fa5; color:#fff; font-weight:650; }
+
+.admin-status-group {
+    --status-surface: #f5f7fa;
+    --status-header: #e9edf3;
+    --status-border: #d4dce6;
+    --status-text: #34465e;
+    border: 1px solid var(--status-border);
+    border-radius: .75rem;
+    background: var(--status-surface);
+    margin-bottom: 1rem;
+}
+.admin-status-group[data-review-status="Approved"] {
+    --status-surface: #f1faf3;
+    --status-header: #d9f1e0;
+    --status-border: #abcfb6;
+    --status-text: #1c5632;
+}
+.admin-status-group[data-review-status="Draft"] {
+    --status-surface: #f2f7ff;
+    --status-header: #dceaff;
+    --status-border: #b5c9e8;
+    --status-text: #234a79;
+}
+.admin-status-group[data-review-status="In Review"] {
+    --status-surface: #fffbef;
+    --status-header: #ffefc2;
+    --status-border: #ddc58a;
+    --status-text: #624700;
+}
+.admin-status-group[data-review-status="Rejected"] {
+    --status-surface: #fff5f5;
+    --status-header: #fbe1e3;
+    --status-border: #e1b4b9;
+    --status-text: #792b34;
+}
+.admin-status-group h4 {
+    background: var(--status-header);
+    color: var(--status-text);
+    border-radius: .7rem .7rem 0 0;
+    border-bottom: 1px solid var(--status-border);
+    padding: .65rem 1rem;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.admin-status-group .admin-list,
+.admin-status-group .admin-table { margin: 0; padding: 0 1rem; }
+.admin-status-group .admin-list li { border-color: var(--status-border); }
+.admin-status-group .admin-list li:last-child { border-bottom: 0; }
+.admin-status-group .table {
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--status-border);
+    margin-bottom: 0;
+}
+.admin-status-group .table tbody tr:last-child td { border-bottom: 0; }
+
+.admin-days-panel { background: #f2faf7; border-color: #b6dbcb; }
+.admin-day-editor { background: #f0f6ff; border-color: #b7cdea; margin: .75rem 0 0; }
+.admin-exercise-panel { background: #f8f5fc; border-color: #d7c9e9; }
+.admin-instruction-panel { background: #f8f5fc; border-color: #d7c9e9; }
+.admin-submit-panel, .admin-review-panel { background: #fff9eb; border-color: #e6d2a0; }
+.admin-empty-state { border: 1px dashed #80ad99; border-radius: .65rem; padding: .8rem; margin: .65rem 0; }
+.exercise-instructions { white-space: pre-wrap; overflow-wrap: anywhere; }
+.exercise-instructions li + li { margin-top: .4rem; }
+.exercise-instructions > :last-child { margin-bottom: 0; }
+
+.plan-overview { padding: clamp(1rem, 3vw, 1.75rem); border-top: .25rem solid #255d91; }
+.plan-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.admin-workspace .plan-heading h3 { font-size: clamp(1.65rem, 4vw, 2.35rem); margin: .5rem 0; overflow-wrap: anywhere; }
+.plan-statuses, .plan-exercise-metrics { display: flex; flex-wrap: wrap; gap: .4rem; }
+.plan-tag, .plan-status, .plan-exercise-metrics span {
+    padding: .2rem .65rem; border-radius: 99rem; background: #edf2f7; color: #304962; font-size: .875rem;
+}
+.plan-status { font-weight: 700; }
+.plan-status[data-review-status="Approved"] { background: #d9f1e0; color: #1c5632; }
+.plan-status[data-review-status="Draft"] { background: #dceaff; color: #234a79; }
+.plan-status[data-review-status="In Review"] { background: #ffefc2; color: #624700; }
+.plan-status[data-review-status="Rejected"] { background: #fbe1e3; color: #792b34; }
+.plan-description { color: #40546b; margin-bottom: 0; overflow-wrap: anywhere; }
+.plan-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem; margin: 1.25rem 0; }
+.plan-facts > div { background: #f0f5fa; border-radius: .6rem; padding: .75rem; }
+.plan-facts dt { font-size: .875rem; color: #40546b; }
+.plan-facts dd { font-weight: 650; margin-bottom: 0; overflow-wrap: anywhere; }
+.plan-feedback { border-left: .25rem solid #aa7c24; background: #fff8e8; border-radius: .5rem; padding: .8rem 1rem; margin-bottom: 1rem; }
+.plan-feedback h4, .plan-day h4 { font-size: 1rem; font-weight: 700; margin-bottom: .25rem; }
+.plan-versions { margin-top: 1rem; border-top: 1px solid #dce4ed; padding-top: .8rem; }
+.plan-versions summary { font-weight: 650; cursor: pointer; }
+.plan-versions .admin-list, .plan-day .admin-list { margin-bottom: 0; }
+.plan-day { background: white; border: 1px solid #b6dbcb; border-radius: .7rem; padding: 1rem; margin-top: .75rem; }
+.plan-day-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.plan-day-heading p { margin-bottom: 0; }
+.plan-day-number { background: #dbf2e7; color: #205c45; border-radius: .55rem; padding: .5rem .7rem; font-weight: 700; }
+.plan-day .admin-list li { border-bottom: 0; border-top: 1px solid #e1e9e5; }
+.plan-day .admin-list { margin-top: .85rem; }
+.plan-exercise strong { display: block; margin-bottom: .3rem; }
+
+.assignment-picker { background: #f6f8fd; border-color: #cbd9ec; }
+.assignment-plan-field { max-width: 36rem; font-weight: 650; }
+.assignment-picker summary { cursor: pointer; color: #304962; }
+
+.member-workspace {
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: 1.25rem 0 3rem;
+    color: #17263a;
+}
+.member-workspace .member-page-title {
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 750;
+    letter-spacing: -.05em;
+    margin-bottom: 1rem;
+}
+.member-panel.member-panel {
+    background: #fff;
+    border: 1px solid #dce4ed;
+    border-radius: .85rem;
+    padding: clamp(1rem, 3vw, 1.4rem);
+    margin-bottom: 1rem;
+    min-width: 0;
+}
+.member-panel:is(.catalog-selected, .history-summary, .profile-card[aria-labelledby], .workout-login, .registration-card),
+.member-panel.member-filter {
+    background: #f3f7fd;
+    border-color: #cbd9ec;
+}
+.member-workspace .setup-card { border-left: .25rem solid #255d91; }
+.member-workspace .setup-card[id="workout-preferences"] { border-left-color: #41846a; }
+.member-workspace .setup-card[id="dietary-preferences"] { border-left-color: #8067a7; }
+.member-workspace :is(.history-filters, .catalog-grid) {
+    border: 1px solid #cbd9ec;
+    border-radius: .85rem;
+    background: #f3f7fd;
+    padding: 1rem;
+}
+.member-workspace .history-filters { flex-wrap: wrap; }
+.member-directory { list-style: none; padding: 0; margin: .75rem 0 1rem; display: grid; gap: .55rem; }
+.member-directory-row { background: #f4f8fc; border: 1px solid #dce4ed; border-radius: .65rem; padding: .75rem 1rem; }
+.member-directory-row > div { min-width: 0; overflow-wrap: anywhere; }
+.member-filter { align-items: flex-end; }
+
+.member-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    border: 1px solid #cbd9ec;
+    border-radius: .85rem;
+    background: #f3f7fd;
+    padding: .45rem;
+    margin-bottom: 1.25rem;
+}
+.member-section-link {
+    padding: .55rem .95rem;
+    border-radius: .55rem;
+    color: #234a79;
+    font-weight: 650;
+    text-decoration: none;
+}
+.member-section-link:hover { background: #dceaff; color: #234a79; }
+.member-section-link[aria-current="page"] { background: #255d91; color: #fff; }
+.member-subpage-title { margin: 0 0 1rem; font-size: 1.35rem; font-weight: 700; }
+
+.member-panel:is(.member-workout-overview, .member-profile-overview, .member-plan-overview, .member-record-overview) {
+    background: #f2f7fd;
+    border-top: .25rem solid #255d91;
+    padding: clamp(1.1rem, 4vw, 1.85rem);
+}
+.member-content-title { font-size: 1.2rem; font-weight: 750; margin: 1.25rem 0 .75rem; }
+.member-session-progress { margin: .85rem 0 1rem; max-width: 28rem; }
+.member-session-progress label { display: block; font-size: .9rem; font-weight: 650; margin-bottom: .25rem; }
+.member-session-progress progress { display: block; width: 100%; height: .65rem; accent-color: #287557; }
+.member-status { display: inline-block; background: #e7eef6; color: #304962; padding: .2rem .6rem; border-radius: 2rem; font-size: .875rem; font-weight: 700; }
+.member-status[data-status="Completed"] { background: #d9f1e0; color: #1c5632; }
+.member-status[data-status="InProgress"] { background: #dceaff; color: #234a79; }
+.member-status:is([data-status="Skipped"], [data-status="Cancelled"], [data-status="Paused"]) { background: #ffefc2; color: #624700; }
+.member-history-timeline { border-inline-start: 2px solid #cbd9ec; padding-inline-start: .9rem; }
+.member-history-timeline .member-history-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1rem; }
+.member-history-date { display: grid; min-width: 5.25rem; text-align: center; border-radius: .65rem; padding: .55rem; background: #e9f1fb; color: #234a79; }
+.member-history-date strong { font-size: 1.45rem; line-height: 1.2; }
+.member-history-date span { font-size: .8rem; }
+.member-history-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem 0 0; }
+.member-stat-grid > div { border: 1px solid #d3e0ef; background: #fff; }
+.member-record-overview .member-progression { border: 1px solid #b6dbcb; background: #f2faf7; border-radius: .75rem; padding: 1rem; }
+.member-setup-status { border-radius: .75rem; background: #e9f1fb; padding: .75rem 1rem; }
+.member-workspace .member-setup-panel[id="fitness-goals"] { background: #f2f7fd; }
+.member-workspace .member-setup-panel[id="workout-preferences"] { background: #f2faf7; }
+.member-workspace .member-setup-panel[id="dietary-preferences"] { background: #f8f5fc; }
+.member-plan-overview .member-plan-day { border-color: #b6dbcb; background: #f2faf7; }
+.member-plan-history { border-inline-start: .25rem solid #b5c9e8; }
+@media (max-width: 45rem) {
+    .member-history-timeline .member-history-entry { grid-template-columns: auto minmax(0, 1fr); }
+    .member-history-entry > button { grid-column: 2; justify-self: start; }
+}

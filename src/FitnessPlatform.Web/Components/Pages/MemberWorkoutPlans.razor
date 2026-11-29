@@ -5,8 +5,9 @@
 @inject MemberWorkoutApi Api
 
 <PageTitle>Workout Plans | FitnessPlatform</PageTitle>
-<section class="member-catalog">
-    <h1>Workout plans</h1>
+<section class="member-catalog member-workspace">
+    <h1 class="member-page-title">Workout plans</h1>
+    <MemberSectionNav Current="plans" />
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
     @if (!ready)
     {
@@ -24,7 +25,7 @@
     {
         @if (active is { } plan)
         {
-            <section class="catalog-card catalog-selected">
+            <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
                         <h2>@plan.Assignment.WorkoutPlanName</h2>
@@ -36,7 +37,7 @@
                 <p>@plan.Assignment.TrainingLocation · @plan.Assignment.ExperienceLevel · @plan.Assignment.DaysPerWeek days per week · @plan.Assignment.DurationWeeks weeks</p>
                 @foreach (var day in plan.Days)
                 {
-                    <details class="catalog-card" @key="day.Id">
+                    <details class="catalog-card member-panel member-plan-day" @key="day.Id">
                         <summary>Day @day.DayNumber · @day.Name</summary>
                         <p>@day.Description</p>
                         @if (day.IsRestDay) { <p>Rest day</p> }
@@ -67,7 +68,7 @@
         @if (assignments.Assignments.Count == 0) { <p>No previous assignments.</p> }
         @foreach (var assignment in assignments.Assignments)
         {
-            <article class="catalog-card" @key="assignment.Id">
+            <article class="catalog-card member-panel member-plan-history" @key="assignment.Id">
                 <h3>@assignment.WorkoutPlanName</h3>
                 <p class="catalog-meta">@assignment.Status · Version @assignment.VersionNumber · Starts @assignment.StartDate.ToString("d MMM yyyy")</p>
                 @if (assignment.EndDate is DateOnly end) { <p class="catalog-meta">Ends @end.ToString("d MMM yyyy")</p> }

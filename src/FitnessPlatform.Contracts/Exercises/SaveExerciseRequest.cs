@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -6,6 +6,7 @@ namespace FitnessPlatform.Contracts.Exercises;
 
 public class SaveExerciseRequest
 {
+    // Accepted for older clients. The API generates and preserves the stored exercise code.
     public string Code { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;

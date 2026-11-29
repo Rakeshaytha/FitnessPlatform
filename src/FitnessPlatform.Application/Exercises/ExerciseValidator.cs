@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
 using FitnessPlatform.Contracts.Exercises;
 
 namespace FitnessPlatform.Application.Exercises;
@@ -9,8 +6,7 @@ public static class ExerciseValidator
 {
     public static string? Validate(SaveExerciseRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Code) ||
-            string.IsNullOrWhiteSpace(request.Name) ||
+        if (string.IsNullOrWhiteSpace(request.Name) ||
             string.IsNullOrWhiteSpace(request.MuscleGroup) ||
             string.IsNullOrWhiteSpace(request.Equipment) ||
             string.IsNullOrWhiteSpace(request.DifficultyLevel) ||
@@ -19,10 +15,7 @@ public static class ExerciseValidator
             return "Required exercise fields are missing.";
         }
 
-        var code = request.Code.Trim().ToUpperInvariant();
-
-        if (code.Length > 50 ||
-            request.Name.Trim().Length > 200 ||
+        if (request.Name.Trim().Length > 200 ||
             request.Description.Length > 2000 ||
             request.MuscleGroup.Trim().Length > 100 ||
             request.Equipment.Trim().Length > 100 ||
@@ -36,10 +29,5 @@ public static class ExerciseValidator
         }
 
         return null;
-    }
-
-    public static string NormalizeCode(string code)
-    {
-        return code.Trim().ToUpperInvariant();
     }
 }

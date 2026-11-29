@@ -6,8 +6,8 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Create Account | FitnessPlatform</PageTitle>
-<section class="member-registration">
-    <h1>Create a member account</h1>
+<section class="member-registration member-workspace">
+    <h1 class="member-page-title">Create a member account</h1>
     @if (error is not null)
     {
         <p class="alert alert-danger" role="alert">@error</p>
@@ -28,7 +28,7 @@
     }
     else
     {
-        <div class="registration-card">
+        <div class="registration-card member-panel">
             <EditForm Model="draft" OnValidSubmit="RegisterAsync" FormName="member-registration">
                 <DataAnnotationsValidator />
                 <fieldset disabled="@busy" class="registration-fields">

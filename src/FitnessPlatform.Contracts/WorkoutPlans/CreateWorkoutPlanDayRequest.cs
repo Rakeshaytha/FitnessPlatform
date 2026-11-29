@@ -1,4 +1,4 @@
-﻿
+
 namespace FitnessPlatform.Contracts.WorkoutPlans;
 
 public class CreateWorkoutPlanDayRequest
@@ -12,4 +12,6 @@ public class CreateWorkoutPlanDayRequest
     public bool IsRestDay { get; set; }
 
     public int? EstimatedDurationMinutes { get; set; }
+
+    public List<AddWorkoutPlanExerciseRequest>? Exercises { get; set; }
 }

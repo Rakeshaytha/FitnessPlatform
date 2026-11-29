@@ -6,9 +6,8 @@ using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 
 namespace FitnessPlatform.Web;
 
-internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage storage)
+internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage storage, string requiredRole = "Member", string storageKey = "fitness-member-login")
 {
-    private const string StorageKey = "fitness-member-login";
     private string? token;
 
     public bool IsSignedIn => token is not null;
@@ -25,7 +24,7 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
     {
         try
         {
-            var saved = await storage.GetAsync<MemberLogin>(StorageKey);
+            var saved = await storage.GetAsync<MemberLogin>(storageKey);
             if (saved.Success && saved.Value is { } login && login.ExpiresAtUtc > DateTime.UtcNow)
             {
                 SetToken(login.AccessToken);
@@ -45,19 +44,19 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
     {
         var result = await SendAsync<FitnessPlatform.Contracts.Authentication.LoginResponse>(
             HttpMethod.Post, "api/auth/login", login, authenticate: false);
-        if (result is null || !result.Roles.Contains("Member", StringComparer.Ordinal))
+        if (result is null || !result.Roles.Contains(requiredRole, StringComparer.Ordinal))
         {
-            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, "Sign in with a member account.");
+            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, requiredRole == "Admin" ? "Sign in with an administrator account." : "Sign in with a member account.");
         }
 
-        await storage.SetAsync(StorageKey, new MemberLogin(result.AccessToken, result.ExpiresAtUtc));
+        await storage.SetAsync(storageKey, new MemberLogin(result.AccessToken, result.ExpiresAtUtc));
         SetToken(result.AccessToken);
     }
 
     public async Task SignOutAsync()
     {
         SetToken(null);
-        await storage.DeleteAsync(StorageKey);
+        await storage.DeleteAsync(storageKey);
     }
 
     public async Task<T?> SendAsync<T>(

@@ -10,10 +10,11 @@
 
 <PageTitle>Workout | FitnessPlatform</PageTitle>
 
-<section class="workout">
+<section class="workout member-workspace">
     <header class="workout-header">
-        <h1>Workout</h1>
+        <h1 class="member-page-title">Workout</h1>
     </header>
+    <MemberSectionNav Current="workout" />
 
     @if (error is not null)
     {
@@ -25,7 +26,7 @@
     }
     else if (!signedIn)
     {
-        <form class="workout-card workout-login" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <form class="workout-card member-panel workout-login" @onsubmit="SignInAsync" @onsubmit:preventDefault>
             <h2>Member sign-in</h2>
             <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
@@ -35,22 +36,25 @@
     }
     else if (session is { } current)
     {
-        <section class="workout-card">
+        <section class="workout-card member-panel member-workout-overview">
             <div class="workout-header">
                 <div>
-                    <p class="workout-meta">@current.Session.WorkoutPlanName</p>
+                    <p class="workout-plan-label"><span>Workout plan</span> @current.Session.WorkoutPlanName</p>
                     <h2>@current.Session.WorkoutDayName</h2>
                 </div>
-                <span class="workout-state">@StatusLabel(current.Session.Status)</span>
+                <span class="workout-state member-status" data-status="@current.Session.Status">@StatusLabel(current.Session.Status)</span>
             </div>
-            <p>@current.Session.CompletedExercises of @current.Exercises.Count exercises completed</p>
+            <div class="member-session-progress">
+                <label for="session-progress">@current.Session.CompletedExercises of @current.Exercises.Count exercises completed</label>
+                <progress id="session-progress" value="@current.Session.CompletedExercises" max="@Math.Max(1, current.Exercises.Count)"></progress>
+            </div>
             @if (current.Session.Status == "InProgress")
             {
                 var notes = NotesFor(current.Session.Id, current.Session.Notes);
                 <div class="workout-notes">
                     @if (!string.IsNullOrWhiteSpace(current.Session.Notes))
                     {
-                        <p class="workout-note-text">@current.Session.Notes</p>
+                        <p class="workout-note-text"><strong>Workout notes</strong><br />@current.Session.Notes</p>
                     }
                     @if (notes.IsEditing)
                     {
@@ -72,9 +76,9 @@
             }
             else if (!string.IsNullOrWhiteSpace(current.Session.Notes))
             {
-                <p class="workout-note-text">@current.Session.Notes</p>
+                <p class="workout-note-text"><strong>Workout notes</strong><br />@current.Session.Notes</p>
             }
-            <div class="workout-actions">
+            <div class="workout-actions workout-session-actions">
                 @if (current.Session.Status == "Paused")
                 {
                     <button class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button>
@@ -101,7 +105,7 @@
 
         @if (current.Session.Status is "Completed" or "Cancelled")
         {
-            <section class="workout-card">
+            <section class="workout-card member-panel">
                 <h2>Workout summary</h2>
                 @if (summary is { } result)
                 {
@@ -120,16 +124,17 @@
         }
         else
         {
-            <div class="workout-exercises">
+            <h2 class="member-content-title">Exercises</h2>
+            <ol class="workout-exercises workout-exercise-list">
                 @foreach (var exercise in current.Exercises)
                 {
-                    <section class="workout-card" @key="exercise.Id">
+                    <li class="workout-exercise-row" data-status="@exercise.Status" @key="exercise.Id">
                         <div class="workout-header">
                             <div>
-                                <h2>@exercise.ExerciseName</h2>
-                                <p class="workout-meta">@exercise.PlannedSets sets · @exercise.PlannedReps reps</p>
+                                <h3>@exercise.ExerciseName</h3>
+                                <p class="workout-target"><span>Target</span> <strong>@exercise.PlannedSets</strong> @(exercise.PlannedSets == 1 ? "set" : "sets") × <strong>@exercise.PlannedReps</strong> reps</p>
                             </div>
-                            <span class="workout-state">@StatusLabel(exercise.Status)</span>
+                            <span class="workout-state member-status" data-status="@exercise.Status">@StatusLabel(exercise.Status)</span>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(exercise.PlannedNotes))
                         {
@@ -169,7 +174,7 @@
                         {
                             <div class="workout-set" @key="set.Id">
                                 <strong>Set @set.SetNumber</strong>
-                                <span>@set.SetType</span>
+                                <span class="workout-set-type">@set.SetType</span>
                                 @if (exercise.Status == "InProgress" && (set.Status == "Pending" || (set.Status == "Completed" && editingSets.Contains(set.Id))))
                                 {
                                     var draft = DraftFor(set);
@@ -208,10 +213,10 @@
                                 }
                                 else
                                 {
-                                    <span>@StatusLabel(set.Status)</span>
-                                    @if (set.ActualReps is int reps) { <span>@reps reps</span> }
-                                    @if (set.ActualWeightKg is decimal weight) { <span>@weight.ToString("0.###") kg</span> }
-                                    @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
+                                    <span class="member-status" data-status="@set.Status">@StatusLabel(set.Status)</span>
+                                    @if (set.ActualReps is int reps) { <span class="workout-set-metric"><span>Reps</span> <strong>@reps</strong></span> }
+                                    @if (set.ActualWeightKg is decimal weight) { <span class="workout-set-metric"><span>Weight</span> <strong>@weight.ToString("0.###") kg</strong></span> }
+                                    @if (set.ActualDurationSeconds is int duration) { <span class="workout-set-metric"><span>Duration</span> <strong>@duration s</strong></span> }
                                     @if (set.ActualDistanceMeters is decimal distance) { <span>@distance.ToString("0.##") m</span> }
                                     @if (set.ActualRestSeconds is int rest) { <span>@rest s rest</span> }
                                     @if (set.Rpe is decimal rpe) { <span>RPE @rpe.ToString("0.#")</span> }
@@ -245,14 +250,14 @@
                                 </details>
                             </div>
                         }
-                    </section>
+                    </li>
                 }
-            </div>
+            </ol>
         }
     }
     else if (plan is { } assigned)
     {
-        <section class="workout-card">
+        <section class="workout-card member-panel">
             <h2>@assigned.Assignment.WorkoutPlanName</h2>
             @if (assigned.Days.Count == 0)
             {
@@ -290,7 +295,7 @@
     }
     else
     {
-        <section class="workout-card">
+        <section class="workout-card member-panel">
             <h2>@(error is null ? "No assigned workout" : "Workout unavailable")</h2>
             @if (error is null) { <p>Your profile is ready. Your training plan will appear here after an administrator assigns it.</p> }
             @if (error == "Member profile not found.")

@@ -25,6 +25,8 @@ public class WorkoutPlanResponse
 
     public string? RejectionReason { get; set; }
 
+    public string? ReviewComment { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime UpdatedAtUtc { get; set; }

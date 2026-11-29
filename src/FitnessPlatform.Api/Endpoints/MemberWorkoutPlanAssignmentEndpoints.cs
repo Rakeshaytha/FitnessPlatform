@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Administration;
 using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Domain.Entities;
 using FitnessPlatform.Infrastructure.Persistence;
@@ -624,6 +625,44 @@ public static class MemberWorkoutPlanAssignmentEndpoints
         // ============================================================
         // Administrator Workout Plan Assignment Endpoints
         // ============================================================
+
+        app.MapGet("/api/admin/members", async (
+            string? search,
+            int? page,
+            FitnessPlatformDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            const int pageSize = 25;
+            var currentPage = page ?? 1;
+            if (currentPage < 1 || ((long)currentPage - 1) * pageSize > int.MaxValue)
+            {
+                return Results.BadRequest(new { Error = "Invalid page number." });
+            }
+
+            var query =
+                from profile in db.UserProfiles.AsNoTracking()
+                join user in db.Users on profile.UserId equals user.Id
+                where user.IsActive && db.UserRoles.Any(link =>
+                    link.UserId == user.Id && db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "MEMBER"))
+                select new { profile.Id, profile.FirstName, profile.LastName, user.Email };
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                query = query.Where(x => x.FirstName.Contains(term) || x.LastName.Contains(term) ||
+                    (x.Email != null && x.Email.Contains(term)));
+            }
+
+            var rows = await query.OrderBy(x => x.FirstName).ThenBy(x => x.LastName).ThenBy(x => x.Id)
+                .Skip((currentPage - 1) * pageSize).Take(pageSize + 1)
+                .Select(x => new AdminMemberListItem(x.Id, x.FirstName, x.LastName, x.Email ?? ""))
+                .ToListAsync(cancellationToken);
+
+            return Results.Ok(new AdminCatalogPage<AdminMemberListItem>(
+                currentPage, rows.Count > pageSize, rows.Take(pageSize).ToList()));
+        })
+        .RequireAuthorization(policy => policy.RequireRole("Admin"))
+        .WithName("ListAdminMembers");
 
         var adminGroup = app.MapGroup(
             "/api/admin/members/{profileId:guid}/workout-plans");

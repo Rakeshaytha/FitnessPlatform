@@ -8,3 +8,5 @@
 .record-metrics dd { font-size: 1.25rem; font-weight: 700; margin: 0; }
 .record-progression { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #dce4ed; }
 .record-progression h2 { font-size: 1.35rem; font-weight: 700; }
+
+.records.profile-records { padding: .5rem 0 0; }

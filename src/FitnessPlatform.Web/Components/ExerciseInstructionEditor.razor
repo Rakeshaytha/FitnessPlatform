@@ -1,0 +1,27 @@
+<section class="wide admin-card admin-instruction-panel">
+    <h4>Instructions</h4>
+    <nav class="admin-actions mb-2" aria-label="Instruction editor views">
+        <button type="button" class="@(preview ? "btn btn-outline-primary" : "btn btn-primary")"
+                aria-pressed="@(!preview)" @onclick="() => preview = false">HTML editor</button>
+        <button type="button" class="@(preview ? "btn btn-primary" : "btn btn-outline-primary")"
+                aria-pressed="@preview" @onclick="() => preview = true">Preview</button>
+    </nav>
+    <div hidden="@preview">
+        <label class="d-block">
+            Instruction HTML
+            <textarea class="form-control font-monospace" required rows="7" maxlength="4000"
+                      @bind:get="Value" @bind:set="ValueChanged.InvokeAsync" @bind:event="oninput" @oninvalid="() => preview = false"></textarea>
+        </label>
+        <small class="admin-meta">Use &lt;p&gt; for paragraphs, &lt;ol&gt; and &lt;li&gt; for steps, and &lt;strong&gt; or &lt;em&gt; for emphasis.</small>
+    </div>
+    @if (preview)
+    {
+        <ExerciseInstructionContent Value="@Value" />
+    }
+</section>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    private bool preview;
+}

@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Contracts.Exercises;
+using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +12,10 @@ public static class ExerciseLibraryEndpoints
         var group = app.MapGroup("/api/exercise-library")
             .WithTags("Exercise Library")
             .RequireAuthorization();
+
+        group.MapGet("/filter-options", async (FitnessPlatformDbContext db, CancellationToken cancellationToken) =>
+            Results.Ok(await ExerciseFilterOptionsQuery.LoadAsync(
+                db.Exercises.AsNoTracking().Where(exercise => exercise.IsActive && exercise.ReviewStatus == "Approved"), cancellationToken)));
 
         group.MapGet("/", async (
             string? search,

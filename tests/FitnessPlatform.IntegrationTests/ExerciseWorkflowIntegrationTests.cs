@@ -1,4 +1,3 @@
-using FitnessPlatform.Application.Exercises;
 using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -2615,7 +2614,7 @@ public class ExerciseWorkflowIntegrationTests
     }
 
     [Fact]
-    public async Task Admin_CannotUpdateExerciseWithDuplicateCode()
+    public async Task Admin_CannotChangeGeneratedExerciseCode()
     {
         using var factory = new FitnessPlatformWebApplicationFactory();
 
@@ -2714,7 +2713,7 @@ public class ExerciseWorkflowIntegrationTests
         // to the second exercise
         var updateRequest = new SaveExerciseRequest
         {
-            Code = firstCode,
+            Code = firstDocument.RootElement.GetProperty("code").GetString()!,
             Name = "Modified Second Chest Press",
             Description = "Modified exercise description",
             MuscleGroup = "Chest",
@@ -2728,9 +2727,9 @@ public class ExerciseWorkflowIntegrationTests
             $"/api/exercises/{secondExerciseId}",
             updateRequest);
 
-        // STEP 6: Verify duplicate code is rejected
+        // STEP 6: Verify editable details can still be saved
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.OK,
             updateResponse.StatusCode);
 
         // STEP 7: Retrieve both exercises
@@ -2756,16 +2755,16 @@ public class ExerciseWorkflowIntegrationTests
 
         // STEP 8: Verify both exercise codes remain unchanged
         Assert.Equal(
-            ExerciseValidator.NormalizeCode(firstCode),
+            $"EX-{firstExerciseId:N}".ToUpperInvariant(),
             getFirstDocument.RootElement.GetProperty("code").GetString());
 
         Assert.Equal(
-            ExerciseValidator.NormalizeCode(secondCode),
+            $"EX-{secondExerciseId:N}".ToUpperInvariant(),
             getSecondDocument.RootElement.GetProperty("code").GetString());
 
-        // STEP 9: Verify second exercise name was not modified
+        // STEP 9: Verify the second exercise name was updated
         Assert.Equal(
-            "Second Chest Press",
+            "Modified Second Chest Press",
             getSecondDocument.RootElement.GetProperty("name").GetString());
 
         Assert.Equal(
@@ -3195,7 +3194,7 @@ public class ExerciseWorkflowIntegrationTests
 
         // STEP 9: Verify exercise information
         Assert.Equal(
-            exerciseCode.ToUpperInvariant(),
+            createDocument.RootElement.GetProperty("code").GetString(),
             exercise.GetProperty("code").GetString());
 
         Assert.Equal(
@@ -3743,7 +3742,7 @@ public class ExerciseWorkflowIntegrationTests
 
         // STEP 7: Search by exercise code
         var codeResponse = await client.GetAsync(
-            $"/api/exercise-library?search={exerciseCode}");
+            $"/api/exercise-library?search={createDocument.RootElement.GetProperty("code").GetString()}");
 
         Assert.Equal(HttpStatusCode.OK, codeResponse.StatusCode);
 

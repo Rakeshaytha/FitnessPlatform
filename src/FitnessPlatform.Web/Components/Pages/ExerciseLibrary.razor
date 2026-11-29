@@ -4,8 +4,8 @@
 @inject MemberWorkoutApi Api
 
 <PageTitle>Exercise Library | FitnessPlatform</PageTitle>
-<section class="member-catalog">
-    <h1>Exercise library</h1>
+<section class="member-catalog member-workspace">
+    <h1 class="member-page-title">Exercise library</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
     @if (!ready)
     {
@@ -20,24 +20,24 @@
         <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
             <fieldset class="catalog-grid" disabled="@busy">
                 <label>Search <input class="form-control" type="search" @bind="search" /></label>
-                <label>Muscle group <input class="form-control" @bind="muscle" /></label>
-                <label>Equipment <input class="form-control" @bind="equipment" /></label>
-                <label>Difficulty <input class="form-control" @bind="difficulty" /></label>
-                <label>Training location <input class="form-control" @bind="location" /></label>
+                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
+                <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
+                <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
+                <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
                 <div class="catalog-actions"><button class="btn btn-primary" type="submit">Search</button></div>
             </fieldset>
         </form>
 
         @if (selected is { } detail)
         {
-            <section class="catalog-card catalog-selected" aria-label="Exercise details">
+            <section class="catalog-card member-panel catalog-selected" aria-label="Exercise details">
                 <div class="catalog-row">
                     <h2>@detail.Name</h2>
                     <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close details</button>
                 </div>
                 <p>@detail.Description</p>
                 <h3>Instructions</h3>
-                <p class="catalog-instructions">@detail.Instructions</p>
+                <ExerciseInstructionContent Value="@detail.Instructions" />
                 @if (MediaLink(detail.VideoUrl) is { } video) { <p><a href="@video" target="_blank" rel="noopener noreferrer">Exercise video</a></p> }
                 @if (MediaLink(detail.GifUrl) is { } animation) { <p><a href="@animation" target="_blank" rel="noopener noreferrer">Exercise animation</a></p> }
             </section>
@@ -48,7 +48,7 @@
             @if (exercises.Count == 0) { <p role="status">No exercises match these filters.</p> }
             @foreach (var exercise in exercises)
             {
-                <article class="catalog-card catalog-row" @key="exercise.Id">
+                <article class="catalog-card member-panel catalog-row" @key="exercise.Id">
                     <div>
                         <h2>@exercise.Name</h2>
                         <p class="catalog-meta">@exercise.MuscleGroup · @exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
@@ -70,10 +70,12 @@
 </section>
 
 @code {
+    private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private const int PageSize = 20;
     private bool ready, signedIn, busy;
     private int page = 1;
-    private string? error, search, muscle, equipment, difficulty, location;
+    private string? error, search;
+    private string muscle = "", equipment = "", difficulty = "", location = "";
     private string appliedQuery = "";
     private List<ExerciseResponse>? results;
     private ExerciseResponse? selected;
@@ -84,7 +86,12 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
-            if (signedIn) await LoadAsync(1, "");
+            if (signedIn)
+            {
+                filterOptions = await Api.SendAsync<ExerciseFilterOptions>(HttpMethod.Get,
+                    "api/exercise-library/filter-options") ?? new([], [], [], []);
+                await LoadAsync(1, "");
+            }
         });
         ready = true;
         StateHasChanged();

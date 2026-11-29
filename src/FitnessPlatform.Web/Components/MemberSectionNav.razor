@@ -1,0 +1,20 @@
+<nav class="member-section-nav" aria-label="@(Profile ? "My profile sections" : "Workout sections")">
+    @foreach (var link in Profile ? ProfileLinks : WorkoutLinks)
+    {
+        <a class="member-section-link" href="@link.Path"
+           aria-current="@(Current == link.Key ? "page" : null)">@link.Label</a>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Current { get; set; } = "";
+    [Parameter] public bool Profile { get; set; }
+
+    private static readonly (string Key, string Label, string Path)[] WorkoutLinks =
+        [("workout", "Workout", "workout"), ("plans", "Workout plans", "workout/plans"),
+         ("history", "Workout history", "workout/history")];
+
+    private static readonly (string Key, string Label, string Path)[] ProfileLinks =
+        [("profile", "Profile & records", "profile"),
+         ("setup", "Member setup", "profile/setup")];
+}

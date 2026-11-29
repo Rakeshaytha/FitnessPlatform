@@ -1,0 +1,302 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Exercises
+
+<h2>Exercise catalog</h2>
+@if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+<p class="text-success admin-notice" role="status">@Notice</p>
+
+<form class="admin-card" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <fieldset class="admin-fields" disabled="@Busy">
+        <label>Search <input class="form-control" type="search" @bind="search" /></label>
+        @if (!PendingOnly)
+        {
+        <label>Review status
+            <select class="form-select" @bind="reviewStatus">
+                <option value="">All</option>
+                @foreach (var status in new[] { "Draft", "In Review", "Approved", "Rejected", "Retired" })
+                { <option value="@status">@status</option> }
+            </select>
+        </label>
+        }
+        <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
+        <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
+        <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
+        <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
+        @if (!PendingOnly)
+        {
+        <label>Availability
+            <select class="form-select" @bind="availability">
+                <option value="">All</option>
+                <option value="active">Active only</option>
+            </select>
+        </label>
+        }
+        <div class="admin-actions wide">
+            <button class="btn btn-outline-primary">Apply filters</button>
+            @if (!PendingOnly) { <button class="btn btn-primary" type="button" @onclick="NewExercise">New exercise</button> }
+        </div>
+    </fieldset>
+</form>
+
+@if (draft is { } edit)
+{
+    <form class="admin-card admin-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <h3>@(selectedId.HasValue ? "Edit exercise" : "Create exercise")</h3>
+        <fieldset class="admin-fields" disabled="@Busy">
+                <label>Code<input class="form-control" readonly value="@(selectedId.HasValue ? edit.Code : "Generated on save")" /></label>
+                <label>Name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
+                <ExerciseCategorySelect Label="Muscle group" Required="true" Options="@filterOptions.MuscleGroups" StandardOptions="@MuscleGroups" @bind-Value="edit.MuscleGroup" />
+                <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
+                <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
+                <ExerciseCategorySelect Label="Training location" Required="true" Options="@filterOptions.TrainingLocations" StandardOptions="@TrainingLocations" @bind-Value="edit.TrainingLocation" />
+                <label>Video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
+                <label>Animation URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
+            <label class="wide">Description <textarea class="form-control" required maxlength="2000" @bind="edit.Description"></textarea></label>
+            <ExerciseInstructionEditor @bind-Value="edit.Instructions" />
+            <div class="admin-actions wide">
+                <button class="btn btn-primary">Save exercise</button>
+                <button class="btn btn-outline-secondary" type="button" @onclick="() => draft = null">Cancel</button>
+            </div>
+        </fieldset>
+    </form>
+}
+
+@if (selected is { } item)
+{
+    <article class="admin-card admin-editor">
+        <div class="admin-row"><h3>@item.Name</h3><span>@item.ReviewStatus · @(item.IsActive ? "Active" : "Inactive")</span></div>
+        <nav class="admin-nav" aria-label="Exercise details">
+            <button class="@(audit is null ? "btn btn-primary" : "btn btn-outline-primary")" aria-pressed="@(audit is null)" disabled="@Busy" @onclick="() => audit = null">Overview</button>
+            <button class="@(audit is null ? "btn btn-outline-primary" : "btn btn-primary")" aria-pressed="@(audit is not null)" disabled="@Busy" @onclick="() => AuditAsync(item.Id)">Audit history</button>
+            <button class="btn btn-outline-secondary ms-auto" type="button" disabled="@Busy" @onclick="CloseDetails">Close details</button>
+        </nav>
+        @if (audit is null)
+        {
+        <p>@item.Code · @item.MuscleGroup · @item.Equipment · @item.DifficultyLevel · @item.TrainingLocation</p>
+        <h4>Description</h4>
+        <p>@item.Description</p>
+        @if (item.IsActive && item.ReviewStatus == "In Review")
+        {
+            <ReviewDecision @key="item.Id" Disabled="@Busy" OnDecision="decision => DecideReviewAsync(item.Id, decision)" />
+        }
+        <h4>Instructions</h4>
+        <section class="admin-card admin-instruction-panel"><ExerciseInstructionContent Value="@item.Instructions" /></section>
+        <div class="admin-actions">
+            @if (item.ReviewStatus == "Draft")
+            {
+                <button class="btn btn-outline-primary" disabled="@Busy" @onclick="() => Edit(item)">Edit</button>
+                <button class="btn btn-primary" disabled="@Busy" @onclick='() => ReviewAsync(item.Id, "submit-review", HttpMethod.Post)'>Submit for review</button>
+            }
+            @if (item.ReviewStatus == "Approved")
+            {
+                <button class="btn btn-outline-danger" disabled="@Busy" @onclick='() => ReviewAsync(item.Id, "retire", HttpMethod.Put)'>Retire</button>
+            }
+        </div>
+        }
+        else
+        {
+            <h3 class="mt-3">Audit history</h3>
+            @if (audit.Count == 0) { <p>No review actions recorded.</p> }
+            <div class="admin-table"><table class="table">
+                <thead><tr><th>When (UTC)</th><th>Performed by</th><th>Action</th><th>Status change</th><th>Comment</th></tr></thead>
+                <tbody>
+                    @foreach (var entry in audit)
+                    {
+                        <tr>
+                            <td>@entry.PerformedAtUtc.ToString("u")</td>
+                            <td>@(entry.PerformedByEmail ?? entry.PerformedByUserId ?? "Unknown user")</td>
+                            <td>@entry.Action (@entry.ActionSource)</td>
+                            <td>@entry.PreviousStatus → @entry.NewStatus</td><td>@entry.Comment</td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+    </article>
+}
+
+@if (results is { } page)
+{
+    <section class="admin-card">
+        <div class="admin-actions mb-2">
+            @if (!PendingOnly) { <button class="btn btn-outline-primary" disabled="@(!CanBulk("Draft"))" @onclick='() => BulkAsync("submit-review")'>Submit selected</button> }
+        </div>
+        @if (CanBulk("In Review", ignoreBusy: true))
+        {
+            <ReviewDecision ApprovalOnly="true" Disabled="@Busy" OnDecision='decision => BulkAsync("approve", decision.Comment)' />
+        }
+        @if (page.Items.Count == 0) { <p>@(PendingOnly ? "No exercises are pending approval." : "No exercises match this search.")</p> }
+        else
+        {
+            @foreach (var statusGroup in page.Items.GroupBy(item => item.ReviewStatus).OrderBy(group => group.Key == "In Review" ? 0 : 1).ThenBy(group => group.Key))
+            {
+                <section class="admin-status-group" data-review-status="@statusGroup.Key">
+                    <h4>@statusGroup.Key</h4>
+            <div class="admin-table"><table class="table">
+                <thead><tr><th>Select</th><th>Exercise</th><th>Availability</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var row in statusGroup)
+                    {
+                        <tr @key="row.Id">
+                            <td><input type="checkbox" class="form-check-input" aria-label="@($"Select {row.Name}")" disabled="@(Busy || !row.IsActive || row.ReviewStatus is not ("Draft" or "In Review"))"
+                                       checked="@checkedIds.Contains(row.Id)" @onchange="e => Toggle(row.Id, e.Value is true)" /></td>
+                            <td><strong>@row.Name</strong><br /><small>@row.Code · @row.Equipment</small></td>
+                            <td>@(row.IsActive ? "Active" : "Inactive")</td>
+                            <td><button class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => OpenAsync(row.Id)">Open</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+                </section>
+            }
+        }
+        <nav class="admin-actions" aria-label="Exercise catalog pages">
+            <button class="btn btn-outline-secondary" disabled="@(Busy || page.Page <= 1)" @onclick="() => PageAsync(page.Page - 1)">Previous</button>
+            <span>Page @(page.Page) of @Math.Max(1, page.TotalPages)</span>
+            <button class="btn btn-outline-secondary" disabled="@(Busy || page.Page >= page.TotalPages)" @onclick="() => PageAsync(page.Page + 1)">Next</button>
+        </nav>
+    </section>
+}
+
+@code {
+    [Parameter] public bool PendingOnly { get; set; }
+    private static readonly string[] MuscleGroups =
+        ["Abdominals", "Back", "Biceps", "Calves", "Chest", "Core", "Forearms", "Full Body", "Glutes",
+         "Hamstrings", "Hip Flexors", "Quadriceps", "Shoulders", "Triceps"];
+    private static readonly string[] EquipmentOptions =
+        ["Barbell", "Bench", "Bodyweight", "Cable", "Dumbbell", "Exercise Ball", "Kettlebell", "Machine",
+         "Mat", "Pull-Up Bar", "Resistance Band"];
+    private static readonly string[] DifficultyLevels = ["Beginner", "Intermediate", "Advanced"];
+    private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
+
+    private bool filterOptionsLoaded;
+    private ExerciseFilterOptions filterOptions = new([], [], [], []);
+    private const string Route = "api/exercises";
+    private string search = "", reviewStatus = "", muscle = "", equipment = "", difficulty = "", location = "", query = "";
+    private string availability = "";
+    private PagedExerciseResponse? results;
+    private ExerciseResponse? selected;
+    private List<ExerciseReviewAuditResponse>? audit;
+    private SaveExerciseRequest? draft;
+    private Guid? selectedId;
+    private readonly HashSet<Guid> checkedIds = new();
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        await LoadAsync(1);
+        await LoadFilterOptionsAsync();
+    });
+
+    private async Task LoadFilterOptionsAsync()
+    {
+        filterOptions = await GetAsync<ExerciseFilterOptions>($"{Route}/filter-options") ?? new([], [], [], []);
+        filterOptionsLoaded = true;
+    }
+
+    private Task SearchAsync() => RunAsync(async () =>
+    {
+        query = SearchQuery(search) + Filter("reviewStatus", reviewStatus) + Filter("muscleGroup", muscle) +
+            Filter("equipment", equipment) + Filter("difficultyLevel", difficulty) + Filter("trainingLocation", location) +
+            (!PendingOnly && availability == "active" ? "&activeOnly=true" : "");
+        await LoadAsync(1);
+        if (!filterOptionsLoaded) await LoadFilterOptionsAsync();
+    });
+
+    private Task PageAsync(int page) => RunAsync(() => LoadAsync(page));
+
+    private async Task LoadAsync(int page)
+    {
+        results = await GetAsync<PagedExerciseResponse>($"{Route}?page={page}&pageSize=20{query}{(PendingOnly ? "&reviewStatus=In%20Review&activeOnly=true" : "")}");
+        checkedIds.Clear();
+    }
+
+    private void NewExercise()
+    {
+        CloseDetails();
+        selectedId = null;
+        draft = new SaveExerciseRequest();
+    }
+
+    private void Edit(ExerciseResponse item)
+    {
+        selectedId = item.Id;
+        draft = new SaveExerciseRequest
+        {
+            Code = item.Code, Name = item.Name, Description = item.Description, MuscleGroup = item.MuscleGroup,
+            Equipment = item.Equipment, DifficultyLevel = item.DifficultyLevel, TrainingLocation = item.TrainingLocation,
+            Instructions = item.Instructions, VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
+        };
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (draft is null) return;
+        var saved = selectedId is Guid id
+            ? await SendAsync<ExerciseResponse>(HttpMethod.Put, $"{Route}/{id}", draft)
+            : await SendAsync<ExerciseResponse>(HttpMethod.Post, Route, draft);
+        if (saved is null) return;
+        draft = null;
+        selected = saved;
+        Notice = "Exercise saved.";
+        filterOptionsLoaded = false;
+        await LoadAsync(PendingOnly ? 1 : results?.Page ?? 1);
+        await LoadFilterOptionsAsync();
+    });
+
+    private Task OpenAsync(Guid id) => RunAsync(async () =>
+    {
+        selected = await GetAsync<ExerciseResponse>($"{Route}/{id}");
+        audit = null;
+        draft = null;
+    });
+
+    private void CloseDetails()
+    {
+        selected = null;
+        audit = null;
+        draft = null;
+    }
+
+    private Task AuditAsync(Guid id) => RunAsync(async () =>
+    {
+        var result = await GetAsync<ExerciseAuditHistory>($"{Route}/{id}/audit-history");
+        audit = result?.History ?? [];
+    });
+
+    private Task DecideReviewAsync(Guid id, (string Action, string Comment) decision) =>
+        ReviewAsync(id, decision.Action, HttpMethod.Put,
+            new FitnessPlatform.Contracts.Administration.ReviewCommentRequest(decision.Comment));
+
+    private Task ReviewAsync(Guid id, string action, HttpMethod method, object? request = null) => RunAsync(async () =>
+    {
+        await SendAsync(method, $"{Route}/{id}/{action}", request);
+        selected = await GetAsync<ExerciseResponse>($"{Route}/{id}");
+        audit = null;
+        draft = null;
+        Notice = "Exercise status updated.";
+        await LoadAsync(PendingOnly ? 1 : results?.Page ?? 1);
+    });
+
+    private Task BulkAsync(string action, string? comment = null) => RunAsync(async () =>
+    {
+        var count = checkedIds.Count;
+        await SendAsync(HttpMethod.Put, $"{Route}/bulk/{action}", new BulkExerciseReviewRequest { ExerciseIds = checkedIds.ToList(), Comment = comment });
+        CloseDetails();
+        Notice = $"{count} exercise(s) updated.";
+        await LoadAsync(PendingOnly ? 1 : results?.Page ?? 1);
+    });
+
+    private bool CanBulk(string status, bool ignoreBusy = false) => (ignoreBusy || !Busy) && checkedIds.Count > 0 && results is not null &&
+        results.Items.Where(x => checkedIds.Contains(x.Id)).All(x => x.IsActive && x.ReviewStatus == status);
+
+    private void Toggle(Guid id, bool value)
+    {
+        if (value) checkedIds.Add(id);
+        else checkedIds.Remove(id);
+    }
+
+    private sealed record ExerciseAuditHistory(List<ExerciseReviewAuditResponse> History);
+
+    private static string Filter(string name, string value) =>
+        string.IsNullOrWhiteSpace(value) ? "" : $"&{name}={Uri.EscapeDataString(value.Trim())}";
+}

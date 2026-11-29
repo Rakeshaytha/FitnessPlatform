@@ -24,6 +24,8 @@ public class WorkoutPlan
 
     public string? RejectionReason { get; set; }
 
+    public string? ReviewComment { get; set; }
+
     // Workout Plan Versioning
 
     public int VersionNumber { get; set; } = 1;

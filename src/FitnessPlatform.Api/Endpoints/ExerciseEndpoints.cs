@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Administration;
 using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Domain.Entities;
 using FitnessPlatform.Infrastructure.Persistence;
@@ -21,6 +22,10 @@ public static class ExerciseEndpoints
         // GET ALL EXERCISES
 
         // GET EXERCISE BY ID
+        group.MapGet("/filter-options", async (FitnessPlatformDbContext db, CancellationToken cancellationToken) =>
+            Results.Ok(await ExerciseFilterOptionsQuery.LoadAsync(
+                db.Exercises.AsNoTracking(), cancellationToken)));
+
         group.MapGet("/{id:guid}", async (
             Guid id,
             FitnessPlatformDbContext db,
@@ -75,23 +80,11 @@ public static class ExerciseEndpoints
                 });
             }
 
-            var code = ExerciseValidator.NormalizeCode(request.Code);
-
-            var codeExists = await db.Exercises
-                .AnyAsync(x => x.Code == code, cancellationToken);
-
-            if (codeExists)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "Exercise code already exists."
-                });
-            }
-
+            var exerciseId = Guid.NewGuid();
             var exercise = new Exercise
             {
-                Id = Guid.NewGuid(),
-                Code = code,
+                Id = exerciseId,
+                Code = $"EX-{exerciseId:N}".ToUpperInvariant(),
                 Name = request.Name.Trim(),
                 Description = request.Description.Trim(),
                 MuscleGroup = request.MuscleGroup.Trim(),
@@ -174,25 +167,6 @@ public static class ExerciseEndpoints
                 });
             }
 
-            // STEP 4: Normalize exercise code
-            var code = ExerciseValidator.NormalizeCode(request.Code);
-
-            // STEP 5: Check duplicate code excluding current exercise
-            var codeExists = await db.Exercises
-                .AnyAsync(
-                    x => x.Code == code && x.Id != id,
-                    cancellationToken);
-
-            if (codeExists)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "Exercise code already exists."
-                });
-            }
-
-            // STEP 6: Update exercise details
-            exercise.Code = code;
             exercise.Name = request.Name.Trim();
             exercise.Description = request.Description.Trim();
             exercise.MuscleGroup = request.MuscleGroup.Trim();
@@ -414,6 +388,7 @@ public static class ExerciseEndpoints
         // APPROVE EXERCISE
         group.MapPut("/{id:guid}/approve", async (
             Guid id,
+            ReviewCommentRequest? request,
             FitnessPlatformDbContext db,
             HttpContext httpContext,
             CancellationToken cancellationToken) =>
@@ -445,6 +420,12 @@ public static class ExerciseEndpoints
                 });
             }
 
+            var comment = request?.Comment?.Trim();
+            if (comment?.Length > 1000)
+            {
+                return Results.BadRequest(new { Error = "Review comments cannot exceed 1000 characters." });
+            }
+
             var previousStatus = exercise.ReviewStatus;
             var updatedAtUtc = DateTime.UtcNow;
 
@@ -457,6 +438,7 @@ public static class ExerciseEndpoints
                 PreviousStatus = previousStatus,
                 NewStatus = "Approved",
                 Action = "Approve",
+                Comment = comment,
                 ActionSource = "Individual",
                 PerformedByUserId = httpContext.User.FindFirstValue("sub"),
                 PerformedAtUtc = updatedAtUtc
@@ -474,6 +456,84 @@ public static class ExerciseEndpoints
             });
         })
         .WithName("ApproveExercise").AddEndpointFilter<SerializableTransactionFilter>();
+
+        group.MapPut("/{id:guid}/{decision:regex(^(reject|request-correction)$)}", async (
+            Guid id,
+            string decision,
+            ReviewCommentRequest? request,
+            FitnessPlatformDbContext db,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var exercise = await db.Exercises
+                .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+            if (exercise is null)
+            {
+                return Results.NotFound(new
+                {
+                    Error = "Exercise not found."
+                });
+            }
+
+            if (!ExerciseReviewWorkflowValidator.CanApprove(exercise.ReviewStatus, exercise.IsActive))
+            {
+                if (exercise.ReviewStatus != "In Review")
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Only exercises in review can be reviewed."
+                    });
+                }
+
+                return Results.Conflict(new
+                {
+                    Error = "Inactive exercises cannot be reviewed."
+                });
+            }
+
+            var comment = request?.Comment?.Trim();
+            if (string.IsNullOrWhiteSpace(comment))
+            {
+                return Results.BadRequest(new { Error = "A review comment is required." });
+            }
+
+            if (comment.Length > 1000)
+            {
+                return Results.BadRequest(new { Error = "Review comments cannot exceed 1000 characters." });
+            }
+
+            var previousStatus = exercise.ReviewStatus;
+            var updatedAtUtc = DateTime.UtcNow;
+
+            var correcting = decision == "request-correction";
+            exercise.ReviewStatus = correcting ? "Draft" : "Rejected";
+            exercise.UpdatedAtUtc = updatedAtUtc;
+
+            db.ExerciseReviewAudits.Add(new ExerciseReviewAudit
+            {
+                ExerciseId = exercise.Id,
+                PreviousStatus = previousStatus,
+                NewStatus = exercise.ReviewStatus,
+                Action = correcting ? "Request correction" : "Reject",
+                Comment = comment,
+                ActionSource = "Individual",
+                PerformedByUserId = httpContext.User.FindFirstValue("sub"),
+                PerformedAtUtc = updatedAtUtc
+            });
+            await db.SaveChangesAsync(cancellationToken);
+
+            return Results.Ok(new
+            {
+                exercise.Id,
+                exercise.Code,
+                exercise.Name,
+                exercise.ReviewStatus,
+                exercise.IsActive,
+                exercise.UpdatedAtUtc
+            });
+        })
+        .WithName("DecideExerciseReview").AddEndpointFilter<SerializableTransactionFilter>();
 
         // RETIRE EXERCISE
         group.MapPut("/{id:guid}/retire", async (
@@ -638,6 +698,12 @@ public static class ExerciseEndpoints
                 });
             }
 
+            var comment = request.Comment?.Trim();
+            if (comment?.Length > 1000)
+            {
+                return Results.BadRequest(new { Error = "Review comments cannot exceed 1000 characters." });
+            }
+
             var updatedAtUtc = DateTime.UtcNow;
 
             foreach (var exercise in exercises)
@@ -654,6 +720,7 @@ public static class ExerciseEndpoints
                     NewStatus = "Approved",
                     Action = "Approve",
                     ActionSource = "Bulk",
+                    Comment = comment,
                     PerformedByUserId = httpContext.User.FindFirstValue("sub"),
                     PerformedAtUtc = updatedAtUtc
                 });
@@ -700,9 +767,31 @@ public static class ExerciseEndpoints
                     Action = x.Action,
                     ActionSource = x.ActionSource,
                     PerformedByUserId = x.PerformedByUserId,
+                    Comment = x.Comment,
                     PerformedAtUtc = x.PerformedAtUtc
                 })
                 .ToListAsync(cancellationToken);
+
+            var actorIds = history.Select(entry => Guid.TryParse(entry.PerformedByUserId, out var actorId)
+                    ? actorId : Guid.Empty)
+                .Where(actorId => actorId != Guid.Empty)
+                .Distinct()
+                .ToArray();
+
+            if (actorIds.Length > 0)
+            {
+                var actors = await db.Users.AsNoTracking()
+                    .Where(user => actorIds.Contains(user.Id))
+                    .ToDictionaryAsync(user => user.Id, user => user.Email, cancellationToken);
+
+                foreach (var entry in history)
+                {
+                    if (Guid.TryParse(entry.PerformedByUserId, out var actorId))
+                    {
+                        entry.PerformedByEmail = actors.GetValueOrDefault(actorId);
+                    }
+                }
+            }
 
             return Results.Ok(new
             {

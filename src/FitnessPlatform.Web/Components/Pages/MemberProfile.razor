@@ -1,3 +1,5 @@
+@page "/profile/records"
+@page "/workout/records"
 @page "/profile"
 @rendermode InteractiveServer
 @using System.ComponentModel.DataAnnotations
@@ -7,8 +9,9 @@
 
 <PageTitle>My Profile | FitnessPlatform</PageTitle>
 
-<section class="member-profile">
-    <h1>My profile</h1>
+<section class="member-profile member-workspace">
+    <h1 class="member-page-title">My profile</h1>
+    <MemberSectionNav Current="profile" Profile="true" />
 
     @if (error is not null)
     {
@@ -30,7 +33,7 @@
     }
     else if (draft is { } editor)
     {
-        <section class="profile-card" aria-labelledby="profile-edit-title">
+        <section class="profile-card member-panel" aria-labelledby="profile-edit-title">
             <h2 id="profile-edit-title">@(profile is null ? "Create your profile" : "Edit your profile")</h2>
             <EditForm Model="editor" OnValidSubmit="SaveAsync" FormName="member-profile">
                 <DataAnnotationsValidator />
@@ -88,20 +91,20 @@
     }
     else if (profile is { } current)
     {
-        <section class="profile-card" aria-label="Profile details">
+        <section class="profile-card member-panel member-profile-overview" aria-label="Profile details">
             <div class="profile-header">
                 <h2>@current.FirstName @current.LastName</h2>
                 <button class="btn btn-outline-primary" type="button" @onclick="BeginEdit">Edit profile</button>
             </div>
             @if (showSetupLink)
             {
-                <p><a class="btn btn-primary" href="onboarding">Continue to member setup</a></p>
+                <p><a class="btn btn-primary" href="profile/setup">Continue to member setup</a></p>
             }
             @if (!showSetupLink)
             {
-                <a href="onboarding">Manage goals and preferences</a>
+                <a href="profile/setup">Manage goals and preferences</a>
             }
-            <dl class="profile-details">
+            <dl class="profile-details member-stat-grid">
                 <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
                 <div><dt>Country</dt><dd>@(Countries.FirstOrDefault(x => x.Code == current.CountryCode)?.Name ?? current.CountryCode)</dd></div>
                 <div><dt>Height</dt><dd>@current.HeightCm.ToString("0.##") cm</dd></div>
@@ -109,6 +112,7 @@
             </dl>
         </section>
     }
+    @if (ready && signedIn) { <WorkoutRecords /> }
 </section>
 
 @code {

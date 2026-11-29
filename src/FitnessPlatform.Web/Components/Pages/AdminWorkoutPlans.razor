@@ -1,0 +1,745 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Administration
+@using FitnessPlatform.Contracts.Exercises
+@using FitnessPlatform.Contracts.FitnessGoals
+@using FitnessPlatform.Contracts.WorkoutPlans
+@inject IJSRuntime Js
+
+<h2>Workout plans</h2>
+@if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+<p class="text-success admin-notice" role="status">@Notice</p>
+
+@if (!EditorOpen && plan is null)
+{
+<form class="admin-card admin-actions" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <label>Search plans <input class="form-control" type="search" @bind="search" /></label>
+    <button class="btn btn-outline-primary" disabled="@Busy">Search</button>
+@if (!PendingOnly) {     <button class="btn btn-primary" type="button" disabled="@Busy" @onclick="NewPlan">New plan</button>  }
+</form>
+}
+
+@if (Creating)
+{
+    <ol class="admin-workflow" aria-label="Plan creation steps">
+        <li aria-current="@(!buildingDays ? "step" : null)">1. Plan details</li>
+        <li aria-current="@(buildingDays ? "step" : null)">2. Workout days</li>
+        <li>3. Review after saving</li>
+    </ol>
+}
+
+@if (!buildingDays && planDraft is { } edit)
+{
+    <form class="admin-card admin-editor" @onsubmit="SavePlanAsync" @onsubmit:preventDefault>
+        <h3>@(plan is null ? "Create workout plan" : "Edit workout plan")</h3>
+        <fieldset class="admin-fields" disabled="@Busy">
+            <label>Name <input class="form-control" required maxlength="200" @bind="edit.Name" @bind:event="oninput" /></label>
+            <label>Goal
+                <select class="form-select" required @bind="edit.GoalCode">
+                    <option value="">Select a goal</option>
+                    @if (!string.IsNullOrWhiteSpace(edit.GoalCode) && !goals.Any(x => x.Code == edit.GoalCode))
+                    {
+                        <option value="@edit.GoalCode">@edit.GoalCode.Replace('_', ' ') (saved goal)</option>
+                    }
+                    @foreach (var goal in goals)
+                    {
+                        <option value="@goal.Code">@goal.Name</option>
+                    }
+                </select>
+            </label>
+            <label>Experience level
+                <select class="form-select" required @bind="edit.ExperienceLevel">
+                    @foreach (var value in IncludeSaved(ExperienceLevels, edit.ExperienceLevel))
+                    {
+                        <option value="@value">@value</option>
+                    }
+                </select>
+            </label>
+            <label>Training location
+                <select class="form-select" required @bind="edit.TrainingLocation">
+                    @foreach (var value in IncludeSaved(TrainingLocations, edit.TrainingLocation))
+                    {
+                        <option value="@value">@value</option>
+                    }
+                </select>
+            </label>
+            <label>Days per week
+                <select class="form-select" @bind="edit.DaysPerWeek">
+                    @for (var days = 1; days <= 7; days++)
+                    {
+                        <option value="@days">@days</option>
+                    }
+                </select>
+            </label>
+            <label>Duration (weeks)
+                <select class="form-select" @bind="edit.DurationWeeks">
+                    @for (var weeks = 1; weeks <= 52; weeks++)
+                    {
+                        <option value="@weeks">@weeks</option>
+                    }
+                </select>
+            </label>
+            <label class="wide">Description <textarea class="form-control" maxlength="2000" @bind="edit.Description"></textarea></label>
+            <div class="admin-actions wide">
+                <button class="btn btn-primary" disabled="@(!ValidPlanDetails || (!Creating && !ReviewReady))">@(Creating ? "Continue to workout days" : "Save plan")</button>
+                <button class="btn btn-outline-secondary" type="button" @onclick="CancelPlanEdit">Cancel</button>
+            </div>
+        </fieldset>
+    </form>
+}
+
+@if (Creating && buildingDays)
+{
+    <section class="admin-card admin-days-panel">
+        <h3>2. Workout days</h3>
+        <p>Add at least one training day with an approved exercise before saving the plan.</p>
+        @if (stagedDays.Count == 0 && dayDraft is null)
+        {
+            <p class="admin-empty-state">No days added yet. Use Add day to set up your first training day.</p>
+        }
+        <ul class="admin-list">
+            @foreach (var day in stagedDays.OrderBy(x => x.DayNumber))
+            {
+                <li class="admin-row" @key="day.DayNumber">
+                    <span><strong>Day @day.DayNumber · @day.Name</strong> · @(day.IsRestDay ? "Rest day" : $"{day.Exercises?.Count ?? 0} exercises")</span>
+                    @if (dayDraft is null)
+                    {
+                        <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => stagedDays.Remove(day)">Remove day</button>
+                    }
+                </li>
+            }
+        </ul>
+        @if (dayDraft is null)
+        {
+            <div class="admin-actions">
+                <button class="btn btn-outline-primary" disabled="@(Busy || stagedDays.Count >= 7)" @onclick="NewDayAsync">Add day</button>
+                <button class="btn btn-primary" disabled="@(Busy || !CanCreatePlan)" @onclick="SaveNewPlanAsync">Save plan</button>
+                <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => buildingDays = false">Back to plan details</button>
+                <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="CancelPlanEdit">Cancel plan</button>
+            </div>
+        }
+        @if (dayDraft is not null) { @DayEditor }
+    </section>
+}
+
+@if (plan is { } current && planDraft is null)
+{
+    <section class="admin-card plan-overview" aria-labelledby="plan-title">
+        <div class="plan-heading">
+            <div>
+                <div class="plan-statuses">
+                    <span class="plan-status" data-review-status="@current.ReviewStatus">@current.ReviewStatus</span>
+                    <span class="plan-tag">@(current.IsActive ? "Active" : "Inactive")</span>
+                    @if (CurrentVersion is { } currentVersion)
+                    {
+                        <span class="plan-tag">Version @currentVersion.VersionNumber</span>
+                    }
+                </div>
+                <h3 id="plan-title">@current.Name</h3>
+                @if (!string.IsNullOrWhiteSpace(current.Description))
+                {
+                    <p class="plan-description">@current.Description</p>
+                }
+            </div>
+            <button class="btn btn-outline-secondary" disabled="@(Busy || EditorOpen)" @onclick="ClosePlan">Back to plan catalog</button>
+        </div>
+        <dl class="plan-facts">
+            <div><dt>Goal</dt><dd>@(goals.FirstOrDefault(goal => goal.Code == current.GoalCode)?.Name ?? current.GoalCode.Replace('_', ' '))</dd></div>
+            <div><dt>Experience</dt><dd>@current.ExperienceLevel</dd></div>
+            <div><dt>Location</dt><dd>@current.TrainingLocation</dd></div>
+            <div><dt>Frequency</dt><dd>@current.DaysPerWeek days / week</dd></div>
+            <div><dt>Duration</dt><dd>@current.DurationWeeks weeks</dd></div>
+        </dl>
+
+        @if ((current.ReviewComment ?? current.RejectionReason) is { Length: > 0 } feedback)
+        {
+            <section class="plan-feedback" aria-label="Reviewer feedback">
+                <h4>Reviewer feedback</h4>
+                <p class="mb-0">@feedback</p>
+            </section>
+        }
+        <div class="admin-actions">
+            @if (CanEdit && !EditorOpen)
+            {
+                <button class="btn btn-outline-primary" disabled="@(Busy || EditorOpen || !ReviewReady)" @onclick="EditPlan">Edit plan details</button>
+            }
+            @if (!EditorOpen && IsLatest)
+            {
+                <button class="btn btn-outline-secondary" disabled="@(Busy || (!current.IsActive && current.Days.Count == 0))" @onclick="ToggleActiveAsync">@(current.IsActive ? "Deactivate" : "Activate")</button>
+                <button class="btn btn-outline-primary" disabled="@Busy" @onclick='() => CopyPlanAsync("versions")'>Create new version</button>
+            }
+            <button class="btn btn-outline-primary" disabled="@(Busy || EditorOpen)" @onclick='() => CopyPlanAsync("duplicate")'>Duplicate plan</button>
+        </div>
+        @if (!EditorOpen && IsLatest && current is { IsActive: true, ReviewStatus: "In Review" })
+        {
+            <ReviewDecision @key="current.Id" Disabled="@Busy" OnDecision="DecideReviewAsync" />
+        }
+        <details class="plan-versions">
+            <summary>Version history</summary>
+            <ul class="admin-list">
+                @foreach (var item in versions)
+                {
+                    <li class="admin-row" @key="item.Id">
+                        <span>Version @item.VersionNumber · @item.ReviewStatus @(item.IsLatestVersion ? "· Latest" : "")</span>
+                        <button class="btn btn-outline-secondary" disabled="@(Busy || EditorOpen || item.Id == current.Id)" @onclick="() => OpenAsync(item.Id)">View version</button>
+                    </li>
+                }
+            </ul>
+        </details>
+    </section>
+
+    <section class="admin-card admin-days-panel plan-schedule">
+        <div class="admin-row">
+            <h3>Workout schedule</h3>
+            @if (CanAddDay && !EditorOpen)
+            {
+                <button class="btn btn-outline-primary" disabled="@(Busy || current.Days.Count >= 7)" @onclick="NewDayAsync">Add day</button>
+            }
+        </div>
+        @if (current.Days.Count == 0 && dayDraft is null)
+        {
+            <p class="admin-empty-state">@(CanAddDay ? "Add a workout day before activating or submitting this plan." : "This plan has no workout days.")</p>
+        }
+        @if (dayDraft is not null) { @DayEditor }
+
+        @foreach (var day in current.Days)
+        {
+            <article class="plan-day" @key="day.Id">
+                <div class="admin-row">
+                    <div class="plan-day-heading">
+                        <span class="plan-day-number">Day @day.DayNumber</span>
+                        <div>
+                            <h4>@day.Name</h4>
+                            <p class="admin-meta">@(day.IsRestDay ? "Rest day" : $"{day.Exercises.Count} {(day.Exercises.Count == 1 ? "exercise" : "exercises")}")
+                                @if (day.EstimatedDurationMinutes is int minutes) { <span> · @minutes min</span> }
+                            </p>
+                        </div>
+                    </div>
+                    @if (CanEdit && !EditorOpen)
+                    {
+                        <div class="admin-actions">
+                            <button class="btn btn-outline-secondary" disabled="@(Busy || current.Days.First().Id == day.Id)" @onclick="() => MoveDayAsync(day.Id, -1)">Move up</button>
+                            <button class="btn btn-outline-secondary" disabled="@(Busy || current.Days.Last().Id == day.Id)" @onclick="() => MoveDayAsync(day.Id, 1)">Move down</button>
+                            <button class="btn btn-outline-primary" disabled="@Busy" @onclick="() => EditDay(day)">Edit day</button>
+                            <button class="btn btn-outline-danger" disabled="@Busy" @onclick="() => DeleteDayAsync(day.Id)">Delete day</button>
+                            @if (!day.IsRestDay)
+                            {
+                                <button class="btn btn-primary" disabled="@Busy" @onclick="() => OpenExerciseEditorAsync(day, null)">Add exercise</button>
+                            }
+                        </div>
+                    }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(day.Description)) { <p>@day.Description</p> }
+                @if (exerciseDayId == day.Id && exerciseDraft is { } exerciseEditor)
+                {
+                    <div class="admin-card admin-editor">
+                        <form class="admin-actions mb-3" @onsubmit="SearchExercisesAsync" @onsubmit:preventDefault>
+                            <label>Search by name or code <input class="form-control" type="search" @bind="exerciseSearch" /></label>
+                            <button class="btn btn-outline-secondary" disabled="@Busy">Search exercises</button>
+                        </form>
+                        <form @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
+                            <fieldset class="admin-fields" disabled="@Busy">
+                                <label>Approved exercise
+                                    <select class="form-select" required @bind="exerciseEditor.ExerciseId">
+                                        <option value="@Guid.Empty">Select an exercise</option>
+                                        @if (exerciseEditor.ExerciseId != Guid.Empty && !exerciseChoices.Any(x => x.Id == exerciseEditor.ExerciseId))
+                                        {
+                                            <option value="@exerciseEditor.ExerciseId">@exerciseName</option>
+                                        }
+                                        @foreach (var choice in exerciseChoices) { <option value="@choice.Id">@choice.Name</option> }
+                                    </select>
+                                </label>
+                                <label>Order <input class="form-control" type="number" min="1" @bind="exerciseEditor.ExerciseOrder" /></label>
+                                <label>Sets <input class="form-control" type="number" min="1" @bind="exerciseEditor.Sets" /></label>
+                                <label>Reps <input class="form-control" type="number" min="1" @bind="exerciseEditor.Reps" /></label>
+                                <label>Rest (seconds) <input class="form-control" type="number" min="0" @bind="exerciseEditor.RestSeconds" /></label>
+                                <label>Duration (seconds) <input class="form-control" type="number" min="0" @bind="exerciseEditor.DurationSeconds" /></label>
+                                <label class="wide">Notes <textarea class="form-control" maxlength="1000" @bind="exerciseEditor.Notes"></textarea></label>
+                                <div class="admin-actions wide">
+                                    <button class="btn btn-primary" disabled="@(exerciseEditor.ExerciseId == Guid.Empty)">Save exercise</button>
+                                    <button class="btn btn-outline-secondary" type="button" @onclick="() => exerciseDraft = null">Cancel</button>
+                                </div>
+                            </fieldset>
+                        </form>
+                    </div>
+                }
+                <ul class="admin-list">
+                    @foreach (var exercise in day.Exercises)
+                    {
+                        <li class="admin-row" @key="exercise.Id">
+                            <div class="plan-exercise">
+                                <strong>@exercise.ExerciseName</strong>
+                                <div class="plan-exercise-metrics">
+                                    <span>@exercise.Sets sets</span><span>@exercise.Reps reps</span><span>@exercise.RestSeconds s rest</span>
+                                    @if (exercise.DurationSeconds is int seconds) { <span>@seconds s duration</span> }
+                                </div>
+                            </div>
+                            @if (CanEdit && !EditorOpen)
+                            {
+                                <div class="admin-actions">
+                                    <button class="btn btn-outline-secondary" disabled="@(Busy || day.Exercises.First().Id == exercise.Id)" @onclick="() => MoveExerciseAsync(day, exercise.Id, -1)">Move up</button>
+                                    <button class="btn btn-outline-secondary" disabled="@(Busy || day.Exercises.Last().Id == exercise.Id)" @onclick="() => MoveExerciseAsync(day, exercise.Id, 1)">Move down</button>
+                                    <button class="btn btn-outline-primary" disabled="@Busy" @onclick="() => OpenExerciseEditorAsync(day, exercise)">Edit exercise</button>
+                                    <button class="btn btn-outline-danger" disabled="@Busy" @onclick="() => DeleteExerciseAsync(day.Id, exercise.Id)">Remove</button>
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            </article>
+        }
+    </section>
+    @if (CanEdit && !EditorOpen)
+    {
+        <section class="admin-card admin-submit-panel">
+            <h3>3. Submit for review</h3>
+            @if (ReviewReady)
+            {
+                <p>The draft is saved and its training days have exercises.</p>
+            }
+            else
+            {
+                <p>Add at least one training day and make sure every training day has an exercise.</p>
+            }
+            <button class="btn btn-primary" disabled="@(Busy || !ReviewReady)" @onclick='() => TransitionAsync("submit-for-review", HttpMethod.Post)'>Submit for review</button>
+        </section>
+    }
+}
+
+@if (!EditorOpen && plan is null && results is { } result)
+{
+    <section class="admin-card">
+        <h3>Plan catalog</h3>
+        @if (result.Items.Count == 0) { <p>No workout plans match this search.</p> }
+        @foreach (var statusGroup in result.Items.GroupBy(item => item.ReviewStatus).OrderBy(group => group.Key == "In Review" ? 0 : 1).ThenBy(group => group.Key))
+        {
+            <section class="admin-status-group" data-review-status="@statusGroup.Key">
+                <h4>@statusGroup.Key</h4>
+                <ul class="admin-list">
+                    @foreach (var item in statusGroup)
+
+            {
+                <li class="admin-row" @key="item.Id">
+                    <span><strong>@item.Name</strong> · Version @item.VersionNumber</span>
+                    <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => OpenAsync(item.Id)">Open plan</button>
+                </li>
+            }
+
+                </ul>
+            </section>
+        }
+        <nav class="admin-actions" aria-label="Workout plan pages">
+            <button class="btn btn-outline-secondary" disabled="@(Busy || result.Page == 1)" @onclick="() => PageAsync(result.Page - 1)">Previous</button>
+            <span>Page @result.Page</span>
+            <button class="btn btn-outline-secondary" disabled="@(Busy || !result.HasNextPage)" @onclick="() => PageAsync(result.Page + 1)">Next</button>
+        </nav>
+    </section>
+}
+
+@code {
+    private RenderFragment DayEditor => @<div>
+        @if (dayDraft is { } dayEditor)
+        {
+            <form class="admin-card admin-day-editor" @onsubmit="SaveDayAsync" @onsubmit:preventDefault>
+                <h3>@(dayEditId.HasValue ? "Edit workout day" : "Add workout day")</h3>
+                <fieldset class="admin-fields" disabled="@Busy">
+                    <label>Day number <input class="form-control" type="number" min="1" max="7" @bind="dayEditor.DayNumber" /></label>
+                    <label>Name <input class="form-control" required maxlength="150" @bind="dayEditor.Name" @bind:event="oninput" /></label>
+                    <label>Estimated minutes <input class="form-control" type="number" min="0" max="300" @bind="dayEditor.EstimatedDurationMinutes" /></label>
+                    <label><input type="checkbox" class="form-check-input" @bind="dayEditor.IsRestDay" /> Rest day</label>
+                    <label class="wide">Description <textarea class="form-control" maxlength="1000" @bind="dayEditor.Description"></textarea></label>
+                    @if (dayEditId is null && !dayEditor.IsRestDay)
+                        {
+                            <section class="wide admin-card admin-exercise-panel" aria-label="Exercises required for the training day">
+                                <h3>Exercises (required)</h3>
+                                <details class="mb-2"><summary>Search the approved catalog</summary><div class="admin-actions mt-2">
+                                    <label>Search by name or code <input class="form-control" type="search" @bind="initialExerciseSearch" @bind:event="oninput" /></label>
+                                    <button class="btn btn-outline-secondary" type="button" @onclick="SearchInitialExercisesAsync">Search</button>
+                                </div>
+                                </details>
+                                @foreach (var row in initialExercises)
+                                {
+                                    <div class="admin-card admin-fields" @key="row">
+                                        <label>Approved exercise
+                                            <select class="form-select" required @bind="row.ExerciseId">
+                                                <option value="">Select an exercise</option>
+                                                @foreach (var option in initialExerciseChoices)
+                                                {
+                                                    <option value="@option.Id">@option.Name</option>
+                                                }
+                                            </select>
+                                        </label>
+                                        <label>Sets <input class="form-control" type="number" min="1" max="20" required @bind="row.Sets" /></label>
+                                        <label>Reps <input class="form-control" type="number" min="0" max="500" required @bind="row.Reps" /></label>
+                                        <label>Rest (seconds) <input class="form-control" type="number" min="0" max="3600" required @bind="row.RestSeconds" /></label>
+                                        <label>Duration (seconds, optional) <input class="form-control" type="number" min="1" max="14400" @bind="row.DurationSeconds" /></label>
+                                        <div class="admin-actions"><button class="btn btn-outline-danger" type="button" disabled="@(initialExercises.Count <= 1)" @onclick="() => initialExercises.Remove(row)">Remove row</button></div>
+                                    </div>
+                                }
+                                <button class="btn btn-outline-primary" type="button" @onclick="AddInitialExercise">Add another exercise</button>
+                            </section>
+                        }
+                    <div class="admin-actions wide">
+                        <button class="btn btn-primary" disabled="@(!CanSaveDay)">@(Creating ? "Keep day" : "Save day")</button>
+                        <button class="btn btn-outline-secondary" type="button" @onclick="() => dayDraft = null">Cancel</button>
+                    </div>
+                </fieldset>
+            </form>
+        }
+    </div>;
+
+    [Parameter] public bool PendingOnly { get; set; }
+    private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
+    private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
+    private List<FitnessGoalResponse> goals = [];
+
+    private static IEnumerable<string> IncludeSaved(string[] options, string saved) =>
+        string.IsNullOrWhiteSpace(saved) || options.Contains(saved, StringComparer.Ordinal)
+            ? options
+            : options.Append(saved);
+
+    private const string Route = "api/admin/workout-plans";
+    private string search = "", query = "", exerciseSearch = "", exerciseName = "";
+    private AdminCatalogPage<AdminWorkoutPlanListItem>? results;
+    private WorkoutPlanDetailResponse? plan;
+    private List<PlanVersion> versions = [];
+    [Parameter] public EventCallback<bool> EditingChanged { get; set; }
+
+    private bool buildingDays;
+    private bool reportedLock;
+    private readonly List<CreateWorkoutPlanDayRequest> stagedDays = [];
+    private bool Creating => plan is null && planDraft is not null;
+    private bool EditorOpen => planDraft is not null || dayDraft is not null || exerciseDraft is not null;
+    private bool ReviewReady => plan is { } current &&
+        current.Days.Any(day => !day.IsRestDay) &&
+        current.Days.All(day => day.IsRestDay || day.Exercises.Count > 0);
+    private bool ValidPlanDetails => planDraft is { } draft &&
+        !string.IsNullOrWhiteSpace(draft.Name) && !string.IsNullOrWhiteSpace(draft.GoalCode) &&
+        !string.IsNullOrWhiteSpace(draft.ExperienceLevel) && !string.IsNullOrWhiteSpace(draft.TrainingLocation) &&
+        draft.DaysPerWeek is >= 1 and <= 7 && draft.DurationWeeks is >= 1 and <= 52;
+    private bool CanCreatePlan => Creating && ValidPlanDetails && stagedDays.Any(day => !day.IsRestDay);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var locked = Busy || EditorOpen;
+        if (reportedLock == locked) return;
+        reportedLock = locked;
+        await EditingChanged.InvokeAsync(locked);
+    }
+
+    private void CancelPlanEdit()
+    {
+        buildingDays = false;
+        stagedDays.Clear();
+        planDraft = null;
+        dayDraft = null;
+    }
+
+    private UpdateWorkoutPlanRequest? planDraft;
+    private UpdateWorkoutPlanDayRequest? dayDraft;
+    private UpdateWorkoutPlanExerciseRequest? exerciseDraft;
+    private string initialExerciseSearch = "";
+    private List<ExerciseResponse> initialExerciseChoices = [];
+    private List<InitialExerciseDraft> initialExercises = [];
+
+    private bool CanSaveDay =>
+        dayDraft is { } draft &&
+        draft.DayNumber is >= 1 and <= 7 &&
+        (Creating ? stagedDays.All(day => day.DayNumber != draft.DayNumber) :
+            plan?.Days.All(day => day.Id == dayEditId || day.DayNumber != draft.DayNumber) == true) &&
+        !string.IsNullOrWhiteSpace(draft.Name) && draft.Name.Trim().Length <= 150 &&
+        (draft.Description?.Length ?? 0) <= 1000 &&
+        draft.EstimatedDurationMinutes is null or (>= 0 and <= 300) &&
+        (dayEditId.HasValue || draft.IsRestDay ||
+            (initialExercises.Count > 0 && initialExercises.All(x => x.IsValid) &&
+             initialExercises.Select(x => x.ExerciseId).Distinct().Count() == initialExercises.Count));
+
+    private sealed class InitialExerciseDraft
+    {
+        public Guid? ExerciseId { get; set; }
+        public int? Sets { get; set; }
+        public int? Reps { get; set; }
+        public int? RestSeconds { get; set; }
+        public int? DurationSeconds { get; set; }
+
+        public bool IsValid => ExerciseId is Guid id && id != Guid.Empty &&
+            Sets is >= 1 and <= 20 && Reps is >= 0 and <= 500 &&
+            RestSeconds is >= 0 and <= 3600 && DurationSeconds is null or (>= 1 and <= 14400) &&
+            (Reps > 0 || DurationSeconds.HasValue);
+    }
+
+    private Guid? dayEditId, exerciseEditId, exerciseDayId;
+    private List<ExerciseResponse> exerciseChoices = [];
+    private PlanVersion? CurrentVersion => versions.FirstOrDefault(x => x.Id == plan?.Id);
+    private bool IsLatest => CurrentVersion?.IsLatestVersion == true;
+    private bool CanAddDay => CanEdit || (IsLatest && plan is { IsActive: false, Days.Count: 0, ReviewStatus: "Draft" or "Rejected" });
+    private bool CanEdit => IsLatest && plan is { IsActive: true, ReviewStatus: "Draft" or "Rejected" };
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        await LoadListAsync(1);
+        goals = await GetAsync<List<FitnessGoalResponse>>("api/fitness-goals?activeOnly=true") ?? [];
+    });
+
+    private Task SearchAsync() => RunAsync(async () =>
+    {
+        query = SearchQuery(search);
+        await LoadListAsync(1);
+    });
+    private Task PageAsync(int page) => RunAsync(() => LoadListAsync(page));
+    private async Task LoadListAsync(int page) =>
+        results = await GetAsync<AdminCatalogPage<AdminWorkoutPlanListItem>>($"{Route}?page={page}{query}{(PendingOnly ? "&pendingApprovalOnly=true" : "")}");
+
+    private Task OpenAsync(Guid id) => RunAsync(() => LoadPlanAsync(id));
+    private async Task LoadPlanAsync(Guid id)
+    {
+        var nextPlan = await GetAsync<WorkoutPlanDetailResponse>($"{Route}/{id}");
+        var history = await GetAsync<VersionHistory>($"{Route}/{id}/versions");
+        plan = nextPlan;
+        versions = history?.Versions ?? [];
+        planDraft = null;
+        dayDraft = null;
+        exerciseDraft = null;
+    }
+
+    private void ClosePlan()
+    {
+        plan = null;
+        versions.Clear();
+        planDraft = null;
+        dayDraft = null;
+        exerciseDraft = null;
+    }
+    private void NewPlan()
+    {
+        ClosePlan();
+        CancelPlanEdit();
+        planDraft = new UpdateWorkoutPlanRequest { DaysPerWeek = 3, DurationWeeks = 4, ExperienceLevel = "Beginner", TrainingLocation = "Gym" };
+    }
+    private void EditPlan()
+    {
+        if (plan is not { } current) return;
+        planDraft = new UpdateWorkoutPlanRequest
+        {
+            Name = current.Name, Description = current.Description, GoalCode = current.GoalCode,
+            ExperienceLevel = current.ExperienceLevel, TrainingLocation = current.TrainingLocation,
+            DaysPerWeek = current.DaysPerWeek, DurationWeeks = current.DurationWeeks
+        };
+    }
+    private Task SavePlanAsync()
+    {
+        if (!ValidPlanDetails) return Task.CompletedTask;
+        if (Creating)
+        {
+            buildingDays = true;
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(async () =>
+        {
+            if (!ReviewReady || plan is not { } current || planDraft is null) return;
+            var saved = await SendAsync<WorkoutPlanResponse>(HttpMethod.Put, $"{Route}/{current.Id}", planDraft);
+            if (saved is null) return;
+            Notice = "Workout plan saved.";
+            await LoadPlanAsync(saved.Id);
+            await LoadListAsync(results?.Page ?? 1);
+        });
+    }
+
+    private Task SaveNewPlanAsync() => RunAsync(async () =>
+    {
+        if (!CanCreatePlan || dayDraft is not null || planDraft is not { } draft) return;
+        var saved = await SendAsync<WorkoutPlanResponse>(HttpMethod.Post, Route, new CreateWorkoutPlanRequest
+        {
+            Name = draft.Name, Description = draft.Description, GoalCode = draft.GoalCode,
+            ExperienceLevel = draft.ExperienceLevel, TrainingLocation = draft.TrainingLocation,
+            DaysPerWeek = draft.DaysPerWeek, DurationWeeks = draft.DurationWeeks, Days = stagedDays.ToList()
+        });
+        if (saved is null) return;
+        CancelPlanEdit();
+        Notice = "Workout plan saved. You can now submit it for review.";
+        await LoadPlanAsync(saved.Id);
+        await LoadListAsync(results?.Page ?? 1);
+    });
+
+
+    private Task TransitionAsync(string action, HttpMethod method, object? body = null) => RunAsync(async () =>
+    {
+        if (plan is not { } current || (action == "submit-for-review" && (!ReviewReady || EditorOpen))) return;
+        await SendAsync(method, $"{Route}/{current.Id}/{action}", body);
+        Notice = "Workout plan status updated.";
+        await LoadPlanAsync(current.Id);
+        await LoadListAsync(results?.Page ?? 1);
+    });
+    private Task DecideReviewAsync((string Action, string Comment) decision) =>
+        TransitionAsync(decision.Action, HttpMethod.Post, decision.Action == "reject"
+            ? new RejectWorkoutPlanRequest { Reason = decision.Comment }
+            : new FitnessPlatform.Contracts.Administration.ReviewCommentRequest(decision.Comment));
+    private Task ToggleActiveAsync() => TransitionAsync(plan?.IsActive == true ? "deactivate" : "activate", HttpMethod.Patch);
+    private Task CopyPlanAsync(string action) => RunAsync(async () =>
+    {
+        if (plan is not { } current) return;
+        var saved = await SendAsync<WorkoutPlanResponse>(HttpMethod.Post, $"{Route}/{current.Id}/{action}");
+        if (saved is null) return;
+        Notice = action == "versions" ? "New draft version created." : "Duplicate draft created.";
+        await LoadPlanAsync(saved.Id);
+        await LoadListAsync(results?.Page ?? 1);
+    });
+
+    private Task NewDayAsync() => RunAsync(async () =>
+    {
+        var used = Creating ? stagedDays.Select(x => x.DayNumber) : plan?.Days.Select(x => x.DayNumber) ?? [];
+        var available = Enumerable.Range(1, 7).Except(used).FirstOrDefault();
+        if (available == 0) return;
+        dayEditId = null;
+        dayDraft = new UpdateWorkoutPlanDayRequest
+        {
+            DayNumber = available
+        };
+        initialExerciseSearch = "";
+        initialExerciseChoices = [];
+        initialExercises = [new InitialExerciseDraft()];
+        await FetchInitialExercisesAsync();
+    });
+
+    private void AddInitialExercise() => initialExercises.Add(new InitialExerciseDraft());
+
+    private Task SearchInitialExercisesAsync() => RunAsync(FetchInitialExercisesAsync);
+
+    private async Task FetchInitialExercisesAsync()
+    {
+        var result = await GetAsync<PagedExerciseResponse>(
+            "api/exercises?reviewStatus=Approved&activeOnly=true&pageSize=100" + SearchQuery(initialExerciseSearch));
+        initialExerciseChoices = (result?.Items ?? [])
+            .Concat(initialExerciseChoices.Where(choice => initialExercises.Any(row => row.ExerciseId == choice.Id)))
+            .DistinctBy(choice => choice.Id)
+            .OrderBy(choice => choice.Name)
+            .ToList();
+    }
+
+
+    private void EditDay(WorkoutPlanDayDetailResponse day)
+    {
+        dayEditId = day.Id;
+        dayDraft = new UpdateWorkoutPlanDayRequest
+        {
+            DayNumber = day.DayNumber, Name = day.Name, Description = day.Description,
+            IsRestDay = day.IsRestDay, EstimatedDurationMinutes = day.EstimatedDurationMinutes
+        };
+    }
+    private Task SaveDayAsync() => RunAsync(async () =>
+    {
+        if (!CanSaveDay || dayDraft is not { } draft) return;
+        if (dayEditId is Guid dayId && plan is { } existing)
+        {
+            await SendAsync(HttpMethod.Put, $"{Route}/{existing.Id}/days/{dayId}", draft);
+            Notice = "Workout day saved.";
+            await LoadPlanAsync(existing.Id);
+            return;
+        }
+
+        var day = new CreateWorkoutPlanDayRequest
+        {
+            DayNumber = draft.DayNumber, Name = draft.Name, Description = draft.Description,
+            IsRestDay = draft.IsRestDay, EstimatedDurationMinutes = draft.EstimatedDurationMinutes,
+            Exercises = draft.IsRestDay ? [] : initialExercises.Select((row, index) => new AddWorkoutPlanExerciseRequest
+            {
+                ExerciseId = row.ExerciseId!.Value, ExerciseOrder = index + 1,
+                Sets = row.Sets!.Value, Reps = row.Reps!.Value, RestSeconds = row.RestSeconds!.Value,
+                DurationSeconds = row.DurationSeconds
+            }).ToList()
+        };
+
+        if (Creating)
+        {
+            stagedDays.Add(day);
+            dayDraft = null;
+        }
+        else if (plan is { } current)
+        {
+            await SendAsync(HttpMethod.Post, $"{Route}/{current.Id}/days", day);
+            Notice = "Workout day saved.";
+            await LoadPlanAsync(current.Id);
+        }
+    });
+
+
+    private Task DeleteDayAsync(Guid id) => RunAsync(async () =>
+    {
+        if (plan is not { } current || !await Js.InvokeAsync<bool>("confirm", "Delete this workout day?")) return;
+        await SendAsync(HttpMethod.Delete, $"{Route}/{current.Id}/days/{id}");
+        Notice = "Workout day deleted.";
+        await LoadPlanAsync(current.Id);
+    });
+    private Task MoveDayAsync(Guid id, int delta) => RunAsync(async () =>
+    {
+        if (plan is not { } current) return;
+        var ids = current.Days.Select(x => x.Id).ToList();
+        if (!Move(ids, id, delta)) return;
+        await SendAsync(HttpMethod.Put, $"{Route}/{current.Id}/days/reorder", new ReorderWorkoutPlanDaysRequest
+        {
+            Days = ids.Select((value, index) => new ReorderWorkoutPlanDayItem { DayId = value, DayNumber = index + 1 }).ToList()
+        });
+        await LoadPlanAsync(current.Id);
+    });
+
+    private Task OpenExerciseEditorAsync(WorkoutPlanDayDetailResponse day, WorkoutPlanExerciseDetailResponse? existing) =>
+        RunAsync(async () =>
+        {
+            exerciseDayId = day.Id;
+            exerciseEditId = existing?.Id;
+            exerciseName = existing?.ExerciseName ?? "Selected exercise";
+            exerciseSearch = "";
+            exerciseDraft = new UpdateWorkoutPlanExerciseRequest
+            {
+                ExerciseId = existing?.ExerciseId ?? Guid.Empty,
+                ExerciseOrder = existing?.ExerciseOrder ?? (day.Exercises.LastOrDefault()?.ExerciseOrder ?? 0) + 1,
+                Sets = existing?.Sets ?? 3, Reps = existing?.Reps ?? 10, RestSeconds = existing?.RestSeconds ?? 60,
+                DurationSeconds = existing?.DurationSeconds, Notes = existing?.Notes ?? ""
+            };
+            await FetchExercisesAsync();
+        });
+    private Task SearchExercisesAsync() => RunAsync(FetchExercisesAsync);
+    private async Task FetchExercisesAsync()
+    {
+        var options = await GetAsync<PagedExerciseResponse>(
+            "api/exercises?reviewStatus=Approved&activeOnly=true&pageSize=100" + SearchQuery(exerciseSearch));
+        exerciseChoices = options?.Items ?? [];
+    }
+    private Task SaveExerciseAsync() => RunAsync(async () =>
+    {
+        if (plan is not { } current || exerciseDayId is not Guid dayId || exerciseDraft is null) return;
+        var route = $"{Route}/{current.Id}/days/{dayId}/exercises";
+        if (exerciseEditId is Guid id) await SendAsync(HttpMethod.Put, $"{route}/{id}", exerciseDraft);
+        else await SendAsync(HttpMethod.Post, route, exerciseDraft);
+        Notice = "Plan exercise saved.";
+        await LoadPlanAsync(current.Id);
+    });
+    private Task DeleteExerciseAsync(Guid dayId, Guid id) => RunAsync(async () =>
+    {
+        if (plan is not { } current || !await Js.InvokeAsync<bool>("confirm", "Remove this exercise from the plan?")) return;
+        await SendAsync(HttpMethod.Delete, $"{Route}/{current.Id}/days/{dayId}/exercises/{id}");
+        Notice = "Exercise removed from the plan.";
+        await LoadPlanAsync(current.Id);
+    });
+    private Task MoveExerciseAsync(WorkoutPlanDayDetailResponse day, Guid id, int delta) => RunAsync(async () =>
+    {
+        if (plan is not { } current) return;
+        var ids = day.Exercises.Select(x => x.Id).ToList();
+        if (!Move(ids, id, delta)) return;
+        await SendAsync(HttpMethod.Put, $"{Route}/{current.Id}/days/{day.Id}/exercises/reorder", new ReorderWorkoutPlanExercisesRequest
+        {
+            Exercises = ids.Select((value, index) => new ReorderWorkoutPlanExerciseItem { AssignmentId = value, ExerciseOrder = index + 1 }).ToList()
+        });
+        await LoadPlanAsync(current.Id);
+    });
+    private static bool Move(List<Guid> ids, Guid id, int delta)
+    {
+        var from = ids.IndexOf(id);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= ids.Count) return false;
+        (ids[from], ids[to]) = (ids[to], ids[from]);
+        return true;
+    }
+    private sealed record VersionHistory(List<PlanVersion> Versions);
+    private sealed record PlanVersion(Guid Id, int VersionNumber, bool IsLatestVersion, string ReviewStatus);
+}

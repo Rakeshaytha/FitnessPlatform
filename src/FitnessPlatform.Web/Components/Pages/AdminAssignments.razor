@@ -1,0 +1,206 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Administration
+@using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
+@inject IJSRuntime Js
+
+<h2>Member assignments</h2>
+@if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+<p class="text-success admin-notice" role="status">@Notice</p>
+
+@if (selected is null)
+{
+<form class="admin-card member-panel member-filter admin-actions" @onsubmit="SearchMembersAsync" @onsubmit:preventDefault>
+    <label>Find member <input class="form-control" type="search" @bind="memberSearch" /></label>
+    <button class="btn btn-outline-primary" disabled="@Busy">Search</button>
+</form>
+
+@if (members is { } memberPage)
+{
+    <section class="admin-card member-panel">
+        <h3>Member directory</h3>
+        @if (memberPage.Items.Count == 0) { <p>No member profiles match this search.</p> }
+        <ul class="member-directory">
+            @foreach (var member in memberPage.Items)
+            {
+                <li class="admin-row member-directory-row" @key="member.ProfileId">
+                    <div><strong>@member.FirstName @member.LastName</strong><br /><small class="admin-meta">@member.Email</small></div>
+                    <button class="btn btn-outline-primary" disabled="@Busy" @onclick="() => OpenMemberAsync(member)">View assignments</button>
+                </li>
+            }
+        </ul>
+        <nav class="admin-actions" aria-label="Member directory pages">
+            <button class="btn btn-outline-secondary" disabled="@(Busy || memberPage.Page <= 1)" @onclick="() => PageMembersAsync(memberPage.Page - 1)">Previous</button>
+            <span>Page @memberPage.Page</span>
+            <button class="btn btn-outline-secondary" disabled="@(Busy || !memberPage.HasNextPage)" @onclick="() => PageMembersAsync(memberPage.Page + 1)">Next</button>
+        </nav>
+    </section>
+}
+
+}
+
+@if (selected is { } memberDetails)
+{
+    <section class="admin-card plan-overview" aria-labelledby="assignment-member">
+        <div class="plan-heading">
+            <div>
+                <h3 id="assignment-member">@memberDetails.FirstName @memberDetails.LastName</h3>
+                <p class="plan-description">@memberDetails.Email</p>
+            </div>
+            <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => selected = null">Back to member directory</button>
+        </div>
+    </section>
+
+    <section class="admin-card admin-days-panel">
+        <h3>Current assignment</h3>
+        @if (active is { } current)
+        {
+            <div class="plan-statuses">
+                <span class="plan-status" data-review-status="Approved">Active</span>
+                <span class="plan-tag">Version @current.VersionNumber</span>
+            </div>
+            <p class="mt-2 mb-0"><strong>@current.WorkoutPlanName</strong> · Starts @current.StartDate.ToString("d MMM yyyy")</p>
+        }
+        else
+        {
+            <p class="mb-0">No active workout plan is assigned.</p>
+        }
+    </section>
+
+    <section class="admin-card assignment-picker">
+        <h3>Assign an approved plan</h3>
+        @if (plans is { } planPage)
+        {
+            <label class="d-block assignment-plan-field">
+                Find plan
+                <select class="form-select" disabled="@(Busy || planPage.Items.Count == 0)" @bind="selectedPlanId">
+                    <option value="">Select a workout plan</option>
+                    @foreach (var plan in planPage.Items)
+                    {
+                        <option value="@plan.Id">@plan.Name · Version @plan.VersionNumber</option>
+                    }
+                </select>
+            </label>
+            @if (planPage.Items.Count == 0) { <p class="mt-2">No approved, active plans match this search.</p> }
+            <details class="mt-2">
+                <summary>Search plan catalog</summary>
+                <form class="admin-actions mt-2" @onsubmit="SearchPlansAsync" @onsubmit:preventDefault>
+                    <label>Plan name or goal <input class="form-control" type="search" disabled="@Busy" @bind="planSearch" /></label>
+                    <button class="btn btn-outline-secondary" disabled="@Busy">Search plans</button>
+                </form>
+            </details>
+            @if (planPage.Page > 1 || planPage.HasNextPage)
+            {
+                <nav class="admin-actions mt-2" aria-label="Assignable plan pages">
+                    <button class="btn btn-outline-secondary" disabled="@(Busy || planPage.Page <= 1)" @onclick="() => PagePlansAsync(planPage.Page - 1)">Previous</button>
+                    <span>Page @planPage.Page</span>
+                    <button class="btn btn-outline-secondary" disabled="@(Busy || !planPage.HasNextPage)" @onclick="() => PagePlansAsync(planPage.Page + 1)">Next</button>
+                </nav>
+            }
+        }
+
+        @if (SelectedPlan is { } chosen)
+        {
+            <form class="admin-card mt-3" @onsubmit="AssignAsync" @onsubmit:preventDefault>
+                <h3>Assign @chosen.Name</h3>
+                <fieldset class="admin-fields" disabled="@Busy">
+                    <label>Start date <input class="form-control" type="date" required @bind="request.StartDate" /></label>
+                    <label>End date (optional) <input class="form-control" type="date" @bind="request.EndDate" /></label>
+                    <label class="wide">Notes <textarea class="form-control" maxlength="1000" @bind="request.Notes"></textarea></label>
+                    <div class="admin-actions wide">
+                        <button class="btn btn-primary">Assign plan</button>
+                        <button class="btn btn-outline-secondary" type="button" @onclick="() => selectedPlanId = null">Cancel</button>
+                    </div>
+                </fieldset>
+            </form>
+        }
+    </section>
+
+    <section class="admin-card member-panel">
+        <h3>Assignment history</h3>
+        @if (history is { } past)
+        {
+            @if (past.Assignments.Count == 0) { <p>No previous assignments.</p> }
+            <ul class="admin-list">
+                @foreach (var item in past.Assignments)
+                {
+                    <li @key="item.Id">
+                        <strong>@item.WorkoutPlanName</strong> · Version @item.VersionNumber · @item.Status
+                        <p class="admin-meta mb-0">@item.StartDate.ToString("d MMM yyyy") @(item.EndDate is DateOnly end ? $"– {end:d MMM yyyy}" : "")</p>
+                        @if (!string.IsNullOrWhiteSpace(item.Notes)) { <p class="mb-0">@item.Notes</p> }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    private const string Members = "api/admin/members";
+    private string memberSearch = "", memberQuery = "", planSearch = "", planQuery = "";
+    private AdminCatalogPage<AdminMemberListItem>? members;
+    private AdminCatalogPage<AdminWorkoutPlanListItem>? plans;
+    private AdminMemberListItem? selected;
+    private Guid? selectedPlanId;
+    private AdminWorkoutPlanListItem? SelectedPlan => plans?.Items.FirstOrDefault(plan => plan.Id == selectedPlanId);
+    private MemberWorkoutPlanAssignmentResponse? active;
+    private MemberWorkoutPlanAssignmentHistoryResponse? history;
+    private AssignWorkoutPlanRequest request = new();
+
+    protected override Task OnInitializedAsync() => RunAsync(() => LoadMembersAsync(1));
+
+    private Task SearchMembersAsync() => RunAsync(async () =>
+    {
+        memberQuery = SearchQuery(memberSearch);
+        await LoadMembersAsync(1);
+    });
+    private Task PageMembersAsync(int page) => RunAsync(() => LoadMembersAsync(page));
+    private async Task LoadMembersAsync(int page) =>
+        members = await GetAsync<AdminCatalogPage<AdminMemberListItem>>($"{Members}?page={page}{memberQuery}");
+
+    private Task OpenMemberAsync(AdminMemberListItem member) => RunAsync(async () =>
+    {
+        selected = member;
+        plans = null;
+        planSearch = planQuery = "";
+        selectedPlanId = null;
+        active = null;
+        history = null;
+        request = new AssignWorkoutPlanRequest();
+        await LoadAssignmentsAsync(member.ProfileId);
+        await LoadPlansAsync(1);
+    });
+
+    private async Task LoadAssignmentsAsync(Guid id)
+    {
+        var route = $"{Members}/{id}/workout-plans";
+        var current = GetAsync<MemberWorkoutPlanAssignmentResponse>(route + "/active", allowMissing: true);
+        var past = GetAsync<MemberWorkoutPlanAssignmentHistoryResponse>(route + "/history");
+        await Task.WhenAll(current, past);
+        active = await current;
+        history = await past;
+    }
+
+    private Task SearchPlansAsync() => RunAsync(async () =>
+    {
+        planQuery = SearchQuery(planSearch);
+        await LoadPlansAsync(1);
+    });
+    private Task PagePlansAsync(int page) => RunAsync(() => LoadPlansAsync(page));
+    private async Task LoadPlansAsync(int page)
+    {
+        plans = await GetAsync<AdminCatalogPage<AdminWorkoutPlanListItem>>($"api/admin/workout-plans?assignableOnly=true&page={page}{planQuery}");
+        selectedPlanId = null;
+    }
+
+    private Task AssignAsync() => RunAsync(async () =>
+    {
+        if (selected is not { } member || SelectedPlan is not { } plan) return;
+        if (active is not null && !await Js.InvokeAsync<bool>("confirm", "Replace this member’s current workout plan?")) return;
+
+        request.WorkoutPlanId = plan.Id;
+        await SendAsync(HttpMethod.Post, $"{Members}/{member.ProfileId}/workout-plans/assign", request);
+        selectedPlanId = null;
+        Notice = "Workout plan assigned.";
+        await LoadAssignmentsAsync(member.ProfileId);
+    });
+}

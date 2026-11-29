@@ -9,3 +9,24 @@
 .setup-checks, .setup-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
 .setup-checks { margin-bottom: .8rem; }
 .setup-actions { grid-column: 1 / -1; }
+
+.setup .setup-checklist { background: #f2f7fd; border-left: .25rem solid #255d91; }
+.setup-checklist h3 { font-size: 1.15rem; font-weight: 700; }
+.setup-checklist-items { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); list-style: none; padding: 0; margin: 0; }
+.setup-checklist-items li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; background: white; border: 1px solid #dce4ed; border-radius: .55rem; padding: .6rem .75rem; }
+.setup-card[id] { scroll-margin-top: 1rem; }
+
+.setup-group-choice { color: #234a79; background: transparent; border: 0; padding: .3rem .45rem; border-radius: .35rem; font-weight: 650; text-align: start; }
+.setup-group-choice:hover { background: #e9f1fb; }
+.setup-group-choice[aria-pressed="true"] { background: #255d91; color: white; }
+
+.setup-progress { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; }
+.setup-progress-pie {
+    flex: 0 0 4.5rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid #b8c9de;
+    background: conic-gradient(#287557 var(--completion), #dce6f2 0);
+}
+.setup-progress figcaption strong { display: block; color: #17263a; font-size: 1.25rem; }
+.setup-progress figcaption span { color: #40546b; }

@@ -1,0 +1,105 @@
+@page "/admin"
+@using FitnessPlatform.Contracts.Authentication
+@using Microsoft.Extensions.DependencyInjection
+
+<PageTitle>Administration | FitnessPlatform</PageTitle>
+<section class="admin-workspace">
+    <h1>Administration</h1>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+
+    @if (!ready)
+    {
+        <p role="status">Loading administration…</p>
+    }
+    else if (!Api.IsSignedIn)
+    {
+        <form class="admin-card admin-login" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+            <h2>Administrator sign-in</h2>
+            <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
+            <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
+            <button class="btn btn-primary" disabled="@busy">Sign in</button>
+        </form>
+    }
+    else
+    {
+        <nav class="admin-nav" aria-label="Administration">
+            <button disabled="@panelEditing" class="@TabClass("exercises")" aria-pressed="@(tab == "exercises")" @onclick='() => tab = "exercises"'>Exercises</button>
+            <button disabled="@panelEditing" class="@TabClass("plans")" aria-pressed="@(tab == "plans")" @onclick='() => tab = "plans"'>Workout plans</button>
+            <button disabled="@panelEditing" class="@TabClass("approvals")" aria-pressed="@(tab == "approvals")" @onclick='() => tab = "approvals"'>Pending approvals</button>
+            <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
+            <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
+        </nav>
+        @switch (tab)
+        {
+            case "exercises":
+                <AdminExercises />
+                break;
+            case "plans":
+                <AdminWorkoutPlans EditingChanged="locked => panelEditing = locked" />
+                break;
+            case "approvals":
+                <section aria-label="Pending approvals">
+                    <h2>Pending approvals</h2>
+                    <nav class="admin-nav" aria-label="Approval categories">
+                        <button class="@(planApprovals ? "btn btn-outline-primary" : "btn btn-primary")" aria-pressed="@(!planApprovals)" disabled="@panelEditing" @onclick="() => planApprovals = false">Exercises</button>
+                        <button class="@(planApprovals ? "btn btn-primary" : "btn btn-outline-primary")" aria-pressed="@planApprovals" disabled="@panelEditing" @onclick="() => planApprovals = true">Workout plans</button>
+                    </nav>
+                    @if (planApprovals)
+                    {
+                        <AdminWorkoutPlans PendingOnly="true" EditingChanged="locked => panelEditing = locked" />
+                    }
+                    else
+                    {
+                        <AdminExercises PendingOnly="true" />
+                    }
+                </section>
+                break;
+            case "assignments":
+                <AdminAssignments />
+                break;
+        }
+    }
+</section>
+
+@code {
+    [Inject(Key = "admin")]
+    private MemberWorkoutApi Api { get; set; } = null!;
+
+    private bool ready, busy, panelEditing;
+    private bool planApprovals;
+    private string email = "", password = "", tab = "exercises";
+    private string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RunAsync(async () => { await Api.RestoreAsync(); });
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task SignInAsync() => RunAsync(async () =>
+    {
+        var request = new LoginRequest { Email = email.Trim(), Password = password };
+        password = "";
+        await Api.SignInAsync(request);
+    });
+
+    private Task SignOutAsync() => RunAsync(Api.SignOutAsync);
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "The administration service could not be reached. Try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private string TabClass(string name) => tab == name ? "btn btn-primary" : "btn btn-outline-primary";
+}

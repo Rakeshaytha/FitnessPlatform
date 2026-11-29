@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -23,4 +23,5 @@ public sealed class ExerciseReviewAudit
     public DateTime PerformedAtUtc { get; set; } = DateTime.UtcNow;
 
     public Exercise Exercise { get; set; } = null!;
+    public string? Comment { get; set; }
 }
