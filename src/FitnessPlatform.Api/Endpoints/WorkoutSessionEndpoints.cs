@@ -78,6 +78,20 @@ public static class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/sets",
+            AddWorkoutSessionSetAsync)
+            .WithName("AddWorkoutSessionSet")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
     }
     private static async Task<IResult> StartWorkoutSessionAsync(
         StartWorkoutSessionRequest request,
@@ -720,6 +734,160 @@ public static class WorkoutSessionEndpoints
                 .MapSessionDetailResponse(session);
 
         return Results.Ok(response);
+    }
+
+    private static async Task<IResult> AddWorkoutSessionSetAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        AddWorkoutSessionSetRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId(httpContext);
+        if (!userId.HasValue)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (sessionId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_ID"
+            });
+        }
+
+        if (exerciseId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session exercise ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_EXERCISE_ID"
+            });
+        }
+
+        var validationError = WorkoutSessionSetValidator.Validate(request);
+        if (validationError is not null)
+        {
+            var code = WorkoutSessionRequestValidator.ValidateRowVersion(request.RowVersion)
+                is not null ? "INVALID_ROW_VERSION" : "INVALID_WORKOUT_SESSION_SET";
+            return Results.BadRequest(new { Error = validationError, Code = code });
+        }
+
+        WorkoutSessionRequestValidator.TryDecodeRowVersion(
+            request.RowVersion, out var requestedRowVersion);
+
+        var profileId = await GetMemberProfileIdAsync(
+            db, userId.Value, cancellationToken);
+
+        if (!profileId.HasValue)
+        {
+            return Results.NotFound(new { Error = "Member profile not found." });
+        }
+
+        var session = await db.WorkoutSessions
+            .AsTracking()
+            .AsSingleQuery()
+            .Include(x => x.Exercises)
+                .ThenInclude(x => x.Sets)
+            .SingleOrDefaultAsync(
+                x => x.Id == sessionId && x.UserProfileId == profileId.Value,
+                cancellationToken);
+
+        if (session is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session not found.",
+                Code = "WORKOUT_SESSION_NOT_FOUND"
+            });
+        }
+
+        var exercise = session.Exercises.SingleOrDefault(x => x.Id == exerciseId);
+        if (exercise is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session exercise not found.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_FOUND"
+            });
+        }
+
+        if (!session.RowVersion.SequenceEqual(requestedRowVersion))
+        {
+            return Results.Conflict(new
+            {
+                Error = "The workout session has changed. Refresh the data and try again.",
+                Code = "CONCURRENCY_CONFLICT"
+            });
+        }
+
+        if (!WorkoutSessionLifecycleValidator.CanAddSet(session.Status, exercise.Status))
+        {
+            if (session.Status != WorkoutSessionStatuses.InProgress)
+            {
+                return Results.Conflict(new
+                {
+                    Error = "The workout session must be in progress.",
+                    Code = "WORKOUT_SESSION_NOT_IN_PROGRESS"
+                });
+            }
+
+            return Results.Conflict(new
+            {
+                Error = "The workout session exercise must be in progress.",
+                Code = "WORKOUT_SESSION_EXERCISE_NOT_IN_PROGRESS"
+            });
+        }
+
+        var lastSetNumber = exercise.Sets
+            .Select(x => x.SetNumber)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        if (lastSetNumber == int.MaxValue)
+        {
+            return Results.Conflict(new
+            {
+                Error = "No further set numbers are available for this exercise.",
+                Code = "WORKOUT_SESSION_SET_NUMBER_LIMIT"
+            });
+        }
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        db.WorkoutSessionSets.Add(new WorkoutSessionSet
+        {
+            WorkoutSessionExercise = exercise,
+            WorkoutSessionExerciseId = exercise.Id,
+            SetNumber = lastSetNumber + 1,
+            SetType = request.SetType,
+            ActualReps = request.ActualReps,
+            ActualWeightKg = request.ActualWeightKg,
+            ActualDurationSeconds = request.ActualDurationSeconds,
+            ActualDistanceMeters = request.ActualDistanceMeters,
+            ActualRestSeconds = request.ActualRestSeconds,
+            Rpe = request.Rpe,
+            Status = WorkoutSessionSetStatuses.Pending,
+            Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes),
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow
+        });
+
+        session.UpdatedAtUtc = utcNow;
+
+        // Force SQL Server to regenerate the session rowversion even when the clock is unchanged.
+        var sessionEntry = db.Entry(session);
+        sessionEntry.Property(x => x.UpdatedAtUtc).IsModified = true;
+        sessionEntry.Property(x => x.RowVersion).OriginalValue = requestedRowVersion;
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Results.Created(
+            $"{RoutePrefix}/{session.Id}",
+            WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 
     private static Guid? GetAuthenticatedUserId(
