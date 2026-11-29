@@ -10,7 +10,7 @@ using System.Security.Claims;
 
 namespace FitnessPlatform.Api.Endpoints;
 
-public static class WorkoutSessionEndpoints
+public static partial class WorkoutSessionEndpoints
 {
     private const string RoutePrefix =
         "/api/member/workout-sessions";
@@ -27,6 +27,32 @@ public static class WorkoutSessionEndpoints
             policy => policy.RequireRole("Member"));
 
         memberGroup.WithTags(EndpointTag);
+
+        memberGroup.MapGet("/history", GetWorkoutSessionHistoryAsync)
+            .WithName("GetWorkoutSessionHistory")
+            .Produces<WorkoutSessionHistoryResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
+
+        memberGroup.MapGet("/{sessionId:guid}/summary", GetWorkoutSessionSummaryAsync)
+            .WithName("GetWorkoutSessionSummary")
+            .Produces<WorkoutSessionSummaryResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
+
+        memberGroup.MapGet("/exercises/{exerciseId:guid}/personal-records", GetWorkoutPersonalRecordsAsync)
+            .WithName("GetWorkoutPersonalRecords")
+            .Produces<WorkoutExercisePersonalRecordsResponse>()
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
+
+        memberGroup.MapGet("/exercises/{exerciseId:guid}/progression", GetWorkoutProgressionAsync)
+            .WithName("GetWorkoutProgression")
+            .Produces<WorkoutExerciseProgressionResponse>()
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
 
         // Start a new workout session.
         memberGroup.MapPost(
@@ -95,9 +121,100 @@ public static class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status409Conflict);
 
         memberGroup.MapPut(
+            "/{sessionId:guid}/notes",
+            UpdateWorkoutSessionNotesAsync)
+            .WithName("UpdateWorkoutSessionNotes")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/pause",
+            PauseWorkoutSessionAsync)
+            .WithName("PauseWorkoutSession")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/resume",
+            ResumeWorkoutSessionAsync)
+            .WithName("ResumeWorkoutSession")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/complete",
+            CompleteWorkoutSessionAsync)
+            .WithName("CompleteWorkoutSession")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/cancel",
+            CancelWorkoutSessionAsync)
+            .WithName("CancelWorkoutSession")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPut(
             "/{sessionId:guid}/exercises/{exerciseId:guid}/notes",
             UpdateWorkoutSessionExerciseNotesAsync)
             .WithName("UpdateWorkoutSessionExerciseNotes")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/skip",
+            SkipWorkoutSessionExerciseAsync)
+            .WithName("SkipWorkoutSessionExercise")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/complete",
+            CompleteWorkoutSessionExerciseAsync)
+            .WithName("CompleteWorkoutSessionExercise")
             .AddEndpointFilter<SerializableTransactionFilter>()
             .Produces<WorkoutSessionDetailResponse>(
                 StatusCodes.Status200OK)
@@ -949,7 +1066,247 @@ public static class WorkoutSessionEndpoints
             WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 
-    private static async Task<IResult> UpdateWorkoutSessionExerciseNotesAsync(
+    private static Task<IResult> UpdateWorkoutSessionNotesAsync(
+        Guid sessionId,
+        UpdateWorkoutSessionNotesRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionAsync(
+            sessionId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanUpdateSessionNotes(session.Status))
+                {
+                    return SessionTransitionConflict("Only in-progress workout sessions can have their notes updated.");
+                }
+
+                session.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> PauseWorkoutSessionAsync(
+        Guid sessionId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionAsync(
+            sessionId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanPauseSession(session.Status))
+                {
+                    return SessionTransitionConflict("Only in-progress workout sessions can be paused.");
+                }
+
+                session.Status = WorkoutSessionStatuses.Paused;
+                session.PausedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> ResumeWorkoutSessionAsync(
+        Guid sessionId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionAsync(
+            sessionId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanResumeSession(session.Status))
+                {
+                    return SessionTransitionConflict("Only paused workout sessions can be resumed.");
+                }
+
+                ClosePause(session, utcNow);
+                session.Status = WorkoutSessionStatuses.InProgress;
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> CompleteWorkoutSessionAsync(
+        Guid sessionId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionAsync(
+            sessionId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanCompleteSession(session.Status))
+                {
+                    return SessionTransitionConflict("Only in-progress workout sessions can be completed.");
+                }
+
+                if (session.Exercises.Any(x => WorkoutSessionExerciseStatuses.IsUnfinished(x.Status))
+                    || !session.Exercises.Any(x => x.Status == WorkoutSessionExerciseStatuses.Completed))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Complete at least one exercise and resolve all unfinished exercises before completing the session.",
+                        Code = "WORKOUT_SESSION_EXERCISES_UNFINISHED"
+                    });
+                }
+
+                session.Status = WorkoutSessionStatuses.Completed;
+                session.CompletedAtUtc = utcNow;
+                session.TotalDurationSeconds = GetActiveDurationSeconds(session, utcNow);
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> CancelWorkoutSessionAsync(
+        Guid sessionId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionAsync(
+            sessionId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            httpContext, db, timeProvider, cancellationToken,
+            (session, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanCancelSession(session.Status))
+                {
+                    return SessionTransitionConflict("Only unfinished workout sessions can be cancelled.");
+                }
+
+                ClosePause(session, utcNow);
+                session.Status = WorkoutSessionStatuses.Cancelled;
+                session.CancelledAtUtc = utcNow;
+                session.TotalDurationSeconds = GetActiveDurationSeconds(session, utcNow);
+                return null;
+            });
+    }
+
+
+    private static async Task<IResult> ChangeWorkoutSessionAsync(
+        Guid sessionId,
+        string rowVersion,
+        string? validationError,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken,
+        Func<WorkoutSession, DateTime, IResult?> applyChange)
+    {
+        var userId = GetAuthenticatedUserId(httpContext);
+        if (!userId.HasValue)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (sessionId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                Error = "Workout session ID is required.",
+                Code = "INVALID_WORKOUT_SESSION_ID"
+            });
+        }
+
+        if (validationError is not null)
+        {
+            var code = WorkoutSessionRequestValidator.ValidateRowVersion(rowVersion)
+                is not null ? "INVALID_ROW_VERSION" : "INVALID_WORKOUT_SESSION_NOTES";
+            return Results.BadRequest(new { Error = validationError, Code = code });
+        }
+
+        WorkoutSessionRequestValidator.TryDecodeRowVersion(
+            rowVersion, out var requestedRowVersion);
+
+        var profileId = await GetMemberProfileIdAsync(
+            db, userId.Value, cancellationToken);
+
+        if (!profileId.HasValue)
+        {
+            return Results.NotFound(new { Error = "Member profile not found." });
+        }
+
+        var session = await db.WorkoutSessions
+            .AsTracking()
+            .AsSingleQuery()
+            .Include(x => x.Exercises)
+                .ThenInclude(x => x.Sets)
+            .SingleOrDefaultAsync(
+                x => x.Id == sessionId && x.UserProfileId == profileId.Value,
+                cancellationToken);
+
+        if (session is null)
+        {
+            return Results.NotFound(new
+            {
+                Error = "Workout session not found.",
+                Code = "WORKOUT_SESSION_NOT_FOUND"
+            });
+        }
+
+        if (!session.RowVersion.SequenceEqual(requestedRowVersion))
+        {
+            return Results.Conflict(new
+            {
+                Error = "The workout session has changed. Refresh the data and try again.",
+                Code = "CONCURRENCY_CONFLICT"
+            });
+        }
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var error = applyChange(session, utcNow);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
+        return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
+    }
+
+    private static IResult SessionTransitionConflict(string error)
+    {
+        return Results.Conflict(new { Error = error, Code = "WORKOUT_SESSION_INVALID_STATUS" });
+    }
+
+    private static void ClosePause(WorkoutSession session, DateTime utcNow)
+    {
+        if (session.PausedAtUtc is DateTime pausedAtUtc)
+        {
+            var pausedSeconds = Math.Max(0, (utcNow - pausedAtUtc).TotalSeconds);
+            session.TotalPausedSeconds = (int)Math.Min(int.MaxValue, session.TotalPausedSeconds + pausedSeconds);
+            session.PausedAtUtc = null;
+        }
+    }
+
+    private static int GetActiveDurationSeconds(WorkoutSession session, DateTime utcNow)
+    {
+        var elapsedSeconds = (utcNow - session.StartedAtUtc).TotalSeconds;
+        return (int)Math.Clamp(elapsedSeconds - session.TotalPausedSeconds, 0, int.MaxValue);
+    }
+
+
+    private static Task<IResult> UpdateWorkoutSessionExerciseNotesAsync(
         Guid sessionId,
         Guid exerciseId,
         UpdateWorkoutSessionExerciseNotesRequest request,
@@ -957,6 +1314,107 @@ public static class WorkoutSessionEndpoints
         FitnessPlatformDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionExerciseAsync(
+            sessionId, exerciseId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            "INVALID_WORKOUT_SESSION_EXERCISE_NOTES", httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, _) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanUpdateExerciseNotes(session.Status, exercise.Status))
+                {
+                    return ExerciseLifecycleConflict(session, "Notes can only be updated on pending or in-progress workout exercises.",
+                        "WORKOUT_SESSION_EXERCISE_NOT_EDITABLE");
+                }
+
+                exercise.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> CompleteWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionExerciseAsync(
+            sessionId, exerciseId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            "INVALID_ROW_VERSION", httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanCompleteExercise(session.Status, exercise.Status))
+                {
+                    return ExerciseLifecycleConflict(session, "Only in-progress exercises can be completed.",
+                        "WORKOUT_SESSION_EXERCISE_NOT_IN_PROGRESS");
+                }
+
+                if (exercise.Sets.Any(x => x.Status == WorkoutSessionSetStatuses.Pending)
+                    || !exercise.Sets.Any(x => x.Status == WorkoutSessionSetStatuses.Completed))
+                {
+                    return Results.Conflict(new
+                    {
+                        Error = "Complete at least one set and resolve all pending sets before completing the exercise.",
+                        Code = "WORKOUT_SESSION_EXERCISE_SETS_UNFINISHED"
+                    });
+                }
+
+                exercise.Status = WorkoutSessionExerciseStatuses.Completed;
+                exercise.CompletedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+
+    private static Task<IResult> SkipWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        SkipWorkoutSessionExerciseRequest request,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionExerciseAsync(
+            sessionId, exerciseId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            "INVALID_WORKOUT_SESSION_EXERCISE_SKIP_REASON", httpContext, db, timeProvider, cancellationToken,
+            (session, exercise, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanSkipExercise(session.Status, exercise.Status))
+                {
+                    return ExerciseLifecycleConflict(session, "Only pending or in-progress exercises can be skipped.",
+                        "WORKOUT_SESSION_EXERCISE_NOT_EDITABLE");
+                }
+
+                foreach (var set in exercise.Sets.Where(x => x.Status == WorkoutSessionSetStatuses.Pending))
+                {
+                    set.Status = WorkoutSessionSetStatuses.Skipped;
+                    set.SkippedAtUtc = utcNow;
+                    set.UpdatedAtUtc = utcNow;
+                }
+
+                exercise.Status = WorkoutSessionExerciseStatuses.Skipped;
+                exercise.SkippedAtUtc = utcNow;
+                exercise.SkipReason = WorkoutSessionRequestValidator.NormalizeNotes(request.SkipReason);
+                return null;
+            });
+    }
+
+
+    private static async Task<IResult> ChangeWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        string rowVersion,
+        string? validationError,
+        string invalidRequestCode,
+        HttpContext httpContext,
+        FitnessPlatformDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken,
+        Func<WorkoutSession, WorkoutSessionExercise, DateTime, IResult?> applyChange)
     {
         var userId = GetAuthenticatedUserId(httpContext);
         if (!userId.HasValue)
@@ -982,16 +1440,15 @@ public static class WorkoutSessionEndpoints
             });
         }
 
-        var validationError = WorkoutSessionRequestValidator.Validate(request);
         if (validationError is not null)
         {
-            var code = WorkoutSessionRequestValidator.ValidateRowVersion(request.RowVersion)
-                is not null ? "INVALID_ROW_VERSION" : "INVALID_WORKOUT_SESSION_EXERCISE_NOTES";
+            var code = WorkoutSessionRequestValidator.ValidateRowVersion(rowVersion)
+                is not null ? "INVALID_ROW_VERSION" : invalidRequestCode;
             return Results.BadRequest(new { Error = validationError, Code = code });
         }
 
         WorkoutSessionRequestValidator.TryDecodeRowVersion(
-            request.RowVersion, out var requestedRowVersion);
+            rowVersion, out var requestedRowVersion);
 
         var profileId = await GetMemberProfileIdAsync(
             db, userId.Value, cancellationToken);
@@ -1038,31 +1495,32 @@ public static class WorkoutSessionEndpoints
             });
         }
 
-        if (!WorkoutSessionLifecycleValidator.CanUpdateExerciseNotes(session.Status, exercise.Status))
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var error = applyChange(session, exercise, utcNow);
+        if (error is not null)
         {
-            if (session.Status != WorkoutSessionStatuses.InProgress)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "The workout session must be in progress.",
-                    Code = "WORKOUT_SESSION_NOT_IN_PROGRESS"
-                });
-            }
+            return error;
+        }
 
+        exercise.UpdatedAtUtc = utcNow;
+        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
+        return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
+    }
+
+    private static IResult ExerciseLifecycleConflict(WorkoutSession session, string error, string code)
+    {
+        if (session.Status != WorkoutSessionStatuses.InProgress)
+        {
             return Results.Conflict(new
             {
-                Error = "Notes can only be updated on pending or in-progress workout exercises.",
-                Code = "WORKOUT_SESSION_EXERCISE_NOT_EDITABLE"
+                Error = "The workout session must be in progress.",
+                Code = "WORKOUT_SESSION_NOT_IN_PROGRESS"
             });
         }
 
-        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-        exercise.Notes = WorkoutSessionRequestValidator.NormalizeNotes(request.Notes);
-        exercise.UpdatedAtUtc = utcNow;
-        await SaveWorkoutSessionChangeAsync(db, session, requestedRowVersion, utcNow, cancellationToken);
-
-        return Results.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
+        return Results.Conflict(new { Error = error, Code = code });
     }
+
 
     private static Task<IResult> UpdateWorkoutSessionSetAsync(
         Guid sessionId,
