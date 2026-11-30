@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -19,4 +19,8 @@ public class UpdateWorkoutPlanRequest
     public int DaysPerWeek { get; set; }
 
     public int DurationWeeks { get; set; }
+    public string? NutritionGoal { get; set; }
+    public string? DietType { get; set; }
+    public string? Cuisine { get; set; }
+
 }

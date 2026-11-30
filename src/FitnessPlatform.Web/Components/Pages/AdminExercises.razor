@@ -49,8 +49,9 @@
                 <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
                 <ExerciseCategorySelect Label="Training location" Required="true" Options="@filterOptions.TrainingLocations" StandardOptions="@TrainingLocations" @bind-Value="edit.TrainingLocation" />
-                <label>Video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
-                <label>Animation URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
+                <label>Image URL<input class="form-control" type="url" maxlength="1000" @bind="edit.ImageUrl" /></label>
+                <label>Short video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
+                <label>GIF URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
             <label class="wide">Description <textarea class="form-control" required maxlength="2000" @bind="edit.Description"></textarea></label>
             <ExerciseInstructionEditor @bind-Value="edit.Instructions" />
             <div class="admin-actions wide">
@@ -79,6 +80,8 @@
         {
             <ReviewDecision @key="item.Id" Disabled="@Busy" OnDecision="decision => DecideReviewAsync(item.Id, decision)" />
         }
+        <h4>Visual guide</h4>
+        <ExerciseMediaGuide @key="item.Id" Exercise="item" />
         <h4>Instructions</h4>
         <section class="admin-card admin-instruction-panel"><ExerciseInstructionContent Value="@item.Instructions" /></section>
         <div class="admin-actions">
@@ -224,7 +227,7 @@
         {
             Code = item.Code, Name = item.Name, Description = item.Description, MuscleGroup = item.MuscleGroup,
             Equipment = item.Equipment, DifficultyLevel = item.DifficultyLevel, TrainingLocation = item.TrainingLocation,
-            Instructions = item.Instructions, VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
+            Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
         };
     }
 

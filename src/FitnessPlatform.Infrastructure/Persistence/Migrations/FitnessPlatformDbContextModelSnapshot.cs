@@ -88,6 +88,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("Instructions")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -217,6 +221,40 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.ToTable("FitnessGoals");
                 });
 
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.MealTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Cuisine")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DietType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("Published")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Schedule")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MealTemplates", (string)null);
+                });
+
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.MemberWorkoutPlanAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -276,8 +314,37 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_MemberWorkoutPlanAssignments_DateRange", "[EndDate] IS NULL OR [EndDate] >= [StartDate]");
 
-                            t.HasCheckConstraint("CK_MemberWorkoutPlanAssignments_Status", "[Status] IN ('Active', 'Inactive', 'Completed', 'Cancelled')");
+                            t.HasCheckConstraint("CK_MemberWorkoutPlanAssignments_Status", "[Status] IN ('Active', 'Inactive', 'Completed', 'Cancelled', 'Saved')");
                         });
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.TrainerListing", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Available")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("ProfileUrl")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Specialties")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TrainerListings", (string)null);
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.UserProfile", b =>
@@ -306,10 +373,26 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PlanningAllergies")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PlanningInjuries")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PreferredGymName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -357,6 +440,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Cuisine")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<int>("DaysPerWeek")
                         .HasColumnType("int");
 
@@ -364,6 +451,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("DietType")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<int>("DurationWeeks")
                         .HasColumnType("int");
@@ -388,10 +479,25 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<string>("MealPlanName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("MealSchedule")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("NutritionGoal")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid?>("OwnerProfileId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("PreviousVersionId")
                         .HasColumnType("uniqueidentifier");
@@ -428,6 +534,8 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(1);
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerProfileId");
 
                     b.HasIndex("PreviousVersionId");
 
@@ -1146,6 +1254,14 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Navigation("FitnessGoal");
 
                     b.Navigation("UserProfile");
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.WorkoutPlan", b =>
+                {
+                    b.HasOne("FitnessPlatform.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.WorkoutPlanDay", b =>

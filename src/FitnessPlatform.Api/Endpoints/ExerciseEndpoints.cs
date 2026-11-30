@@ -46,6 +46,7 @@ public static class ExerciseEndpoints
                     TrainingLocation = x.TrainingLocation,
                     Instructions = x.Instructions,
                     VideoUrl = x.VideoUrl,
+                    ImageUrl = x.ImageUrl,
                     GifUrl = x.GifUrl,
                     IsActive = x.IsActive,
                     ReviewStatus = x.ReviewStatus
@@ -93,6 +94,7 @@ public static class ExerciseEndpoints
                 TrainingLocation = request.TrainingLocation.Trim(),
                 Instructions = request.Instructions.Trim(),
                 VideoUrl = request.VideoUrl,
+                ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim(),
                 GifUrl = request.GifUrl,
                 IsActive = true,
                 ReviewStatus = "Draft",
@@ -118,6 +120,7 @@ public static class ExerciseEndpoints
                     TrainingLocation = exercise.TrainingLocation,
                     Instructions = exercise.Instructions,
                     VideoUrl = exercise.VideoUrl,
+                    ImageUrl = exercise.ImageUrl,
                     GifUrl = exercise.GifUrl,
                     IsActive = exercise.IsActive,
                     ReviewStatus = exercise.ReviewStatus
@@ -176,6 +179,10 @@ public static class ExerciseEndpoints
             exercise.Instructions = request.Instructions.Trim();
             exercise.VideoUrl = request.VideoUrl;
             exercise.GifUrl = request.GifUrl;
+            if (request.ImageUrl is not null)
+            {
+                exercise.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
+            }
 
             // Preserve ID, CreatedAtUtc, IsActive and ReviewStatus
             exercise.UpdatedAtUtc = DateTime.UtcNow;
@@ -196,6 +203,7 @@ public static class ExerciseEndpoints
                 TrainingLocation = exercise.TrainingLocation,
                 Instructions = exercise.Instructions,
                 VideoUrl = exercise.VideoUrl,
+                ImageUrl = exercise.ImageUrl,
                 GifUrl = exercise.GifUrl,
                 IsActive = exercise.IsActive,
                 ReviewStatus = exercise.ReviewStatus
@@ -310,6 +318,7 @@ public static class ExerciseEndpoints
                     TrainingLocation = x.TrainingLocation,
                     Instructions = x.Instructions,
                     VideoUrl = x.VideoUrl,
+                    ImageUrl = x.ImageUrl,
                     GifUrl = x.GifUrl,
                     IsActive = x.IsActive,
                     ReviewStatus = x.ReviewStatus

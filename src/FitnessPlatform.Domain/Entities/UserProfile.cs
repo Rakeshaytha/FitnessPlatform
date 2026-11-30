@@ -1,4 +1,4 @@
-﻿namespace FitnessPlatform.Domain.Entities;
+namespace FitnessPlatform.Domain.Entities;
 
 public class UserProfile
 {
@@ -16,6 +16,8 @@ public class UserProfile
 
     public decimal WeightKg { get; set; }
 
+    public string? ImageUrl { get; set; }
+
     public string CountryCode { get; set; } = string.Empty;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -24,4 +26,8 @@ public class UserProfile
 
     public ICollection<UserProfileFitnessGoal> FitnessGoals { get; set; }
     = new List<UserProfileFitnessGoal>();
+    public string? PlanningAllergies { get; set; }
+    public string? PlanningInjuries { get; set; }
+    public string? PreferredGymName { get; set; }
+
 }

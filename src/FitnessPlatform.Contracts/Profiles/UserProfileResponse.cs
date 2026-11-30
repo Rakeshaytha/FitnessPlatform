@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 namespace FitnessPlatform.Contracts.Profiles;
 
 public sealed class UserProfileResponse
@@ -16,6 +16,8 @@ public sealed class UserProfileResponse
     public decimal HeightCm { get; set; }
 
     public decimal WeightKg { get; set; }
+
+    public string? ImageUrl { get; set; }
 
     public string CountryCode { get; set; } = string.Empty;
 

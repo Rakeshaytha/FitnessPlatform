@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -27,6 +27,8 @@ public class ExerciseResponse
     public string? VideoUrl { get; set; }
 
     public string? GifUrl { get; set; }
+
+    public string? ImageUrl { get; set; }
 
     public bool IsActive { get; set; }
 

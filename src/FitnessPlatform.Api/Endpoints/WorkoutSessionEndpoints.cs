@@ -342,15 +342,11 @@ public static partial class WorkoutSessionEndpoints
             });
         }
 
-        // Step 5: Verify the assignment is active.
-        if (!string.Equals(
-            assignment.Status,
-            "Active",
-            StringComparison.Ordinal))
+        if (assignment.Status is not ("Active" or "Saved"))
         {
             return Results.Conflict(new
             {
-                Error = "Only active workout plan assignments can be used to start a workout.",
+                Error = "Only active or saved workout plans can be used to start a workout.",
                 Code = "WORKOUT_ASSIGNMENT_NOT_ACTIVE"
             });
         }

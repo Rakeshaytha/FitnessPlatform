@@ -1,0 +1,73 @@
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<section class="setup-card member-panel" aria-labelledby="planning-intake-title">
+    <h2 id="planning-intake-title">Planning information</h2>
+    <p>Add food allergies and injuries or movement restrictions you want considered when planning. Type “None” if you have none to report.</p>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if (loaded)
+    {
+        <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@busy" class="admin-fields">
+                <label>Food allergies <textarea class="form-control" rows="2" maxlength="1000" @bind="allergies"></textarea></label>
+                <label>Injuries or movement restrictions <textarea class="form-control" rows="2" maxlength="1000" @bind="injuries"></textarea></label>
+                @if (GymMode)
+                {
+                    <label>Gym name (optional) <input class="form-control" maxlength="150" @bind="gym" /></label>
+                }
+                <div class="wide"><button class="btn btn-primary">Save planning information</button></div>
+            </fieldset>
+        </form>
+        @if (saved) { <p class="text-success mt-2 mb-0" role="status">Planning information saved.</p> }
+    }
+    else if (busy)
+    {
+        <p role="status">Loading planning information…</p>
+    }
+    else
+    {
+        <button type="button" class="btn btn-outline-primary" @onclick="LoadAsync">Try again</button>
+    }
+</section>
+
+@code {
+    [Parameter] public bool GymMode { get; set; }
+
+    private const string Route = "api/member/planning-intake";
+    private string? allergies, injuries, gym, error;
+    private bool loaded, busy, saved;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        var intake = await Api.SendAsync<MemberPlanningIntake>(HttpMethod.Get, Route);
+        if (intake is null) return;
+        (allergies, injuries, gym) = (intake.Allergies, intake.Injuries, intake.GymName);
+        loaded = true;
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var intake = await Api.SendAsync<MemberPlanningIntake>(HttpMethod.Put, Route,
+            new MemberPlanningIntake(allergies, injuries, gym));
+        if (intake is null) return;
+        (allergies, injuries, gym) = (intake.Allergies, intake.Injuries, intake.GymName);
+        saved = true;
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        saved = false;
+        error = null;
+        try { await action(); }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        {
+            error = "Planning information is temporarily unavailable. Try again.";
+        }
+        finally { busy = false; }
+    }
+}

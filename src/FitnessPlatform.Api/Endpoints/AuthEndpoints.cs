@@ -1,4 +1,4 @@
-﻿using System.IdentityModel.Tokens.Jwt;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using FitnessPlatform.Contracts.Authentication;
@@ -15,6 +15,8 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth")
             .WithTags("Authentication");
+
+        group.MapPasswordRecovery();
 
         group.MapPost("/login", async (
             LoginRequest request,

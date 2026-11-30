@@ -1,0 +1,80 @@
+@using FitnessPlatform.Contracts.Profiles
+@using System.Text.Json.Nodes
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<section class="member-panel" aria-labelledby="nearby-gyms-title">
+    <h3 id="nearby-gyms-title">Nearby gyms</h3>
+    <p class="catalog-meta">Search sends the address or location you choose to Google Places.</p>
+    @if (error is not null) { <p role="alert" class="alert alert-warning">@error</p> }
+    @if (notice is not null) { <p role="status" class="text-success">@notice</p> }
+    <form class="member-plan-builder-tools" @onsubmit='() => SearchAsync(false)' @onsubmit:preventDefault>
+        <label>City, neighborhood, or address <input class="form-control" maxlength="250" @bind="address" /></label>
+        <button class="btn btn-outline-primary" disabled="@busy">Find gyms</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick='() => SearchAsync(true)'>Use my location</button>
+    </form>
+    @if (results is { } gyms)
+    {
+        @if (gyms.Count == 0) { <p>No gyms found. Enter a gym name below.</p> }
+        @foreach (var item in gyms)
+        {
+            <div class="catalog-row member-builder-choice">
+                <div><strong>@item.Name</strong><p class="catalog-meta">@item.Address</p></div>
+                <div class="catalog-actions">
+                    @if (Uri.TryCreate(item.MapUrl, UriKind.Absolute, out var map) && map.Scheme == Uri.UriSchemeHttps)
+                    { <a href="@map.AbsoluteUri" target="_blank" rel="noopener noreferrer">Directions</a> }
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy" @onclick="() => SaveAsync(item.Name)">Save gym</button>
+                </div>
+            </div>
+        }
+    }
+    <form class="member-plan-builder-tools" @onsubmit='() => SaveAsync(gymName)' @onsubmit:preventDefault>
+        <label>Gym name <input class="form-control" maxlength="150" @bind="gymName" /></label>
+        <button class="btn btn-outline-primary" disabled="@busy">Save gym name</button>
+    </form>
+</section>
+
+@code {
+    private string? address, gymName, error, notice;
+    private List<NearbyGym>? results;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        var intake = await Api.SendAsync<MemberPlanningIntake>(HttpMethod.Get, "api/member/planning-intake");
+        gymName = intake?.GymName;
+    });
+
+    private Task SearchAsync(bool useLocation) => RunAsync(async () =>
+    {
+        results = null;
+        var input = new GymSearchRequest(address, null, null);
+        if (useLocation)
+        {
+            await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./gym-location.js");
+            var location = await module.InvokeAsync<GymSearchRequest>("getLocation");
+            input = new GymSearchRequest(null, location.Latitude, location.Longitude);
+        }
+        results = await Api.SendAsync<List<NearbyGym>>(HttpMethod.Post, "api/member/gyms/search", input);
+    });
+
+    private Task SaveAsync(string? name) => RunAsync(async () =>
+    {
+        await Api.SendAsync<JsonObject>(HttpMethod.Put, "api/member/gyms/preferred", new SaveGymRequest(name));
+        gymName = name;
+        notice = "Gym preference saved.";
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = notice = null;
+        try { await action(); }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (JSException) { error = "Your location could not be retrieved. Enter an address to search."; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        { error = "Gym information is temporarily unavailable."; }
+        finally { busy = false; }
+    }
+}

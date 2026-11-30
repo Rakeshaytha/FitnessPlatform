@@ -41,6 +41,7 @@ public class ProfileIntegrityIntegrationTests
 
         using var updated = await owner.PutAsJsonAsync($"/api/profiles/{initial.Id}", new UpdateUserProfileRequest
         {
+            ImageUrl = "https://example.com/member.png",
             FirstName = "Updated",
             LastName = initial.LastName,
             DateOfBirth = initial.DateOfBirth,
@@ -51,6 +52,7 @@ public class ProfileIntegrityIntegrationTests
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
 
         var profile = await owner.GetFromJsonAsync<UserProfileResponse>("/api/profiles/me");
+        Assert.Equal("https://example.com/member.png", profile?.ImageUrl);
         Assert.NotNull(profile);
         Assert.Equal(initial.Id, profile.Id);
         Assert.Equal(member.UserId, profile.UserId);

@@ -26,4 +26,6 @@ public class SaveExerciseRequest
     public string? VideoUrl { get; set; }
 
     public string? GifUrl { get; set; }
+
+    public string? ImageUrl { get; set; }
 }

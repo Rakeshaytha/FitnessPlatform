@@ -39,4 +39,11 @@ public class WorkoutPlan
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public string? NutritionGoal { get; set; }
+    public string? DietType { get; set; }
+    public string? Cuisine { get; set; }
+    public Guid? OwnerProfileId { get; set; }
+
+    public string? MealPlanName { get; set; }
+    public string? MealSchedule { get; set; }
 }

@@ -18,4 +18,10 @@ public class CreateWorkoutPlanRequest
 	public int DurationWeeks { get; set; }
 
     public List<CreateWorkoutPlanDayRequest>? Days { get; set; }
+    public string? NutritionGoal { get; set; }
+    public string? DietType { get; set; }
+    public string? Cuisine { get; set; }
+
+    public Guid? MealTemplateId { get; set; }
+    public string? CustomMealSchedule { get; set; }
 }

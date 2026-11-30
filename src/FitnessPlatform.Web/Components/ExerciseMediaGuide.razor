@@ -1,0 +1,59 @@
+@using FitnessPlatform.Contracts.Exercises
+
+@if (ImageSource is not null || GifSource is not null || VideoSource is not null)
+{
+    <section class="exercise-media" aria-label="Exercise visual guide">
+        <div class="admin-actions" aria-label="Guide format">
+            @if (ImageSource is not null)
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Image</button>
+            }
+            @if (GifSource is not null)
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "gif")" @onclick='() => selected = "gif"'>GIF</button>
+            }
+            @if (VideoSource is not null)
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "video")" @onclick='() => selected = "video"'>Video</button>
+            }
+        </div>
+        @if (Active == "video" && VideoSource is { } video)
+        {
+            @if (Uri.TryCreate(video, UriKind.Absolute, out var uri) &&
+                new[] { ".mp4", ".webm", ".ogv" }.Contains(Path.GetExtension(uri.AbsolutePath), StringComparer.OrdinalIgnoreCase))
+            {
+                <video @key="video" src="@video" controls playsinline preload="metadata" poster="@ImageSource"></video>
+            }
+            <a href="@video" target="_blank" rel="noopener noreferrer">Open demonstration video</a>
+        }
+        else if (Active == "gif" && GifSource is { } gif)
+        {
+            <img src="@gif" alt="@($"{Exercise.Name} animated demonstration")" loading="lazy" referrerpolicy="no-referrer" />
+        }
+        else if (ImageSource is { } image)
+        {
+            <img src="@image" alt="@($"{Exercise.Name} demonstration")" loading="lazy" referrerpolicy="no-referrer" />
+        }
+        else
+        {
+            <p class="mb-0">Choose a guide format to view the demonstration.</p>
+        }
+    </section>
+}
+else
+{
+    <p class="catalog-meta">No visual guide has been added.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public ExerciseResponse Exercise { get; set; } = null!;
+    private string? selected;
+    private string? ImageSource => MediaUrl(Exercise.ImageUrl);
+    private string? GifSource => MediaUrl(Exercise.GifUrl);
+    private string? VideoSource => MediaUrl(Exercise.VideoUrl);
+    private string? Active => selected ?? (ImageSource is not null ? "image" : null);
+
+    private static string? MediaUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
+            ? uri.AbsoluteUri : null;
+}

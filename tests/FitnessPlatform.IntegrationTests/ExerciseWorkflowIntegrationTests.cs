@@ -3095,6 +3095,7 @@ public class ExerciseWorkflowIntegrationTests
 
         var createRequest = new SaveExerciseRequest
         {
+            ImageUrl = "https://example.com/exercise.png",
             Code = exerciseCode,
             Name = "Library Test Chest Press",
             Description = "Chest exercise for member library testing",
@@ -3196,6 +3197,7 @@ public class ExerciseWorkflowIntegrationTests
         Assert.Equal(
             createDocument.RootElement.GetProperty("code").GetString(),
             exercise.GetProperty("code").GetString());
+        Assert.Equal("https://example.com/exercise.png", exercise.GetProperty("imageUrl").GetString());
 
         Assert.Equal(
             "Library Test Chest Press",

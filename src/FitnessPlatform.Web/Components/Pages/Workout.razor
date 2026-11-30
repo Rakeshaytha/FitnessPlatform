@@ -1,3 +1,4 @@
+@using FitnessPlatform.Contracts.Exercises
 @page "/workout"
 @rendermode InteractiveServer
 @using System.Net
@@ -8,7 +9,7 @@
 @inject MemberWorkoutApi Api
 @inject IJSRuntime Js
 
-<PageTitle>Workout | FitnessPlatform</PageTitle>
+<PageTitle>Workout | RepPath Beta</PageTitle>
 
 <section class="workout member-workspace">
     <header class="workout-header">
@@ -31,6 +32,7 @@
             <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
+            <a href="forgot-password">Forgot password?</a>
             <p class="mb-0">New member? <a href="register">Create an account</a></p>
         </form>
     }
@@ -124,14 +126,56 @@
         }
         else
         {
+            @if (current.Exercises.FirstOrDefault(exercise => exercise.ExerciseId == guideExerciseId) is { } selectedExercise)
+            {
+                <section id="workout-exercise-guide" class="workout-card member-panel workout-guide-panel"
+                         aria-labelledby="workout-guide-title" tabindex="-1" @ref="guidePanel">
+                    <div class="workout-header">
+                        <div>
+                            <h2 id="workout-guide-title">Exercise Guide</h2>
+                            <p class="workout-meta">@selectedExercise.ExerciseName</p>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CloseGuide">Close guide</button>
+                    </div>
+                    @if (guide is { } exerciseGuide)
+                    {
+                        <ExerciseMediaGuide @key="exerciseGuide.Id" Exercise="exerciseGuide" />
+                        <ExerciseInstructionContent Value="@exerciseGuide.Instructions" />
+                    }
+                    else
+                    {
+                        <p class="workout-meta">The exercise guide is unavailable.</p>
+                    }
+                </section>
+            }
+
             <h2 class="member-content-title">Exercises</h2>
             <ol class="workout-exercises workout-exercise-list">
                 @foreach (var exercise in current.Exercises)
                 {
+                    var exerciseNotes = current.Session.Status == "InProgress" && exercise.Status is "Pending" or "InProgress"
+                        ? NotesFor(exercise.Id, exercise.Notes) : null;
                     <li class="workout-exercise-row" data-status="@exercise.Status" @key="exercise.Id">
                         <div class="workout-header">
                             <div>
-                                <h3>@exercise.ExerciseName</h3>
+                                <div class="workout-exercise-title">
+                                    <h3>@exercise.ExerciseName</h3>
+                                    @if (exerciseNotes is { } editableNotes)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary workout-icon"
+                                                aria-label="Exercise notes" title="Exercise notes"
+                                                aria-expanded="@editableNotes.IsEditing" disabled="@busy"
+                                                @onclick="() => ToggleExerciseNotes(editableNotes, exercise.Notes)">
+                                            <span aria-hidden="true">✎</span>
+                                        </button>
+                                    }
+                                    <button type="button" class="btn btn-outline-primary workout-icon"
+                                            aria-label="Exercise guide" title="Exercise guide"
+                                            aria-expanded="@(guideExerciseId == exercise.ExerciseId)" aria-controls="@(guideExerciseId == exercise.ExerciseId ? "workout-exercise-guide" : null)" disabled="@busy"
+                                            @onclick="() => ToggleGuideAsync(exercise.ExerciseId)">
+                                        <span aria-hidden="true">📖︎</span>
+                                    </button>
+                                </div>
                                 <p class="workout-target"><span>Target</span> <strong>@exercise.PlannedSets</strong> @(exercise.PlannedSets == 1 ? "set" : "sets") × <strong>@exercise.PlannedReps</strong> reps</p>
                             </div>
                             <span class="workout-state member-status" data-status="@exercise.Status">@StatusLabel(exercise.Status)</span>
@@ -140,9 +184,8 @@
                         {
                             <p>@exercise.PlannedNotes</p>
                         }
-                        @if (current.Session.Status == "InProgress" && exercise.Status is "Pending" or "InProgress")
+                        @if (exerciseNotes is { } notes)
                         {
-                            var notes = NotesFor(exercise.Id, exercise.Notes);
                             <div class="workout-notes">
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes))
                                 {
@@ -155,13 +198,6 @@
                                         <button class="btn btn-outline-primary" disabled="@busy">Save notes</button>
                                         <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => notes.IsEditing = false">Cancel</button>
                                     </form>
-                                }
-                                else
-                                {
-                                    <button class="btn btn-outline-secondary" type="button" disabled="@busy"
-                                            @onclick="() => BeginNotesEdit(notes, exercise.Notes)">
-                                        @(string.IsNullOrWhiteSpace(exercise.Notes) ? "Add exercise notes" : "Edit exercise notes")
-                                    </button>
                                 }
                                 <span role="status" class="text-success ms-2">@(notes.Saved ? "Notes saved." : "")</span>
                             </div>
@@ -180,34 +216,54 @@
                                     var draft = DraftFor(set);
                                     var isPending = set.Status == "Pending";
                                     var editing = editingSets.Contains(set.Id);
-                                    <form class="workout-set-inputs" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
+                                    <form class="workout-set-inputs workout-set-entry" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
                                         <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
-                                            @if (editing)
-                                            {
-                                                <label>Set type
-                                                    <select class="form-select" @bind="draft.SetType">
-                                                        @foreach (var type in SetTypes) { <option value="@type">@type</option> }
-                                                    </select>
-                                                </label>
-                                            }
                                             <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
                                             <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step="0.001" @bind="draft.Weight" /></label>
                                             <label>Duration (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Duration" /></label>
-                                            <label>Distance (m) <input class="form-control" type="number" min="0" max="500000" step="0.01" @bind="draft.Distance" /></label>
-                                            <label>Rest (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Rest" /></label>
-                                            <label>RPE (1–10) <input class="form-control" type="number" min="1" max="10" step="0.1" @bind="draft.Rpe" /></label>
-                                            <label class="set-notes">Set notes <input class="form-control" maxlength="1000" @bind="draft.Notes" /></label>
-                                            <button class="btn btn-primary">@(editing ? "Save set" : "Record set")</button>
-                                            @if (editing)
-                                            {
-                                                <button type="button" class="btn btn-outline-secondary" @onclick="() => editingSets.Remove(set.Id)">Close editor</button>
-                                            }
-                                            else if (isPending)
-                                            {
-                                                <button type="button" class="btn btn-outline-secondary" @onclick="() => editingSets.Add(set.Id)">Edit set</button>
-                                                <button type="button" class="btn btn-outline-secondary" @onclick="() => SkipSetAsync(exercise.Id, set.Id, draft.Notes)">Skip set</button>
-                                                <button type="button" class="btn btn-outline-danger" @onclick="() => ConfirmDeleteAsync(exercise.Id, set.Id)">Delete set</button>
-                                            }
+                                            <div class="workout-set-tools">
+                                                <button type="submit" class="btn btn-primary workout-icon"
+                                                        aria-label="@(editing ? "Save set" : "Record set")" title="@(editing ? "Save set" : "Record set")">
+                                                    <span aria-hidden="true">✓</span>
+                                                </button>
+                                                @if (!editing && isPending)
+                                                {
+                                                    <button type="button" class="btn btn-outline-secondary workout-icon"
+                                                            aria-label="Skip set" title="Skip set"
+                                                            @onclick="() => SkipSetAsync(exercise.Id, set.Id, draft.Notes)">
+                                                        <span aria-hidden="true">⏭︎</span>
+                                                    </button>
+                                                }
+                                                @if (editing)
+                                                {
+                                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Close set editor" title="Close set editor" @onclick="() => editingSets.Remove(set.Id)"><span aria-hidden="true">×</span></button>
+                                                }
+                                                else if (isPending)
+                                                {
+                                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Edit set" title="Edit set" @onclick="() => editingSets.Add(set.Id)"><span aria-hidden="true">✎</span></button>
+                                                }
+                                                @if (isPending)
+                                                {
+                                                    <button type="button" class="btn btn-outline-danger workout-icon" aria-label="Delete set" title="Delete set" @onclick="() => ConfirmDeleteAsync(exercise.Id, set.Id)"><span aria-hidden="true">🗑︎</span></button>
+                                                }
+                                            </div>
+                                            <details class="workout-set-options">
+                                                <summary><span aria-hidden="true">⚙</span> Optional set details</summary>
+                                                <div class="workout-set-option-fields">
+                                                    @if (editing)
+                                                    {
+                                                        <label>Set type
+                                                            <select class="form-select" @bind="draft.SetType">
+                                                                @foreach (var type in SetTypes) { <option value="@type">@type</option> }
+                                                            </select>
+                                                        </label>
+                                                    }
+                                                    <label>Distance (m) <input class="form-control" type="number" min="0" max="500000" step="0.01" @bind="draft.Distance" /></label>
+                                                    <label>Rest (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Rest" /></label>
+                                                    <label>RPE (1–10) <input class="form-control" type="number" min="1" max="10" step="0.1" @bind="draft.Rpe" /></label>
+                                                    <label class="set-notes">Set notes <input class="form-control" maxlength="1000" @bind="draft.Notes" /></label>
+                                                </div>
+                                            </details>
                                         </fieldset>
                                     </form>
                                 }
@@ -223,7 +279,7 @@
                                     @if (!string.IsNullOrWhiteSpace(set.Notes)) { <span class="workout-note-text">@set.Notes</span> }
                                     @if (current.Session.Status == "InProgress" && exercise.Status == "InProgress" && set.Status == "Completed")
                                     {
-                                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => editingSets.Add(set.Id)">Edit set</button>
+                                        <button type="button" class="btn btn-outline-secondary workout-icon" disabled="@busy" aria-label="Edit set" title="Edit set" @onclick="() => editingSets.Add(set.Id)"><span aria-hidden="true">✎</span></button>
                                     }
                                 }
                             </div>
@@ -258,7 +314,22 @@
     else if (plan is { } assigned)
     {
         <section class="workout-card member-panel">
-            <h2>@assigned.Assignment.WorkoutPlanName</h2>
+            <h2>Start a workout</h2>
+            <label>Workout plan
+                <select class="form-select" disabled="@busy" @bind:get="selectedAssignmentId" @bind:set="ChooseTrainingPlanAsync">
+                    @foreach (var option in trainingPlans)
+                    {
+                        <option value="@option.AssignmentId">@option.Name</option>
+                    }
+                </select>
+            </label>
+            @if (assigned.MealSchedule is { } mealSchedule)
+            {
+                <details class="my-2">
+                    <summary>Diet plan · @assigned.MealPlanName</summary>
+                    <p class="planning-meal-schedule">@mealSchedule</p>
+                </details>
+            }
             @if (assigned.Days.Count == 0)
             {
                 <p>Your assigned plan has no workout days.</p>
@@ -309,6 +380,37 @@
 </section>
 
 @code {
+    private void ToggleExerciseNotes(NotesDraft notes, string? savedNotes)
+    {
+        if (notes.IsEditing) notes.IsEditing = false;
+        else BeginNotesEdit(notes, savedNotes);
+    }
+
+    private Guid? guideExerciseId;
+    private ExerciseResponse? guide;
+    private ElementReference guidePanel;
+    private bool focusGuide;
+
+    private void CloseGuide()
+    {
+        guideExerciseId = null;
+        guide = null;
+        focusGuide = false;
+    }
+
+    private Task ToggleGuideAsync(Guid exerciseId) => RunAsync(async () =>
+    {
+        if (guideExerciseId == exerciseId)
+        {
+            CloseGuide();
+            return;
+        }
+
+        guide = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get,
+            $"api/exercise-library/{exerciseId}", allowMissing: true);
+        guideExerciseId = exerciseId;
+        focusGuide = true;
+    });
     private const string Sessions = "api/member/workout-sessions";
     private string email = "";
     private string password = "";
@@ -318,6 +420,9 @@
     private bool signedIn;
     private bool confirmCancel;
     private Guid selectedDay;
+    private Guid selectedAssignmentId;
+    private List<MemberTrainingPlan> trainingPlans = [];
+    [SupplyParameterFromQuery(Name = "plan")] public Guid? RequestedPlan { get; set; }
     private MemberWorkoutPlanDetailResponse? plan;
     private WorkoutSessionDetailResponse? session;
     private WorkoutSessionSummaryResponse? summary;
@@ -329,6 +434,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (focusGuide)
+        {
+            focusGuide = false;
+            await guidePanel.FocusAsync();
+        }
+
         if (!firstRender) return;
         await RunAsync(async () =>
         {
@@ -376,8 +487,21 @@
         notesDrafts.Clear();
         skipReasons.Clear();
         editingSets.Clear();
-        plan = await Api.SendAsync<MemberWorkoutPlanDetailResponse>(
-            HttpMethod.Get, "api/member/workout-plans/active/details", allowMissing: true);
+        trainingPlans = await Api.SendAsync<List<MemberTrainingPlan>>(
+            HttpMethod.Get, "api/member/workout-plans/training", allowMissing: true) ?? [];
+        var preferred = selectedAssignmentId != Guid.Empty ? selectedAssignmentId : RequestedPlan;
+        var choice = trainingPlans.FirstOrDefault(item => item.AssignmentId == preferred) ?? trainingPlans.FirstOrDefault();
+        await LoadTrainingPlanAsync(choice?.AssignmentId ?? Guid.Empty);
+    }
+
+    private Task ChooseTrainingPlanAsync(Guid assignmentId) => RunAsync(() => LoadTrainingPlanAsync(assignmentId));
+
+    private async Task LoadTrainingPlanAsync(Guid assignmentId)
+    {
+        var selected = assignmentId == Guid.Empty ? null : await Api.SendAsync<MemberWorkoutPlanDetailResponse>(
+            HttpMethod.Get, $"api/member/workout-plans/training/{assignmentId}");
+        selectedAssignmentId = assignmentId;
+        plan = selected;
         selectedDay = plan?.Days.OrderBy(x => x.DayNumber).FirstOrDefault(x => !x.IsRestDay)?.Id
             ?? plan?.Days.FirstOrDefault()?.Id ?? Guid.Empty;
     }

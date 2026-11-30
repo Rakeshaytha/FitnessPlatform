@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -51,7 +51,7 @@ public sealed class WorkoutSessionAssignmentValidationIntegrationTests
         await AssertConflictAsync(
             response,
             "WORKOUT_ASSIGNMENT_NOT_ACTIVE",
-            "Only active workout plan assignments can be used to start a workout.");
+            "Only active or saved workout plans can be used to start a workout.");
 
         await AssertNoSessionsAsync(
             factory,
@@ -290,7 +290,7 @@ public sealed class WorkoutSessionAssignmentValidationIntegrationTests
         await AssertConflictAsync(
             response,
             "WORKOUT_ASSIGNMENT_NOT_ACTIVE",
-            "Only active workout plan assignments can be used to start a workout.");
+            "Only active or saved workout plans can be used to start a workout.");
 
         await AssertNoSessionsAsync(
             factory,

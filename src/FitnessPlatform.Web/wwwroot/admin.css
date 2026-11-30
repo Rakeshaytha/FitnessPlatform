@@ -214,3 +214,25 @@
     .member-history-timeline .member-history-entry { grid-template-columns: auto minmax(0, 1fr); }
     .member-history-entry > button { grid-column: 2; justify-self: start; }
 }
+
+.recovery-card { max-width: 34rem; }
+.recovery-card fieldset { display: grid; gap: .85rem; }
+.recovery-card label { font-weight: 650; }
+.recovery-card button { justify-self: start; }
+
+.exercise-media { display: grid; gap: .65rem; justify-items: start; margin: .65rem 0 1rem; }
+.exercise-media :is(img, video) { display: block; max-width: 100%; max-height: 22rem; border-radius: .65rem; background: #f0f5fa; }
+.exercise-media button[aria-pressed="true"] { background: #255d91; color: white; }
+.workout-guide-button { margin: .25rem 0; }
+.member-profile-identity { display: flex; align-items: center; gap: .8rem; }
+.member-avatar { width: 4rem; height: 4rem; object-fit: cover; border-radius: 50%; background: #edf2f7; }
+
+.member-plan-builder { border-top: .25rem solid #255d91; }
+.member-plan-builder-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .85rem 0; }
+.member-panel.member-builder-day { background: #f2faf7; margin-top: 1rem; }
+.member-builder-choice { border-top: 1px solid #dce4ed; padding: .85rem 0; }
+
+.member-planning-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; margin: .75rem 0; }
+.member-planning-columns > section { padding: .85rem; background: #f2f7fd; border: 1px solid #dce4ed; border-radius: .65rem; }
+.member-planning-columns h4 { font-size: 1rem; font-weight: 700; }
+.planning-meal-schedule { white-space: pre-wrap; overflow-wrap: anywhere; }

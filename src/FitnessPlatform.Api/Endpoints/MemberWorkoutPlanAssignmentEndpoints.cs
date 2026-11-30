@@ -696,6 +696,8 @@ public static class MemberWorkoutPlanAssignmentEndpoints
         memberGroup.RequireAuthorization(
             policy => policy.RequireRole("Member"));
 
+        memberGroup.MapMemberPlanBuilder();
+
         // Retrieve active assignment summary.
         memberGroup.MapGet("/active", GetMemberActiveAssignmentAsync)
             .WithName("GetMemberActiveWorkoutPlanAssignment")
@@ -932,7 +934,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
                     x => x.Id == request.WorkoutPlanId,
                     cancellationToken);
 
-            if (workoutPlan == null)
+            if (workoutPlan is null || workoutPlan.OwnerProfileId is not null)
             {
                 return Results.NotFound(new
                 {
@@ -1060,7 +1062,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     // Map complete member workout plan details.
     // ============================================================
 
-    private static MemberWorkoutPlanDetailResponse
+    internal static MemberWorkoutPlanDetailResponse
         MapMemberWorkoutPlanDetailResponse(
             MemberWorkoutPlanAssignment assignment,
             IEnumerable<WorkoutPlanDay> workoutDays)
@@ -1068,6 +1070,11 @@ public static class MemberWorkoutPlanAssignmentEndpoints
         return new MemberWorkoutPlanDetailResponse
         {
             Assignment = MapMemberAssignmentResponse(assignment),
+            NutritionGoal = assignment.WorkoutPlan.NutritionGoal,
+            MealPlanName = assignment.WorkoutPlan.MealPlanName,
+            MealSchedule = assignment.WorkoutPlan.MealSchedule,
+            DietType = assignment.WorkoutPlan.DietType,
+            Cuisine = assignment.WorkoutPlan.Cuisine,
 
             Days = workoutDays
                 .OrderBy(x => x.DayNumber)
@@ -1082,7 +1089,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     // Map workout day details and ordered exercises.
     // ============================================================
 
-    private static WorkoutPlanDayDetailResponse
+    internal static WorkoutPlanDayDetailResponse
         MapWorkoutDayDetailResponse(
             WorkoutPlanDay day)
     {

@@ -78,6 +78,9 @@
                     }
                 </select>
             </label>
+            <label>Nutrition goal (optional)<input class="form-control" maxlength="80" @bind="edit.NutritionGoal" /></label>
+            <label>Diet type (optional)<input class="form-control" maxlength="50" @bind="edit.DietType" /></label>
+            <label>Cuisine (optional)<input class="form-control" maxlength="50" @bind="edit.Cuisine" /></label>
             <label class="wide">Description <textarea class="form-control" maxlength="2000" @bind="edit.Description"></textarea></label>
             <div class="admin-actions wide">
                 <button class="btn btn-primary" disabled="@(!ValidPlanDetails || (!Creating && !ReviewReady))">@(Creating ? "Continue to workout days" : "Save plan")</button>
@@ -150,6 +153,10 @@
             <div><dt>Duration</dt><dd>@current.DurationWeeks weeks</dd></div>
         </dl>
 
+        @if (current.NutritionGoal is not null || current.DietType is not null || current.Cuisine is not null)
+        {
+            <p class="plan-description"><strong>Nutrition</strong> · @string.Join(" · ", new[] { current.NutritionGoal, current.DietType, current.Cuisine }.OfType<string>())</p>
+        }
         @if ((current.ReviewComment ?? current.RejectionReason) is { Length: > 0 } feedback)
         {
             <section class="plan-feedback" aria-label="Reviewer feedback">
@@ -346,7 +353,7 @@
                     <label>Name <input class="form-control" required maxlength="150" @bind="dayEditor.Name" @bind:event="oninput" /></label>
                     <label>Estimated minutes <input class="form-control" type="number" min="0" max="300" @bind="dayEditor.EstimatedDurationMinutes" /></label>
                     <label><input type="checkbox" class="form-check-input" @bind="dayEditor.IsRestDay" /> Rest day</label>
-                    <label class="wide">Description <textarea class="form-control" maxlength="1000" @bind="dayEditor.Description"></textarea></label>
+            <label class="wide">Description <textarea class="form-control" maxlength="1000" @bind="dayEditor.Description"></textarea></label>
                     @if (dayEditId is null && !dayEditor.IsRestDay)
                         {
                             <section class="wide admin-card admin-exercise-panel" aria-label="Exercises required for the training day">
@@ -521,6 +528,7 @@
         planDraft = new UpdateWorkoutPlanRequest
         {
             Name = current.Name, Description = current.Description, GoalCode = current.GoalCode,
+            NutritionGoal = current.NutritionGoal ?? "", DietType = current.DietType ?? "", Cuisine = current.Cuisine ?? "",
             ExperienceLevel = current.ExperienceLevel, TrainingLocation = current.TrainingLocation,
             DaysPerWeek = current.DaysPerWeek, DurationWeeks = current.DurationWeeks
         };
@@ -551,6 +559,7 @@
         var saved = await SendAsync<WorkoutPlanResponse>(HttpMethod.Post, Route, new CreateWorkoutPlanRequest
         {
             Name = draft.Name, Description = draft.Description, GoalCode = draft.GoalCode,
+            NutritionGoal = draft.NutritionGoal, DietType = draft.DietType, Cuisine = draft.Cuisine,
             ExperienceLevel = draft.ExperienceLevel, TrainingLocation = draft.TrainingLocation,
             DaysPerWeek = draft.DaysPerWeek, DurationWeeks = draft.DurationWeeks, Days = stagedDays.ToList()
         });

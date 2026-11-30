@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace FitnessPlatform.Domain.Entities;
 
@@ -25,6 +25,8 @@ public class Exercise
     public string? VideoUrl { get; set; }
 
     public string? GifUrl { get; set; }
+
+    public string? ImageUrl { get; set; }
 
     public bool IsActive { get; set; } = true;
 

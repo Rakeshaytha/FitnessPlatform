@@ -1,5 +1,5 @@
-@page "/profile/records"
-@page "/workout/records"
+@page "/profile/setup"
+@page "/onboarding"
 @page "/profile"
 @rendermode InteractiveServer
 @using System.ComponentModel.DataAnnotations
@@ -7,7 +7,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>My Profile | FitnessPlatform</PageTitle>
+<PageTitle>My Profile | RepPath Beta</PageTitle>
 
 <section class="member-profile member-workspace">
     <h1 class="member-page-title">My profile</h1>
@@ -31,7 +31,19 @@
     {
         <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
     }
-    else if (draft is { } editor)
+    else if (profile is not null)
+    {
+        <MemberSetup>@ProfileDetails</MemberSetup>
+    }
+    else
+    {
+        @ProfileDetails
+    }
+</section>
+
+@code {
+    private RenderFragment ProfileDetails => @<div>
+    @if (draft is { } editor)
     {
         <section class="profile-card member-panel" aria-labelledby="profile-edit-title">
             <h2 id="profile-edit-title">@(profile is null ? "Create your profile" : "Edit your profile")</h2>
@@ -78,6 +90,10 @@
                         <InputNumber id="profile-weight" class="form-control" min="0.01" max="500" step="0.01" @bind-Value="editor.WeightKg" />
                         <ValidationMessage For="() => editor.WeightKg" />
                     </div>
+                    <div>
+                        <label for="profile-image-url">Profile image URL (optional)</label>
+                        <InputText id="profile-image-url" class="form-control" type="url" maxlength="1000" @bind-Value="editor.ImageUrl" />
+                    </div>
                     <div class="profile-actions">
                         <button class="btn btn-primary" type="submit">@(busy ? "Saving…" : profile is null ? "Create profile" : "Save profile")</button>
                         @if (profile is not null)
@@ -91,19 +107,17 @@
     }
     else if (profile is { } current)
     {
-        <section class="profile-card member-panel member-profile-overview" aria-label="Profile details">
+        <section class="profile-card member-panel member-profile-overview" aria-label="Member Information">
             <div class="profile-header">
-                <h2>@current.FirstName @current.LastName</h2>
+                <div class="member-profile-identity">
+                    @if (Uri.TryCreate(current.ImageUrl, UriKind.Absolute, out var image) && image.Scheme == Uri.UriSchemeHttps)
+                    {
+                        <img class="member-avatar" src="@image.AbsoluteUri" alt="" referrerpolicy="no-referrer" />
+                    }
+                    <div><h2>Member Information</h2><p class="plan-description">@current.FirstName @current.LastName</p></div>
+                </div>
                 <button class="btn btn-outline-primary" type="button" @onclick="BeginEdit">Edit profile</button>
             </div>
-            @if (showSetupLink)
-            {
-                <p><a class="btn btn-primary" href="profile/setup">Continue to member setup</a></p>
-            }
-            @if (!showSetupLink)
-            {
-                <a href="profile/setup">Manage goals and preferences</a>
-            }
             <dl class="profile-details member-stat-grid">
                 <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
                 <div><dt>Country</dt><dd>@(Countries.FirstOrDefault(x => x.Code == current.CountryCode)?.Name ?? current.CountryCode)</dd></div>
@@ -112,10 +126,8 @@
             </dl>
         </section>
     }
-    @if (ready && signedIn) { <WorkoutRecords /> }
-</section>
+    </div>;
 
-@code {
     private static readonly CountryOption[] Countries = System.Globalization.CultureInfo
         .GetCultures(System.Globalization.CultureTypes.SpecificCultures)
         .Select(culture => new System.Globalization.RegionInfo(culture.Name))
@@ -132,7 +144,6 @@
     private bool signedIn;
     private bool loaded;
     private bool busy;
-    private bool showSetupLink;
     private string? error;
     private string? notice;
     private UserProfileResponse? profile;
@@ -167,6 +178,7 @@
             FirstName = current.FirstName,
             LastName = current.LastName,
             DateOfBirth = current.DateOfBirth,
+            ImageUrl = current.ImageUrl ?? "",
             CountryCode = current.CountryCode,
             HeightCm = current.HeightCm,
             WeightKg = current.WeightKg
@@ -195,12 +207,12 @@
             ? await Api.SendAsync<UserProfileResponse>(HttpMethod.Put, $"{Profiles}/{existing.Id}", new UpdateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = height, WeightKg = weight
+                CountryCode = country, HeightCm = height, WeightKg = weight, ImageUrl = editor.ImageUrl ?? ""
             })
             : await Api.SendAsync<UserProfileResponse>(HttpMethod.Post, Profiles, new CreateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = height, WeightKg = weight
+                CountryCode = country, HeightCm = height, WeightKg = weight, ImageUrl = editor.ImageUrl ?? ""
             });
 
         if (saved is null)
@@ -209,8 +221,7 @@
             return;
         }
 
-        showSetupLink = profile is null;
-        notice = showSetupLink ? "Profile created." : "Profile saved.";
+        notice = profile is null ? "Profile created." : "Profile saved.";
         profile = saved;
         draft = null;
     });
@@ -257,6 +268,8 @@
         public string LastName { get; set; } = "";
 
         public DateOnly? DateOfBirth { get; set; }
+
+        public string? ImageUrl { get; set; }
 
         [Required(ErrorMessage = "Enter your country code.")]
         [RegularExpression("[A-Za-z]{2}", ErrorMessage = "Choose a country from the list.")]

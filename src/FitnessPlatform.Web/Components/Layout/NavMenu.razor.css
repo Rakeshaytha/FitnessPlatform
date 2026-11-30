@@ -105,3 +105,7 @@
 }
 
 .menu-sign-out { background: transparent; border: 0; width: 100%; text-align: start; }
+
+.reppath-brand { display: inline-flex; align-items: center; gap: .45rem; font-weight: 750; }
+.reppath-brand img { flex: none; }
+.reppath-beta { background: #d6f5eb; color: #123d37; border-radius: 1rem; padding: .13rem .42rem; font-size: .68rem; font-weight: 700; }

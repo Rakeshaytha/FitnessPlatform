@@ -30,4 +30,8 @@ public class WorkoutPlanResponse
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime UpdatedAtUtc { get; set; }
+    public string? NutritionGoal { get; set; }
+    public string? DietType { get; set; }
+    public string? Cuisine { get; set; }
+
 }

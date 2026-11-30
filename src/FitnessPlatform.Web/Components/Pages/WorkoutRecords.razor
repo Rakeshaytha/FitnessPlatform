@@ -1,10 +1,17 @@
+@page "/profile/records"
+@page "/workout/records"
+
 @using System.Net
 @using FitnessPlatform.Contracts.WorkoutSessions
 @inject MemberWorkoutApi Api
 
 
-<section class="records profile-records">
-    <h2 class="member-subpage-title">Personal records</h2>
+<PageTitle>Member Workout Stats | RepPath Beta</PageTitle>
+<section class="records member-workspace">
+    <h1 class="member-page-title">My profile</h1>
+    <MemberSectionNav Current="stats" Profile="true" />
+    <h2 class="member-subpage-title">Member Workout Stats</h2>
+
 
     @if (error is not null)
     {

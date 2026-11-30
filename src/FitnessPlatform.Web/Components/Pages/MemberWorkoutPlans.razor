@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout Plans | FitnessPlatform</PageTitle>
+<PageTitle>Workout Plans | RepPath Beta</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Workout plans</h1>
     <MemberSectionNav Current="plans" />
@@ -29,12 +29,16 @@
                 <div class="catalog-row">
                     <div>
                         <h2>@plan.Assignment.WorkoutPlanName</h2>
-                        <p class="catalog-meta">Active plan · Version @plan.Assignment.VersionNumber</p>
+                        <p class="catalog-meta">Assigned plan · Version @plan.Assignment.VersionNumber</p>
                     </div>
                     <a class="btn btn-primary" href="workout">Go to workout</a>
                 </div>
                 <p>@plan.Assignment.Description</p>
                 <p>@plan.Assignment.TrainingLocation · @plan.Assignment.ExperienceLevel · @plan.Assignment.DaysPerWeek days per week · @plan.Assignment.DurationWeeks weeks</p>
+                @if (plan.NutritionGoal is not null || plan.DietType is not null || plan.Cuisine is not null)
+                {
+                    <p><strong>Nutrition</strong> · @string.Join(" · ", new[] { plan.NutritionGoal, plan.DietType, plan.Cuisine }.OfType<string>())</p>
+                }
                 @foreach (var day in plan.Days)
                 {
                     <details class="catalog-card member-panel member-plan-day" @key="day.Id">
@@ -64,9 +68,23 @@
             <p>No active workout plan has been assigned.</p>
         }
 
+
+
+        <h2>My workout plans</h2>
+        @if (trainingPlans.Count == 0) { <p>Choose a template or create a custom plan to get started.</p> }
+        @foreach (var saved in trainingPlans)
+        {
+            <article class="catalog-card member-panel catalog-row" @key="saved.AssignmentId">
+                <div><h3>@saved.Name</h3><p class="catalog-meta">Starts @saved.StartDate.ToString("d MMM yyyy")</p></div>
+                <a class="btn btn-outline-primary" href="@($"workout?plan={saved.AssignmentId}")">Train with this plan</a>
+            </article>
+        }
+
+        <MemberPlanBuilder PlanChanged="LoadAsync" />
+
         <h2>Assignment history</h2>
-        @if (assignments.Assignments.Count == 0) { <p>No previous assignments.</p> }
-        @foreach (var assignment in assignments.Assignments)
+        @if (!assignments.Assignments.Any(item => item.Status != "Saved")) { <p>No previous assignments.</p> }
+        @foreach (var assignment in assignments.Assignments.Where(item => item.Status != "Saved"))
         {
             <article class="catalog-card member-panel member-plan-history" @key="assignment.Id">
                 <h3>@assignment.WorkoutPlanName</h3>
@@ -86,6 +104,7 @@
     private string? error;
     private MemberWorkoutPlanHistoryResponse? history;
     private MemberWorkoutPlanDetailResponse? active;
+    private List<FitnessPlatform.Contracts.WorkoutPlans.MemberTrainingPlan> trainingPlans = [];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -112,7 +131,10 @@
             var past = Api.SendAsync<MemberWorkoutPlanHistoryResponse>(HttpMethod.Get, "api/member/workout-plans/history");
             var current = Api.SendAsync<MemberWorkoutPlanDetailResponse>(HttpMethod.Get,
                 "api/member/workout-plans/active/details", allowMissing: true);
-            await Task.WhenAll(past, current);
+            var saved = Api.SendAsync<List<FitnessPlatform.Contracts.WorkoutPlans.MemberTrainingPlan>>(
+                HttpMethod.Get, "api/member/workout-plans/training");
+            await Task.WhenAll(past, current, saved);
+            trainingPlans = await saved ?? [];
             history = await past;
             active = await current;
         }
@@ -121,6 +143,7 @@
             signedIn = false;
             history = null;
             active = null;
+            trainingPlans = [];
             await Api.SignOutAsync();
             error = "Your sign-in expired.";
         }

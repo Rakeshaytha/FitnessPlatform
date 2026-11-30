@@ -12,7 +12,7 @@
 
 .setup .setup-checklist { background: #f2f7fd; border-left: .25rem solid #255d91; }
 .setup-checklist h3 { font-size: 1.15rem; font-weight: 700; }
-.setup-checklist-items { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); list-style: none; padding: 0; margin: 0; }
+.setup-checklist-items { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); list-style: none; padding: 0; margin: 0; }
 .setup-checklist-items li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; background: white; border: 1px solid #dce4ed; border-radius: .55rem; padding: .6rem .75rem; }
 .setup-card[id] { scroll-margin-top: 1rem; }
 
@@ -30,3 +30,5 @@
 }
 .setup-progress figcaption strong { display: block; color: #17263a; font-size: 1.25rem; }
 .setup-progress figcaption span { color: #40546b; }
+
+.setup.profile-preferences { max-width: none; padding: .5rem 0 0; }

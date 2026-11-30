@@ -2,7 +2,7 @@
 @using FitnessPlatform.Contracts.Authentication
 @using Microsoft.Extensions.DependencyInjection
 
-<PageTitle>Administration | FitnessPlatform</PageTitle>
+<PageTitle>Administration | RepPath Beta</PageTitle>
 <section class="admin-workspace">
     <h1>Administration</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -18,6 +18,7 @@
             <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
+            <a href="forgot-password">Forgot password?</a>
         </form>
     }
     else
@@ -26,6 +27,7 @@
             <button disabled="@panelEditing" class="@TabClass("exercises")" aria-pressed="@(tab == "exercises")" @onclick='() => tab = "exercises"'>Exercises</button>
             <button disabled="@panelEditing" class="@TabClass("plans")" aria-pressed="@(tab == "plans")" @onclick='() => tab = "plans"'>Workout plans</button>
             <button disabled="@panelEditing" class="@TabClass("approvals")" aria-pressed="@(tab == "approvals")" @onclick='() => tab = "approvals"'>Pending approvals</button>
+            <button disabled="@panelEditing" class="@TabClass("planning")" aria-pressed="@(tab == "planning")" @onclick='() => tab = "planning"'>Planning catalog</button>
             <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
             <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
         </nav>
@@ -53,6 +55,9 @@
                         <AdminExercises PendingOnly="true" />
                     }
                 </section>
+                break;
+            case "planning":
+                <AdminPlanningCatalog />
                 break;
             case "assignments":
                 <AdminAssignments />

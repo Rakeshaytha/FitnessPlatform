@@ -36,6 +36,11 @@ public static class ProfileEndpoints
             }
 
 
+            if (!string.IsNullOrWhiteSpace(request.ImageUrl) && NormalizeImageUrl(request.ImageUrl) is null)
+            {
+                return Results.BadRequest(new { Error = "Enter an HTTPS profile image URL up to 1000 characters." });
+            }
+
             var validationError = UserProfileValidator.Validate(
                 request.FirstName,
                 request.LastName,
@@ -73,6 +78,7 @@ public static class ProfileEndpoints
                 DateOfBirth = request.DateOfBirth,
                 HeightCm = request.HeightCm,
                 WeightKg = request.WeightKg,
+                ImageUrl = NormalizeImageUrl(request.ImageUrl),
                 CountryCode = request.CountryCode.ToUpperInvariant(),
                 CreatedAtUtc = DateTime.UtcNow,
                 UpdatedAtUtc = DateTime.UtcNow
@@ -198,6 +204,11 @@ public static class ProfileEndpoints
                 return Results.Forbid();
             }
 
+            if (!string.IsNullOrWhiteSpace(request.ImageUrl) && NormalizeImageUrl(request.ImageUrl) is null)
+            {
+                return Results.BadRequest(new { Error = "Enter an HTTPS profile image URL up to 1000 characters." });
+            }
+
             var validationError = UserProfileValidator.Validate(
      request.FirstName,
      request.LastName,
@@ -218,6 +229,7 @@ public static class ProfileEndpoints
             profile.DateOfBirth = request.DateOfBirth;
             profile.HeightCm = request.HeightCm;
             profile.WeightKg = request.WeightKg;
+            if (request.ImageUrl is not null) profile.ImageUrl = NormalizeImageUrl(request.ImageUrl);
             profile.CountryCode = request.CountryCode.ToUpperInvariant();
             profile.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -292,8 +304,15 @@ public static class ProfileEndpoints
             DateOfBirth = profile.DateOfBirth,
             HeightCm = profile.HeightCm,
             WeightKg = profile.WeightKg,
+            ImageUrl = profile.ImageUrl,
             CountryCode = profile.CountryCode,
             CreatedAtUtc = profile.CreatedAtUtc
         };
     }
+
+    private static string? NormalizeImageUrl(string? value) =>
+        value?.Trim() is { Length: > 0 and <= 1000 } url &&
+        Uri.TryCreate(url, UriKind.Absolute, out var image) && image.Scheme == Uri.UriSchemeHttps
+            ? url
+            : null;
 }

@@ -3,7 +3,7 @@
 @using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 
-<PageTitle>Exercise Library | FitnessPlatform</PageTitle>
+<PageTitle>Exercise Library | RepPath Beta</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Exercise library</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -36,10 +36,10 @@
                     <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close details</button>
                 </div>
                 <p>@detail.Description</p>
+                <h3>Visual guide</h3>
+                <ExerciseMediaGuide @key="detail.Id" Exercise="detail" />
                 <h3>Instructions</h3>
                 <ExerciseInstructionContent Value="@detail.Instructions" />
-                @if (MediaLink(detail.VideoUrl) is { } video) { <p><a href="@video" target="_blank" rel="noopener noreferrer">Exercise video</a></p> }
-                @if (MediaLink(detail.GifUrl) is { } animation) { <p><a href="@animation" target="_blank" rel="noopener noreferrer">Exercise animation</a></p> }
             </section>
         }
 
@@ -142,6 +142,4 @@
     private static string Filter(string key, string? value) =>
         string.IsNullOrWhiteSpace(value) ? "" : $"&{key}={Uri.EscapeDataString(value.Trim())}";
 
-    private static string? MediaLink(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri.AbsoluteUri : null;
 }

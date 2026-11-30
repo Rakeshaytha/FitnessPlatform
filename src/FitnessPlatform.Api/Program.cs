@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using FitnessPlatform.Api.Endpoints;
 using FitnessPlatform.Infrastructure.Identity;
 using FitnessPlatform.Infrastructure.Persistence;
@@ -83,6 +84,16 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddHttpClient("GooglePlaces", client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromMinutes(30));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(PasswordRecoveryEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
+});
 // Register data protection required by Identity token providers
 builder.Services.AddDataProtection();
 
@@ -197,6 +208,7 @@ app.UseAuthentication();
 
 // Role-based Authorization
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Health check endpoint
 app.MapGet("/api/health", () =>
@@ -211,6 +223,9 @@ app.MapGet("/api/health", () =>
 
 // Profile endpoints
 app.MapProfileEndpoints();
+app.MapMemberPlanningIntake();
+app.MapNearbyGyms();
+app.MapPlanningCatalog();
 app.MapFitnessGoalEndpoints();
 app.MapUserFitnessGoalEndpoints();
 app.MapWorkoutPreferenceEndpoints();

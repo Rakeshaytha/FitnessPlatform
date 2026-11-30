@@ -1,0 +1,92 @@
+@using FitnessPlatform.Contracts.WorkoutPlans
+@inject MemberWorkoutApi Api
+
+<section class="member-panel" aria-labelledby="plan-suggestions-title">
+    <h3 id="plan-suggestions-title">Plan suggestions</h3>
+    @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
+    else if (suggestions is { } data)
+    {
+        <div class="member-planning-columns">
+            <section aria-label="Exercise suggestions">
+                <h4>Exercises</h4>
+                @if (data.ExerciseReviewNeeded)
+                {
+                    <p>Confirm your injury or movement restrictions in <a href="profile">Planning information</a>. If you report a restriction, ask a trainer or clinician to review your choices.</p>
+                }
+                else if (data.Exercises.Count == 0)
+                {
+                    <p>No approved exercises match your saved training location and experience level.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (var item in data.Exercises)
+                        {
+                            <li>@item.Name
+                                @if (OnExerciseSelected.HasDelegate)
+                                {
+                                    <button type="button" class="btn btn-link btn-sm" @onclick="() => OnExerciseSelected.InvokeAsync(item)">Add to last day</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+            <section aria-label="Meal plan suggestions">
+                <h4>Diet plan</h4>
+                @if (data.MealReviewNeeded)
+                {
+                    <p>Confirm your allergies in <a href="profile">Planning information</a>. If you report an allergy, have a qualified professional review the ingredients before choosing a meal plan.</p>
+                }
+                else if (data.Meals.Count == 0)
+                {
+                    <p>No published meal plans match your saved diet and cuisine.</p>
+                }
+                else
+                {
+                    @foreach (var meal in data.Meals)
+                    {
+                        <details class="mb-2">
+                            <summary>@meal.Name</summary>
+                            <p class="catalog-meta">@meal.Cuisine · @meal.DietType</p>
+                            <p class="planning-meal-schedule">@meal.Schedule</p>
+                            @if (OnMealSelected.HasDelegate)
+                            {
+                                <button type="button" class="btn btn-outline-primary btn-sm"
+                                        @onclick="() => OnMealSelected.InvokeAsync(meal)">Use this diet plan</button>
+                            }
+                        </details>
+                    }
+                }
+            </section>
+            <section aria-label="Available trainers">
+                <h4>Available trainers</h4>
+                @if (data.Trainers.Count == 0) { <p>No trainers are currently listed as available.</p> }
+                @foreach (var trainer in data.Trainers)
+                {
+                    <p><a href="@trainer.ProfileUrl" target="_blank" rel="noopener noreferrer">@trainer.Name</a><br />@trainer.Specialties</p>
+                }
+            </section>
+        </div>
+        @if (string.Equals(data.TrainingLocation, "Gym", StringComparison.OrdinalIgnoreCase))
+        {
+            <NearbyGymsPanel />
+        }
+    }
+    else { <p role="status">Loading suggestions…</p> }
+</section>
+
+@code {
+    [Parameter] public EventCallback<MealTemplateOption> OnMealSelected { get; set; }
+    [Parameter] public EventCallback<PlanningExercise> OnExerciseSelected { get; set; }
+    private MemberPlanSuggestions? suggestions;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { suggestions = await Api.SendAsync<MemberPlanSuggestions>(HttpMethod.Get, "api/member/planning-suggestions"); }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        { error = "Plan suggestions are temporarily unavailable."; }
+    }
+}

@@ -51,6 +51,22 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<MealTemplate>(item =>
+        {
+            item.ToTable("MealTemplates");
+            item.Property(x => x.Name).HasMaxLength(150);
+            item.Property(x => x.DietType).HasMaxLength(50);
+            item.Property(x => x.Cuisine).HasMaxLength(50);
+            item.Property(x => x.Schedule).HasMaxLength(4000);
+        });
+        modelBuilder.Entity<TrainerListing>(item =>
+        {
+            item.ToTable("TrainerListings");
+            item.Property(x => x.Name).HasMaxLength(150);
+            item.Property(x => x.Specialties).HasMaxLength(500);
+            item.Property(x => x.ProfileUrl).HasMaxLength(1000);
+        });
+
         modelBuilder.Entity<UserProfile>(entity =>
         {
             entity.HasKey(x => x.Id);
@@ -71,6 +87,12 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
 
             entity.Property(x => x.WeightKg)
                 .HasPrecision(5, 2);
+
+            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+
+            entity.Property(x => x.PlanningAllergies).HasMaxLength(1000);
+            entity.Property(x => x.PlanningInjuries).HasMaxLength(1000);
+            entity.Property(x => x.PreferredGymName).HasMaxLength(150);
 
             entity.Property(x => x.CountryCode)
                 .HasMaxLength(2);
@@ -188,6 +210,8 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(x => x.VideoUrl)
                 .HasMaxLength(1000);
 
+            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+
             entity.Property(x => x.GifUrl)
                 .HasMaxLength(1000);
 
@@ -252,6 +276,12 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<WorkoutPlan>(entity =>
         {
             entity.ToTable("WorkoutPlans");
+            entity.Property(x => x.MealPlanName).HasMaxLength(150);
+            entity.Property(x => x.MealSchedule).HasMaxLength(4000);
+            entity.Property(x => x.NutritionGoal).HasMaxLength(80);
+            entity.Property(x => x.DietType).HasMaxLength(50);
+            entity.Property(x => x.Cuisine).HasMaxLength(50);
+            entity.HasOne<UserProfile>().WithMany().HasForeignKey(x => x.OwnerProfileId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(x => x.ReviewComment).HasMaxLength(1000);
 
             entity.HasKey(x => x.Id);
@@ -453,7 +483,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             {
                 table.HasCheckConstraint(
                     "CK_MemberWorkoutPlanAssignments_Status",
-                    "[Status] IN ('Active', 'Inactive', 'Completed', 'Cancelled')");
+                    "[Status] IN ('Active', 'Inactive', 'Completed', 'Cancelled', 'Saved')");
 
                 table.HasCheckConstraint(
                     "CK_MemberWorkoutPlanAssignments_DateRange",

@@ -10,7 +10,7 @@ namespace FitnessPlatform.Api.Endpoints;
 
 public static class WorkoutPlanEndpoints
 {
-    private static bool ValidInitialDay(CreateWorkoutPlanDayRequest day) =>
+    internal static bool ValidInitialDay(CreateWorkoutPlanDayRequest day) =>
         day.DayNumber is >= 1 and <= 7 &&
         !string.IsNullOrWhiteSpace(day.Name) && day.Name.Trim().Length <= 150 &&
         (day.Description?.Length ?? 0) <= 1000 &&
@@ -22,7 +22,7 @@ public static class WorkoutPlanEndpoints
               exercises.Select(x => x.ExerciseId).Distinct().Count() == exercises.Count &&
               exercises.Select(x => x.ExerciseOrder).Distinct().Count() == exercises.Count);
 
-    private static void AddInitialExercises(FitnessPlatformDbContext db, Guid dayId,
+    internal static void AddInitialExercises(FitnessPlatformDbContext db, Guid dayId,
         List<AddWorkoutPlanExerciseRequest>? exercises)
     {
         if (exercises is not { Count: > 0 }) return;
@@ -51,6 +51,12 @@ public static class WorkoutPlanEndpoints
         (request.Reps > 0 || request.DurationSeconds.HasValue) &&
         (request.Notes?.Length ?? 0) <= 1000;
 
+    internal static bool ValidNutrition(string? goal, string? diet, string? cuisine) =>
+        (goal?.Length ?? 0) <= 80 && (diet?.Length ?? 0) <= 50 && (cuisine?.Length ?? 0) <= 50;
+
+    internal static string? OptionalText(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     public static IEndpointRouteBuilder MapWorkoutPlanEndpoints(
         this IEndpointRouteBuilder app)
     {
@@ -58,6 +64,20 @@ public static class WorkoutPlanEndpoints
             .WithTags("Workout Plans")
             .RequireAuthorization(policy =>
                 policy.RequireRole("Admin"));
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            if (Guid.TryParse(context.HttpContext.Request.RouteValues["planId"]?.ToString(), out var planId))
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<FitnessPlatformDbContext>();
+                if (await db.WorkoutPlans.AnyAsync(plan => plan.Id == planId && plan.OwnerProfileId != null,
+                    context.HttpContext.RequestAborted))
+                {
+                    return Results.NotFound(new { Error = "Workout plan not found." });
+                }
+            }
+
+            return await next(context);
+        });
 
         // CREATE WORKOUT PLAN
         group.MapGet("/", async (
@@ -75,7 +95,7 @@ public static class WorkoutPlanEndpoints
                 return Results.BadRequest(new { Error = "Invalid page number." });
             }
 
-            var query = db.WorkoutPlans.AsNoTracking();
+            var query = db.WorkoutPlans.AsNoTracking().Where(plan => plan.OwnerProfileId == null);
             if (pendingApprovalOnly == true)
             {
                 query = query.Where(x => x.IsLatestVersion && x.IsActive && x.ReviewStatus == "In Review");
@@ -123,6 +143,7 @@ public static class WorkoutPlanEndpoints
             if (request.Name.Trim().Length > 200 ||
                 (request.Description?.Length ?? 0) > 2000 ||
                 request.GoalCode.Trim().Length > 50 ||
+                !ValidNutrition(request.NutritionGoal, request.DietType, request.Cuisine) ||
                 request.ExperienceLevel.Trim().Length > 50 ||
                 request.TrainingLocation.Trim().Length > 50)
             {
@@ -185,6 +206,9 @@ public static class WorkoutPlanEndpoints
                  Name = request.Name.Trim(),
                 Description = request.Description?.Trim() ?? string.Empty,
                 GoalCode = request.GoalCode.Trim(),
+                NutritionGoal = OptionalText(request.NutritionGoal),
+                DietType = OptionalText(request.DietType),
+                Cuisine = OptionalText(request.Cuisine),
                 ExperienceLevel = request.ExperienceLevel.Trim(),
                 TrainingLocation = request.TrainingLocation.Trim(),
                 DaysPerWeek = request.DaysPerWeek,
@@ -225,6 +249,9 @@ public static class WorkoutPlanEndpoints
                     Name = plan.Name,
                     Description = plan.Description,
                     GoalCode = plan.GoalCode,
+                    NutritionGoal = plan.NutritionGoal,
+                    DietType = plan.DietType,
+                    Cuisine = plan.Cuisine,
                     ExperienceLevel = plan.ExperienceLevel,
                     TrainingLocation = plan.TrainingLocation,
                     DaysPerWeek = plan.DaysPerWeek,
@@ -293,6 +320,7 @@ public static class WorkoutPlanEndpoints
             if (request.Name.Trim().Length > 200 ||
                 (request.Description?.Length ?? 0) > 2000 ||
                 request.GoalCode.Trim().Length > 50 ||
+                !ValidNutrition(request.NutritionGoal, request.DietType, request.Cuisine) ||
                 request.ExperienceLevel.Trim().Length > 50 ||
                 request.TrainingLocation.Trim().Length > 50)
             {
@@ -323,6 +351,9 @@ public static class WorkoutPlanEndpoints
             plan.Name = request.Name.Trim();
             plan.Description = request.Description?.Trim() ?? string.Empty;
             plan.GoalCode = request.GoalCode.Trim();
+            if (request.NutritionGoal is not null) plan.NutritionGoal = OptionalText(request.NutritionGoal);
+            if (request.DietType is not null) plan.DietType = OptionalText(request.DietType);
+            if (request.Cuisine is not null) plan.Cuisine = OptionalText(request.Cuisine);
             plan.ExperienceLevel = request.ExperienceLevel.Trim();
             plan.TrainingLocation = request.TrainingLocation.Trim();
             plan.DaysPerWeek = request.DaysPerWeek;
@@ -337,6 +368,9 @@ public static class WorkoutPlanEndpoints
                 Name = plan.Name,
                 Description = plan.Description,
                 GoalCode = plan.GoalCode,
+                NutritionGoal = plan.NutritionGoal,
+                DietType = plan.DietType,
+                Cuisine = plan.Cuisine,
                 ExperienceLevel = plan.ExperienceLevel,
                 TrainingLocation = plan.TrainingLocation,
                 DaysPerWeek = plan.DaysPerWeek,
@@ -1348,6 +1382,9 @@ public static class WorkoutPlanEndpoints
                     Name = p.Name,
                     Description = p.Description,
                     GoalCode = p.GoalCode,
+                    NutritionGoal = p.NutritionGoal,
+                    DietType = p.DietType,
+                    Cuisine = p.Cuisine,
                     ExperienceLevel = p.ExperienceLevel,
                     TrainingLocation = p.TrainingLocation,
                     DaysPerWeek = p.DaysPerWeek,
@@ -2018,6 +2055,9 @@ public static class WorkoutPlanEndpoints
                     : sourcePlan.Name + " (Copy)",
                 Description = sourcePlan.Description,
                 GoalCode = sourcePlan.GoalCode,
+                NutritionGoal = sourcePlan.NutritionGoal,
+                DietType = sourcePlan.DietType,
+                Cuisine = sourcePlan.Cuisine,
                 ExperienceLevel = sourcePlan.ExperienceLevel,
                 TrainingLocation = sourcePlan.TrainingLocation,
                 DaysPerWeek = sourcePlan.DaysPerWeek,
@@ -2079,6 +2119,9 @@ public static class WorkoutPlanEndpoints
                     Name = duplicatePlan.Name,
                     Description = duplicatePlan.Description,
                     GoalCode = duplicatePlan.GoalCode,
+                    NutritionGoal = duplicatePlan.NutritionGoal,
+                    DietType = duplicatePlan.DietType,
+                    Cuisine = duplicatePlan.Cuisine,
                     ExperienceLevel = duplicatePlan.ExperienceLevel,
                     TrainingLocation = duplicatePlan.TrainingLocation,
                     DaysPerWeek = duplicatePlan.DaysPerWeek,
@@ -2168,6 +2211,9 @@ public static class WorkoutPlanEndpoints
                 Name = sourcePlan.Name,
                 Description = sourcePlan.Description,
                 GoalCode = sourcePlan.GoalCode,
+                NutritionGoal = sourcePlan.NutritionGoal,
+                DietType = sourcePlan.DietType,
+                Cuisine = sourcePlan.Cuisine,
                 ExperienceLevel = sourcePlan.ExperienceLevel,
                 TrainingLocation = sourcePlan.TrainingLocation,
                 DaysPerWeek = sourcePlan.DaysPerWeek,

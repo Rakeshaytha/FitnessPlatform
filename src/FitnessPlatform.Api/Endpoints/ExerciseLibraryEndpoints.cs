@@ -138,6 +138,7 @@ public static class ExerciseLibraryEndpoints
                     TrainingLocation = x.TrainingLocation,
                     Instructions = x.Instructions,
                     VideoUrl = x.VideoUrl,
+                    ImageUrl = x.ImageUrl,
                     GifUrl = x.GifUrl,
                     IsActive = x.IsActive,
                     ReviewStatus = x.ReviewStatus
@@ -174,6 +175,7 @@ public static class ExerciseLibraryEndpoints
                     TrainingLocation = x.TrainingLocation,
                     Instructions = x.Instructions,
                     VideoUrl = x.VideoUrl,
+                    ImageUrl = x.ImageUrl,
                     GifUrl = x.GifUrl,
                     IsActive = x.IsActive,
                     ReviewStatus = x.ReviewStatus

@@ -1,5 +1,3 @@
-@page "/profile/setup"
-@page "/onboarding"
 @using System.Net
 @using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Profiles
@@ -9,11 +7,7 @@
 @using FitnessPlatform.Contracts.DietaryPreferences
 @inject MemberWorkoutApi Api
 
-<PageTitle>Member Setup | FitnessPlatform</PageTitle>
-<section class="setup member-workspace">
-    <h1 class="member-page-title">My profile</h1>
-    <MemberSectionNav Current="setup" Profile="true" />
-    <h2 class="member-subpage-title">Member setup</h2>
+<section class="setup profile-preferences" aria-label="Member information and preferences">
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
     <p class="text-success setup-status" role="status">@notice</p>
 
@@ -43,7 +37,7 @@
                     <a class="btn btn-primary" href="workout">Continue to workout</a>
                 }
             </div>
-            <p>Your personal details are saved. <a href="profile">Edit personal details</a></p>
+            <p>Your personal details are saved.</p>
             @if (!current.IsOnboardingComplete)
             {
                 <p>Complete setup by saving each remaining section below. Save your preferences even if the displayed defaults suit you.</p>
@@ -66,6 +60,9 @@
             </ul>
         </section>
 
+        @ChildContent
+        <h2 class="member-subpage-title">Member Preferences</h2>
+        <MemberPlanningIntakePanel GymMode="@(string.Equals(current.WorkoutPreferences?.TrainingLocation, "Gym", StringComparison.OrdinalIgnoreCase))" />
         @if (selectedGroup == "fitness-goals")
         {
         <section id="fitness-goals" class="setup-card member-panel member-setup-panel">
@@ -181,9 +178,11 @@
     {
         <button class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Try again</button>
     }
+    @if (state is null) { @ChildContent }
 </section>
 
 @code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
     private string selectedGroup = "fitness-goals";
     private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
     private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
