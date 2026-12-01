@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @using System.Net
 @using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
 <PageTitle>Workout History | RepPath Beta 2.0</PageTitle>
@@ -63,7 +64,7 @@
                     <div><dt>Completed exercises</dt><dd>@summary.CompletedExercises of @summary.TotalExercises</dd></div>
                     <div><dt>Completed sets</dt><dd>@summary.CompletedSets</dd></div>
                     <div><dt>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
-                    <div><dt>Total volume</dt><dd>@summary.TotalVolumeKg.ToString("0.##") kg</dd></div>
+                    <div><dt>Total volume</dt><dd>@settings.DisplayWeight(summary.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
                 </dl>
                 @if (selectedDetail is { Exercises.Count: > 0 } detail)
                 {
@@ -74,7 +75,7 @@
                             <details class="history-exercise" @key="exercise.Id">
                                 <summary>
                                     <strong>@exercise.ExerciseName</strong>
-                                    <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @exercise.TotalVolumeKg.ToString("0.##") kg</span>
+                                    <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @settings.DisplayWeight(exercise.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</span>
                                 </summary>
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                 @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
@@ -91,9 +92,9 @@
                                                 <strong>Set @set.SetNumber</strong>
                                                 <span>@set.SetType · @set.Status</span>
                                                 @if (set.ActualReps is int reps) { <span>@reps reps</span> }
-                                                @if (set.ActualWeightKg is decimal weight) { <span>@weight.ToString("0.###") kg</span> }
+                                                @if (set.ActualWeightKg is decimal weight) { <span>@settings.DisplayWeight(weight).ToString("0.###") @settings.WeightUnit</span> }
                                                 @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
-                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@distance.ToString("0.##") m</span> }
+                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.DisplayDistance(distance).ToString("0.######") @settings.DistanceUnit</span> }
                                             </li>
                                         }
                                     </ul>
@@ -156,6 +157,7 @@
 
 @code {
     private bool showTrends;
+    private MemberAppSettings settings = new();
 
 
     private const string Sessions = "api/member/workout-sessions";
@@ -178,6 +180,11 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
+            if (signedIn)
+            {
+                try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+                catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
+            }
             if (signedIn) await FetchPageAsync(1, appliedFilter);
         });
         ready = true;

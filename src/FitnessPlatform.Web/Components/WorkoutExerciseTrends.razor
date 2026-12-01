@@ -1,20 +1,24 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
 <section class="workout-trends mt-3" aria-label="Exercise progress">
     @if (error is not null) { <p role="alert">@error</p> }
     @if (busy) { <p role="status">Loading exercise progress…</p> }
-    @if (exercises.Count > 0)
+    @if (exercises.Count > 0 || FixedExerciseId.HasValue)
     {
         <div class="catalog-actions">
-            <label>Exercise
-                <select class="form-select" value="@exerciseId" disabled="@busy" @onchange="ChangeExerciseAsync">
-                    @foreach (var item in exercises) { <option value="@item.ExerciseId">@item.ExerciseName</option> }
-                </select>
-            </label>
+            @if (!FixedExerciseId.HasValue)
+            {
+                <label>Exercise
+                    <select class="form-select" value="@exerciseId" disabled="@busy" @onchange="ChangeExerciseAsync">
+                        @foreach (var item in exercises) { <option value="@item.ExerciseId">@item.ExerciseName</option> }
+                    </select>
+                </label>
+            }
             <label>Show
                 <select class="form-select" @bind="metric">
-                    <option value="weight">Weight (kg)</option>
+                    <option value="weight">Weight (@settings.WeightUnit)</option>
                     <option value="reps">Reps</option>
                     <option value="duration">Duration (seconds)</option>
                 </select>
@@ -51,16 +55,26 @@
 </section>
 
 @code {
+    [Parameter] public Guid? FixedExerciseId { get; set; }
+
     private const string Route = "api/member/workout-sessions";
     private List<WorkoutPersonalRecordExerciseResponse> exercises = [];
     private List<WorkoutExerciseTrendPoint> points = [];
     private Guid exerciseId;
+    private MemberAppSettings settings = new();
     private string metric = "weight";
     private string? error;
     private bool busy;
 
     protected override Task OnInitializedAsync() => RunAsync(async () =>
     {
+        try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
+        if (FixedExerciseId is Guid id)
+        {
+            await LoadAsync(id);
+            return;
+        }
         exercises = await Api.SendAsync<List<WorkoutPersonalRecordExerciseResponse>>(HttpMethod.Get, Route + "/personal-records/exercises") ?? [];
         if (exercises.FirstOrDefault() is { } first) await LoadAsync(first.ExerciseId);
     });
@@ -88,8 +102,8 @@
     {
         "reps" => point.Reps,
         "duration" => point.DurationSeconds,
-        _ => point.WeightKg
+        _ => point.WeightKg is decimal kg ? settings.DisplayWeight(kg) : null
     };
 
-    private string Unit => metric switch { "reps" => "reps", "duration" => "s", _ => "kg" };
+    private string Unit => metric switch { "reps" => "reps", "duration" => "s", _ => settings.WeightUnit };
 }

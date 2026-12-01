@@ -1,4 +1,3 @@
-@page "/profile/records"
 @page "/workout/records"
 
 @using System.Net
@@ -11,6 +10,7 @@
     <h1 class="member-page-title">My profile</h1>
     <MemberSectionNav Current="stats" Profile="true" />
     <h2 class="member-subpage-title">Member Workout Stats</h2>
+    <a class="btn btn-outline-primary mb-3" href="profile/records">Personal records overview</a>
 
 
     @if (error is not null)

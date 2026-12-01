@@ -1,0 +1,93 @@
+using FitnessPlatform.Contracts.Nutrition;
+using FitnessPlatform.Contracts.WorkoutPlans;
+
+namespace FitnessPlatform.Mobile;
+
+internal sealed class TrainerDirectoryPage : MemberContentPage
+{
+    private readonly MemberTrainingApi api;
+    private readonly Entry search = new() { Placeholder = "Name or specialty" };
+    private bool loaded;
+
+    public TrainerDirectoryPage(MemberTrainingApi api) : base("Trainers")
+    {
+        this.api = api;
+        Body.Add(search);
+        Body.Add(Action("Search trainers", () => LoadAsync(1, search.Text?.Trim() ?? "")));
+        AddResults();
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        if (!loaded)
+            await LoadAsync(1, "");
+    }
+
+    private Task LoadAsync(int page, string term) => RunAsync(async () =>
+    {
+        var result = await api.GetAsync<List<TrainerOption>>(
+            $"api/v1/trainers?search={Uri.EscapeDataString(term)}&page={page}");
+        Results.Children.Clear();
+        if (result.Count == 0)
+            Results.Add(Text("No available trainers matched your search."));
+        foreach (var trainer in result)
+        {
+            var card = Card(Heading(trainer.Name), Text(trainer.Specialties));
+            if (Uri.TryCreate(trainer.ProfileUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+            {
+                card = Card(Heading(trainer.Name), Text(trainer.Specialties),
+                    Action("Open trainer profile", () => RunAsync(async () =>
+                    {
+                        if (!await Browser.Default.OpenAsync(url))
+                            throw new HttpRequestException("No browser is available.");
+                    }, "Could not open the trainer profile.")));
+            }
+            Results.Add(card);
+        }
+        if (page > 1)
+            Results.Add(Action("Previous page", () => LoadAsync(page - 1, term)));
+        if (result.Count >= 50)
+            Results.Add(Action("Next page", () => LoadAsync(page + 1, term)));
+        loaded = true;
+    }, "Could not load trainers. Try searching again.");
+}
+
+internal sealed class NutritionistsPage : MemberContentPage
+{
+    private readonly MemberTrainingApi api;
+    private readonly Entry search = new() { Placeholder = "Name or specialty" };
+    private bool loaded;
+
+    public NutritionistsPage(MemberTrainingApi api) : base("Nutritionists")
+    {
+        this.api = api;
+        Body.Add(search);
+        Body.Add(Action("Search nutritionists", LoadAsync));
+        AddResults();
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        if (!loaded)
+            await LoadAsync();
+    }
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        var result = await api.GetAsync<List<NutritionProfessionalOption>>(
+            $"api/member/nutrition/professionals?search={Uri.EscapeDataString(search.Text?.Trim() ?? "")}");
+        Results.Children.Clear();
+        if (result.Count == 0)
+            Results.Add(Text("No nutritionists matched your search."));
+        foreach (var professional in result)
+        {
+            var details = string.Join(" · ", new[] { professional.Language, professional.Location, professional.Credential }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+            Results.Add(Card(Heading(professional.Name), Text(professional.Specialty), Text(details),
+                Text(professional.Verified ? "Verified" : "Verification pending")));
+        }
+        loaded = true;
+    }, "Could not load nutritionists. Try searching again.");
+}

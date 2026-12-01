@@ -19,11 +19,17 @@ public interface IWorkoutSessionChangeStore
     Task<List<WorkoutPersonalRecordExerciseResponse>> ReadRecordExercisesAsync(Guid profileId, CancellationToken cancellationToken);
     Task<WorkoutExercisePersonalRecordsResponse?> ReadPersonalRecordsAsync(Guid profileId, Guid exerciseId, CancellationToken cancellationToken);
     Task<WorkoutSessionExercise?> ReadProgressionExerciseAsync(Guid profileId, Guid exerciseId, CancellationToken cancellationToken);
+    Task<List<WorkoutRepBenchmark>> ReadRepBenchmarksAsync(Guid profileId, Guid[] exerciseIds, DateTime before, CancellationToken ct);
     Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct);
+    Task<List<WorkoutAnalyticsSet>> ReadAnalyticsAsync(Guid profileId, DateOnly from, DateOnly to, Guid? assignmentId, CancellationToken ct);
+    Task<List<AnalyticsAssignment>> ReadAnalyticsAssignmentsAsync(Guid profileId, DateOnly to, CancellationToken ct);
+    Task<List<AnalyticsPlanSession>> ReadAnalyticsPlanSessionsAsync(Guid profileId, DateOnly from, DateOnly to, CancellationToken ct);
     void AddSet(WorkoutSessionSet set);
     void RemoveSet(WorkoutSessionSet set);
     Task SaveChangeAsync(WorkoutSession session, byte[] requestedRowVersion, DateTime utcNow, CancellationToken cancellationToken);
 }
+
+public sealed record WorkoutRepBenchmark(Guid ExerciseId, decimal WeightKg, int Reps);
 
 public sealed record UnfinishedWorkoutSession(Guid Id, string Status, string WorkoutPlanName, string WorkoutDayName,
     DateOnly WorkoutDate, DateTime StartedAtUtc);

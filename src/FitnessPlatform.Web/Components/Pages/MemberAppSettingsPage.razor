@@ -1,0 +1,65 @@
+@page "/profile/settings"
+@rendermode InteractiveServer
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>Settings | RepPath Beta 2.0</PageTitle>
+<section class="member-workspace">
+    <h1 class="member-page-title">Settings</h1>
+    <a href="profile">Back to my profile</a>
+    @if (settings is not null)
+    {
+        <form class="member-panel mt-3" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <div class="catalog-actions">
+                <label>Weight unit<select class="form-select" @bind="weightChoice"><option value="false">Kilograms (kg)</option><option value="true">Pounds (lb)</option></select></label>
+                <label>Distance unit<select class="form-select" @bind="distanceChoice"><option value="false">Kilometres (km)</option><option value="true">Miles (mi)</option></select></label>
+                <label>Rest timer display<select class="form-select" @bind="timerChoice"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
+                <label>Default rest (seconds)<input class="form-control" type="number" required min="5" max="900" @bind="rest" /></label>
+            </div>
+            <label class="d-block my-3"><input type="checkbox" @bind="automatic" /> Start the timer automatically after a set</label>
+            <button class="btn btn-primary" disabled="@busy">Save settings</button>
+        </form>
+    }
+    <p role="status">@notice</p>
+</section>
+
+@code {
+    private MemberAppSettings? settings;
+    private string weightChoice = "false", distanceChoice = "false", timerChoice = "false";
+    private bool automatic, busy;
+    private int rest;
+    private string? notice;
+    private const string Route = "api/member/settings";
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        try
+        {
+            if (!await Api.RestoreAsync()) { notice = "Sign in to manage your settings."; return; }
+            settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, Route) ?? new();
+            weightChoice = settings.UsePounds ? "true" : "false";
+            distanceChoice = settings.UseMiles ? "true" : "false";
+            timerChoice = settings.TimerInMinutes ? "true" : "false";
+            automatic = settings.AutoRestTimer;
+            rest = settings.DefaultRestSeconds;
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { notice = "Settings could not be loaded."; }
+        finally { StateHasChanged(); }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            await Api.SendAsync<object>(HttpMethod.Put, Route, new MemberAppSettings(weightChoice == "true", distanceChoice == "true", timerChoice == "true", automatic, rest));
+            notice = "Settings saved.";
+        }
+        catch (WorkoutApiException issue) { notice = issue.Message; }
+        catch (Exception issue) when (issue is HttpRequestException or TaskCanceledException) { notice = "Settings could not be saved."; }
+        finally { busy = false; }
+    }
+}

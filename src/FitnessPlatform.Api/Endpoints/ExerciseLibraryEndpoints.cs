@@ -26,6 +26,7 @@ public static class ExerciseLibraryEndpoints
         group.MapGet("/", async (
             string? search,
             string? muscleGroup,
+            string? bodyPart,
             string? exerciseType,
             string? equipment,
             string? difficultyLevel,
@@ -37,7 +38,7 @@ public static class ExerciseLibraryEndpoints
             int? pageSize,
             ExerciseCatalogLibraryService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken)).ToHttpResult())
+            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart)).ToHttpResult())
         .WithName("GetExerciseLibrary");
 
         group.MapGet("/{id:guid}", async (

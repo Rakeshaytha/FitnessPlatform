@@ -121,10 +121,12 @@
                 @if (summary is { } result)
                 {
                     <dl class="workout-stats">
+                        <div><dt>Completed exercises</dt><dd>@result.CompletedExercises</dd></div>
                         <div><dt>Completed sets</dt><dd>@result.CompletedSets</dd></div>
                         <div><dt>Active time</dt><dd>@FormatDuration(result.TotalDurationSeconds)</dd></div>
-                        <div><dt>Volume</dt><dd>@result.TotalVolumeKg.ToString("0.##") kg</dd></div>
+                        <div><dt>Volume</dt><dd>@settings.DisplayWeight(result.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
                     </dl>
+                    <WorkoutHighlight Summary="result" Settings="settings" />
                 }
                 else
                 {
@@ -187,7 +189,7 @@
                     <label><input type="checkbox" class="form-check-input" @bind="autoRest" /> Start a rest timer after recording a set</label>
                     @if (restDeadline is { } deadline)
                     {
-                        <WorkoutRestTimer @key="deadline" Deadline="deadline" OnDismiss="() => restDeadline = null" />
+                        <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings" OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
                     }
                 </div>
             }
@@ -247,6 +249,10 @@
                         {
                             <p class="workout-note-text">@exercise.Notes</p>
                         }
+                        @if (exercise.Status == "InProgress")
+                        {
+                            <PreviousExerciseSet @key="exercise.Id" ExerciseId="exercise.ExerciseId" Settings="settings" />
+                        }
                         @foreach (var set in exercise.Sets)
                         {
                             <div class="workout-set" @key="set.Id">
@@ -268,7 +274,7 @@
                                     <form class="workout-set-inputs workout-set-entry" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
                                         <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
                                             <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
-                                            <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step="0.001" @bind="draft.Weight" /></label>
+                                            <label>Weight (@settings.WeightUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step="0.001" @bind="draft.Weight" /></label>
                                             <label>Duration (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Duration" /></label>
                                             <div class="workout-set-tools">
                                                 <button type="submit" class="btn btn-primary workout-icon"
@@ -307,7 +313,7 @@
                                                             </select>
                                                         </label>
                                                     }
-                                                    <label>Distance (m) <input class="form-control" type="number" min="0" max="500000" step="0.01" @bind="draft.Distance" /></label>
+                                                    <label>Distance (@settings.DistanceUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayDistance(500000)" step="any" @bind="draft.Distance" /></label>
                                                     <label>Rest (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Rest" /></label>
                                                     <label>RPE (1–10) <input class="form-control" type="number" min="1" max="10" step="0.1" @bind="draft.Rpe" /></label>
                                                     <label class="set-notes">Set notes <input class="form-control" maxlength="1000" @bind="draft.Notes" /></label>
@@ -320,9 +326,9 @@
                                 {
                                     <span class="member-status" data-status="@set.Status">@StatusLabel(set.Status)</span>
                                     @if (set.ActualReps is int reps) { <span class="workout-set-metric"><span>Reps</span> <strong>@reps</strong></span> }
-                                    @if (set.ActualWeightKg is decimal weight) { <span class="workout-set-metric"><span>Weight</span> <strong>@weight.ToString("0.###") kg</strong></span> }
+                                    @if (set.ActualWeightKg is decimal weight) { <span class="workout-set-metric"><span>Weight</span> <strong>@settings.DisplayWeight(weight).ToString("0.###") @settings.WeightUnit</strong></span> }
                                     @if (set.ActualDurationSeconds is int duration) { <span class="workout-set-metric"><span>Duration</span> <strong>@duration s</strong></span> }
-                                    @if (set.ActualDistanceMeters is decimal distance) { <span>@distance.ToString("0.##") m</span> }
+                                    @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.DisplayDistance(distance).ToString("0.######") @settings.DistanceUnit</span> }
                                     @if (set.ActualRestSeconds is int rest) { <span>@rest s rest</span> }
                                     @if (set.Rpe is decimal rpe) { <span>RPE @rpe.ToString("0.#")</span> }
                                     @if (!string.IsNullOrWhiteSpace(set.Notes)) { <span class="workout-note-text">@set.Notes</span> }
@@ -479,12 +485,14 @@
     private bool busy;
     private bool signedIn;
     private bool confirmCancel, autoRest;
+    private MemberAppSettings settings = new();
     private DateTimeOffset? restDeadline;
     private readonly Dictionary<Guid, string> lastSetMessages = new();
     private Guid selectedDay;
     private Guid selectedAssignmentId;
     private List<MemberTrainingPlan> trainingPlans = [];
     [SupplyParameterFromQuery(Name = "plan")] public Guid? RequestedPlan { get; set; }
+    [SupplyParameterFromQuery(Name = "day")] public Guid? RequestedDay { get; set; }
     private MemberWorkoutPlanDetailResponse? plan;
     private WorkoutSessionDetailResponse? session;
     private WorkoutSessionSummaryResponse? summary;
@@ -506,7 +514,11 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
-            if (signedIn) await LoadAsync();
+            if (signedIn)
+            {
+                await LoadSettingsAsync();
+                await LoadAsync();
+            }
         });
         ready = true;
         StateHasChanged();
@@ -518,8 +530,17 @@
         password = "";
         await Api.SignInAsync(login);
         signedIn = true;
+        await LoadSettingsAsync();
         await LoadAsync();
     });
+
+    private async Task LoadSettingsAsync()
+    {
+        try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { settings = new(); }
+        autoRest = settings.AutoRestTimer;
+    }
 
     private async Task ClearSignInAsync()
     {
@@ -564,7 +585,8 @@
             HttpMethod.Get, $"api/member/workout-plans/training/{assignmentId}");
         selectedAssignmentId = assignmentId;
         plan = selected;
-        selectedDay = plan?.Days.OrderBy(x => x.DayNumber).FirstOrDefault(x => !x.IsRestDay)?.Id
+        selectedDay = plan?.Days.FirstOrDefault(day => day.Id == RequestedDay && !day.IsRestDay)?.Id
+            ?? plan?.Days.OrderBy(x => x.DayNumber).FirstOrDefault(x => !x.IsRestDay)?.Id
             ?? plan?.Days.FirstOrDefault()?.Id ?? Guid.Empty;
     }
 
@@ -642,7 +664,7 @@
             return;
         }
         draft.Reps = values.Reps;
-        draft.Weight = values.WeightKg;
+        draft.Weight = values.WeightKg is decimal weight ? settings.DisplayWeight(weight) : null;
         draft.Duration = values.DurationSeconds;
         lastSetMessages[setId] = "Last set copied.";
     });
@@ -657,9 +679,9 @@
                 RowVersion = current.Session.RowVersion,
                 SetType = draft.SetType,
                 ActualReps = draft.Reps,
-                ActualWeightKg = draft.Weight,
+                ActualWeightKg = draft.Weight is decimal weight ? settings.WeightInKg(weight) : null,
                 ActualDurationSeconds = draft.Duration,
-                ActualDistanceMeters = draft.Distance,
+                ActualDistanceMeters = draft.Distance is decimal distance ? settings.DistanceInMetres(distance) : null,
                 ActualRestSeconds = draft.Rest,
                 Rpe = draft.Rpe,
                 Notes = draft.Notes
@@ -670,16 +692,16 @@
         {
             RowVersion = current.Session.RowVersion,
             ActualReps = draft.Reps,
-            ActualWeightKg = draft.Weight,
+            ActualWeightKg = draft.Weight is decimal weight ? settings.WeightInKg(weight) : null,
             ActualDurationSeconds = draft.Duration,
-            ActualDistanceMeters = draft.Distance,
+            ActualDistanceMeters = draft.Distance is decimal distance ? settings.DistanceInMetres(distance) : null,
             ActualRestSeconds = draft.Rest,
             Rpe = draft.Rpe,
             Notes = draft.Notes
         }, setId, afterSave: () =>
         {
             var seconds = draft.Rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
-            if (autoRest && seconds > 0) restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds);
+            if (autoRest) restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds > 0 ? seconds : settings.DefaultRestSeconds);
         });
     }
 
@@ -770,8 +792,8 @@
     {
         if (!drafts.TryGetValue(set.Id, out var draft))
         {
-            draft = new SetDraft { Reps = set.ActualReps, Weight = set.ActualWeightKg,
-                Duration = set.ActualDurationSeconds, Distance = set.ActualDistanceMeters,
+            draft = new SetDraft { Reps = set.ActualReps, Weight = set.ActualWeightKg is decimal weight ? settings.DisplayWeight(weight) : null,
+                Duration = set.ActualDurationSeconds, Distance = set.ActualDistanceMeters is decimal distance ? settings.DisplayDistance(distance) : null,
                 Rest = set.ActualRestSeconds, Rpe = set.Rpe, Notes = set.Notes, SetType = set.SetType };
             drafts.Add(set.Id, draft);
         }

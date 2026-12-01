@@ -23,6 +23,14 @@
     }
     else if (history is { } assignments)
     {
+        @if (active is { } scheduledPlan)
+        {
+            <MemberWorkoutSchedule AssignmentId="scheduledPlan.Assignment.Id" PlanName="scheduledPlan.Assignment.WorkoutPlanName" @key="scheduledPlan.Assignment.Id" />
+        }
+        else if (trainingPlans.Count == 0)
+        {
+            <p class="catalog-meta">Save a workout plan to set up a training schedule.</p>
+        }
         <nav class="catalog-actions mb-3" aria-label="Create a training plan">
             <a class="btn @(Mode is not ("custom" or "trainer") ? "btn-primary" : "btn-outline-primary")" href="workout/plans">Approved templates</a>
             <a class="btn @(Mode == "custom" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=custom">Create my own training plan</a>
@@ -43,7 +51,10 @@
             <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
-                        <h2>@plan.Assignment.WorkoutPlanName</h2>
+                        <div class="plan-record-heading">
+                            <h2>@plan.Assignment.WorkoutPlanName</h2>
+                            <PlanRecordsLink AssignmentId="plan.Assignment.Id" />
+                        </div>
                         <p class="catalog-meta">Current plan · Version @plan.Assignment.VersionNumber</p>
                     </div>
                     <a class="btn btn-primary" href="workout">Go to workout</a>
@@ -98,7 +109,14 @@
         @foreach (var saved in trainingPlans)
         {
             <article class="catalog-card member-panel catalog-row" @key="saved.AssignmentId">
-                <div><h3>@saved.Name</h3><p class="catalog-meta">Starts @saved.StartDate.ToString("d MMM yyyy")</p></div>
+                <div>
+                    <div class="plan-record-heading"><h3>@saved.Name</h3><PlanRecordsLink AssignmentId="saved.AssignmentId" /></div>
+                    <p class="catalog-meta">Starts @saved.StartDate.ToString("d MMM yyyy")</p>
+                    @if (active?.Assignment.Id != saved.AssignmentId)
+                    {
+                        <MemberWorkoutSchedule AssignmentId="saved.AssignmentId" />
+                    }
+                </div>
                 <a class="btn btn-outline-primary" href="@($"workout?plan={saved.AssignmentId}")">Train with this plan</a>
             </article>
         }

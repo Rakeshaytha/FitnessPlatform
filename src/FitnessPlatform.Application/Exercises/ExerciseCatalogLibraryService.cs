@@ -82,9 +82,17 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         Guid? userId,
         int? page,
         int? pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? bodyPart = null)
     {
         var query = AvailableExercises;
+        if (!string.IsNullOrWhiteSpace(bodyPart))
+        {
+            var groups = ExerciseBodyRegion.MuscleGroups(bodyPart);
+            if (groups.Length == 0)
+                return ExerciseCatalogResult.BadRequest("Choose a valid body part.");
+            query = query.Where(exercise => groups.Contains(exercise.MuscleGroup.Trim().ToLower()));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -124,7 +132,8 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             var trainingLocationText = trainingLocation.Trim();
 
             query = query.Where(x =>
-                x.TrainingLocation == trainingLocationText);
+                x.TrainingLocation == trainingLocationText ||
+                (x.TrainingLocation == "Mixed" && (trainingLocationText == "Home" || trainingLocationText == "Gym")));
         }
 
         if (!string.IsNullOrWhiteSpace(exerciseType))

@@ -1,0 +1,16 @@
+@using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
+
+@if (Summary?.Improvement is { } improvement)
+{
+    <div class="alert alert-success">
+        <strong>Personal best at this weight</strong>
+        <div>@Settings.DescribeImprovement(improvement)</div>
+    </div>
+}
+<a class="btn btn-outline-primary me-2" href="workout/analytics">View analytics</a>
+
+@code {
+    [Parameter] public MemberAppSettings Settings { get; set; } = new();
+    [Parameter] public WorkoutSessionSummaryResponse? Summary { get; set; }
+}

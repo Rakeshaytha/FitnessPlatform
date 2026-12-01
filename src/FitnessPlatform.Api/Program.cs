@@ -22,6 +22,8 @@ builder.Services.AddScoped<IExerciseCatalogStore, ExerciseCatalogStore>();
 builder.Services.AddScoped<ExerciseCatalogAdminService>();
 builder.Services.AddScoped<ExerciseCatalogLibraryService>();
 builder.Services.AddScoped<IMemberTrainingPlanStore, MemberTrainingPlanStore>();
+builder.Services.AddScoped<IAppPreferenceStore, AppPreferenceStore>();
+builder.Services.AddScoped<WorkoutSchedulingService>();
 builder.Services.AddScoped<MemberTrainingPlanService>();
 builder.Services.AddScoped<IDietPlanStore, DietPlanStore>();
 builder.Services.AddScoped<DietPlanningService>();
@@ -279,6 +281,7 @@ app.MapAuthEndpoints();
 app.MapExerciseLibraryEndpoints();
 app.MapWorkoutPlanEndpoints();
 app.MapMemberWorkoutPlanAssignmentEndpoints();
+app.MapMemberAppSettings();
 // Register member workout execution endpoints.
 app.MapWorkoutSessionEndpoints();
 

@@ -1,0 +1,353 @@
+@page "/workout/analytics"
+@page "/profile/records"
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Net
+@using System.Text.Json
+@using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>@PageHeading | RepPath Beta 2.0</PageTitle>
+
+<section class="member-workspace analytics">
+    @if (ProfileRecords)
+    {
+        <h1 class="member-page-title">My profile</h1>
+        <MemberSectionNav Current="stats" Profile="true" />
+        <div class="catalog-actions mb-3">
+            <h2 class="member-subpage-title">Personal records</h2>
+            <a class="btn btn-outline-primary" href="workout/records">Detailed exercise records</a>
+        </div>
+    }
+    else
+    {
+        <h1 class="member-page-title">@PageHeading</h1>
+    }
+    @if (AssignmentId.HasValue)
+    {
+        <a class="btn btn-outline-primary mb-3" href="workout/plans">Back to workout plans</a>
+    }
+    @if (!ProfileRecords)
+    {
+        <MemberSectionNav Current="analytics" />
+    }
+    @if (!ready)
+    {
+        <p role="status">Loading workout analytics…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in</a> to see your workout analytics.</p>
+    }
+    else
+    {
+        @if (!RecordsView)
+        {
+            <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
+                @foreach (var choice in Enum.GetValues<WorkoutAnalyticsGrouping>())
+                {
+                    <button type="button" class="btn @(choice == grouping ? "btn-primary" : "btn-outline-primary")"
+                            aria-pressed="@(choice == grouping ? "true" : "false")" disabled="@busy"
+                            @onclick="() => SelectGroupingAsync(choice)">@Name(choice)</button>
+                }
+            </div>
+        }
+        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
+            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
+            <label>Interval
+                <select class="form-select" @bind="interval">
+                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
+                    {
+                        <option value="@choice">@choice</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
+        </form>
+
+        @if (busy) { <p role="status">Loading workout analytics…</p> }
+        @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+        @if (report is { } result)
+        {
+            @if (result.Series.Count == 0)
+            {
+                <p class="member-panel">No completed working sets in this date range.</p>
+            }
+            else
+            {
+                <section class="analytics-summary" aria-label="Totals for the selected date range">
+                    <div><span>Training days</span><strong>@result.Totals.TrainingDays</strong></div>
+                    <div><span>Exercises completed</span><strong>@result.Totals.ExercisesPerformed</strong></div>
+                    <div><span>Workouts</span><strong>@result.Totals.Workouts</strong></div>
+                    <div><span>Working sets</span><strong>@result.Totals.Sets</strong></div>
+                    <div><span>Reps</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Reps)</strong></div>
+                    <div><span>Training volume</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Volume)</strong></div>
+                </section>
+                <section class="member-panel analytics-trend @(RecordsView && seriesKey != "all" ? "analytics-strength" : "")">
+                    <h2>@(RecordsView ? seriesKey == "all" ? "Activity over time" : "Weight and rep progress" : "Progress over time")</h2>
+                    <div class="analytics-filters">
+                        <label>Series
+                            <select class="form-select" @bind="seriesKey" @bind:after="ChangeSeries">
+                                @foreach (var series in ChartSeries(result))
+                                {
+                                    <option value="@series.Key">@series.Label</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Metric
+                            <select class="form-select" @bind="metric" @bind:after="ResetPeriod">
+                                @foreach (var choice in MetricOptions())
+                                {
+                                    <option value="@choice">@Name(choice)</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    @if (ChartSeries(result).FirstOrDefault(item => item.Key == seriesKey) is { } selected)
+                    {
+                        var values = selected.Points.Where(point => point.Totals.Value(metric).HasValue).ToList();
+                        if (values.Count == 0)
+                        {
+                            <p>No measurements recorded for this metric.</p>
+                        }
+                        else
+                        {
+                            var scale = Math.Max(1m, values.Max(point => point.Totals.Value(metric)!.Value));
+                            var peak = values.MaxBy(point => point.Totals.Value(metric))!;
+                            var current = values.FirstOrDefault(point => point.PeriodStart == selectedPeriod) ?? values[^1];
+                            <div class="analytics-readout">
+                                <div aria-live="polite"><span>@current.PeriodStart.ToString("d MMM yyyy")</span><strong>@Format(current.Totals, metric)</strong></div>
+                                <div><span>Highest period</span><strong>@Format(peak.Totals, metric)</strong></div>
+                            </div>
+                            <div class="analytics-plot">
+                                <div class="analytics-axis" aria-hidden="true"><span>@settings.DisplayMetric(scale, metric).ToString("0.##")</span><span>@settings.DisplayMetric(scale / 2, metric).ToString("0.##")</span><span>0</span></div>
+                                <div class="analytics-scroll">
+                                    <ol class="analytics-columns" style="--plot-width: @(values.Count * 44)px" aria-label="@($"{Name(metric)} by {result.Interval.ToString().ToLowerInvariant()}, oldest first")">
+                                        @foreach (var point in values)
+                                        {
+                                            var caption = $"{point.PeriodStart:d MMM yyyy} · {Format(point.Totals, metric)}";
+                                            var isSelected = point.PeriodStart == current.PeriodStart;
+                                            <li>
+                                                <button type="button" class="analytics-column" title="@caption" aria-label="@caption"
+                                                        aria-pressed="@(isSelected ? "true" : "false")" @onclick="() => selectedPeriod = point.PeriodStart">
+                                                    <span class="analytics-fill" style="--height: @Percent(point.Totals.Value(metric), scale)%"></span>
+                                                </button>
+                                                <span aria-hidden="true">@point.PeriodStart.ToString("d MMM")</span>
+                                            </li>
+                                        }
+                                    </ol>
+                                </div>
+                            </div>
+                        }
+                    }
+                </section>
+                @if (result.Series.Count > 1)
+                {
+                    <section class="member-panel">
+                        <h2>Compare groups</h2>
+                        <p class="analytics-caption">@Name(metric)</p>
+                        @{ var max = Math.Max(1m, result.Series.Max(item => item.Totals.Value(metric) ?? 0)); }
+                        <ol class="analytics-ranking">
+                            @foreach (var series in result.Series.OrderByDescending(item => item.Totals.Value(metric)))
+                            {
+                                <li>
+                                    <button type="button" aria-pressed="@(series.Key == seriesKey ? "true" : "false")"
+                                            @onclick="() => { seriesKey = series.Key; ChangeSeries(); }">
+                                        <span>@series.Label</span><strong>@Format(series.Totals, metric)</strong>
+                                        <span class="analytics-rail" aria-hidden="true"><span style="width: @Percent(series.Totals.Value(metric), max)%"></span></span>
+                                    </button>
+                                </li>
+                            }
+                        </ol>
+                    </section>
+                }
+            }
+            @if (result.PlanAdherence.Count > 0)
+            {
+                <section class="member-panel plan-follow-through">
+                    <h2>Plan follow-through</h2>
+                    <p>Weekly targets count full plan weeks that have ended. Each training day counts once toward its week.</p>
+                    <div class="analytics-summary">
+                        @foreach (var plan in result.PlanAdherence)
+                        {
+                            <div>
+                                <h3>@plan.PlanName</h3>
+                                <p>Started @plan.StartDate.ToString("d MMM yyyy") · @plan.DaysPerWeek target days/week</p>
+                                @if (plan.CurrentWeekTarget is int weeklyTarget)
+                                {
+                                    <p><strong>@plan.CurrentWeekCompleted of @weeklyTarget planned workouts complete this plan week</strong></p>
+                                    <progress value="@Math.Min(plan.CurrentWeekCompleted, weeklyTarget)" max="@weeklyTarget" aria-label="Current plan week"></progress>
+                                }
+                                @if (plan.TargetPercent is int percent)
+                                {
+                                    <strong>@percent% of target</strong>
+                                    <progress value="@plan.CreditedDays" max="@plan.TargetDays" aria-label="Weekly training-day target"></progress>
+                                    <p>@plan.CreditedDays of @plan.TargetDays target days met</p>
+                                }
+                                else
+                                {
+                                    <p>Progress toward the weekly target appears after a full plan week ends.</p>
+                                }
+                                <p>@plan.LoggedTrainingDays training days logged in this range</p>
+                                @if (plan.PlannedExercises > 0)
+                                {
+                                    <p>@plan.CompletedExercises of @plan.PlannedExercises exercises completed in finished workouts</p>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery] public Guid? AssignmentId { get; set; }
+    [SupplyParameterFromQuery] public bool Records { get; set; }
+    private bool ProfileRecords => string.Equals(Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/'),
+        "profile/records", StringComparison.OrdinalIgnoreCase);
+    private bool RecordsView => Records || ProfileRecords || AssignmentId.HasValue;
+    private string PageHeading => AssignmentId.HasValue ? "Plan personal records" : RecordsView ? "Personal records" : "Workout analytics";
+
+    private DateOnly from = DateOnly.FromDateTime(DateTime.Today.AddDays(-83));
+    private DateOnly to = DateOnly.FromDateTime(DateTime.Today);
+    private WorkoutAnalyticsGrouping grouping;
+    private WorkoutAnalyticsInterval interval = WorkoutAnalyticsInterval.Week;
+    private WorkoutAnalyticsMetric metric = WorkoutAnalyticsMetric.Volume;
+    private WorkoutAnalyticsResponse? report;
+    private string? seriesKey;
+    private DateOnly? selectedPeriod;
+    private string? error;
+    private bool ready;
+    private MemberAppSettings settings = new();
+    private bool signedIn;
+    private bool busy;
+
+    private (Guid? Assignment, bool Records)? displayedScope;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var scope = (AssignmentId, RecordsView);
+        if (displayedScope == scope)
+            return;
+
+        displayedScope = scope;
+        interval = RecordsView ? WorkoutAnalyticsInterval.Month : WorkoutAnalyticsInterval.Week;
+        metric = RecordsView ? WorkoutAnalyticsMetric.TrainingDays : WorkoutAnalyticsMetric.Volume;
+        if (ready && signedIn)
+            await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        signedIn = await Api.RestoreAsync();
+        ready = true;
+        if (signedIn)
+        {
+            try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+            catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
+            await LoadAsync();
+        }
+        StateHasChanged();
+    }
+
+    private Task SelectGroupingAsync(WorkoutAnalyticsGrouping choice)
+    {
+        if (choice == grouping)
+            return Task.CompletedTask;
+        grouping = choice;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (busy) return;
+        error = null;
+        report = null;
+        ResetPeriod();
+        if (from > to || to.DayNumber - from.DayNumber > 365)
+        {
+            error = "Choose a date range of up to 366 days.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var reportGrouping = RecordsView ? WorkoutAnalyticsGrouping.Exercise : grouping;
+            var path = FormattableString.Invariant(
+                $"api/member/workout-sessions/analytics?fromDate={from:yyyy-MM-dd}&toDate={to:yyyy-MM-dd}&grouping={reportGrouping}&interval={interval}");
+            if (AssignmentId is Guid assignment)
+                path += $"&assignmentId={assignment}";
+            report = await Api.SendAsync<WorkoutAnalyticsResponse>(HttpMethod.Get, path);
+            seriesKey = report is null ? null : ChartSeries(report).FirstOrDefault()?.Key;
+            ChangeSeries();
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.NotFound)
+        {
+            error = AssignmentId.HasValue ? "This workout plan could not be found." : "Set up your member profile before viewing workout analytics.";
+        }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or JsonException or OperationCanceledException)
+        {
+            error = "Could not load workout analytics. Try applying the filters again.";
+        }
+        finally { busy = false; }
+    }
+
+    private static string Name(WorkoutAnalyticsGrouping choice) => choice switch
+    {
+        WorkoutAnalyticsGrouping.Plan => "Workout plan",
+        WorkoutAnalyticsGrouping.MuscleGroup => "Muscle group",
+        WorkoutAnalyticsGrouping.BodyPart => "Body part",
+        WorkoutAnalyticsGrouping.Weekday => "Day of week",
+        WorkoutAnalyticsGrouping.Source => "Logging source",
+        _ => choice.ToString()
+    };
+
+    private string Name(WorkoutAnalyticsMetric choice) => choice switch
+    {
+        WorkoutAnalyticsMetric.Sets => "Working sets",
+        WorkoutAnalyticsMetric.TrainingDays => "Training days",
+        WorkoutAnalyticsMetric.ExercisesPerformed => "Exercises completed",
+        WorkoutAnalyticsMetric.PeakReps => "Most reps in a set",
+        WorkoutAnalyticsMetric.Volume => $"Training volume ({settings.WeightUnit})",
+        WorkoutAnalyticsMetric.PeakWeight => $"Heaviest set ({settings.WeightUnit})",
+        WorkoutAnalyticsMetric.ExerciseTime => "Recorded exercise time (sec)",
+        _ => choice.ToString()
+    };
+
+    private IEnumerable<WorkoutAnalyticsSeries> ChartSeries(WorkoutAnalyticsResponse source) =>
+        RecordsView ? source.Series.Prepend(new WorkoutAnalyticsSeries("all", "Training activity", source.Totals, source.OverallPoints)) : source.Series;
+
+    private IEnumerable<WorkoutAnalyticsMetric> MetricOptions() => !RecordsView ? Enum.GetValues<WorkoutAnalyticsMetric>() :
+        seriesKey == "all"
+            ? new[] { WorkoutAnalyticsMetric.TrainingDays, WorkoutAnalyticsMetric.ExercisesPerformed }
+            : new[] { WorkoutAnalyticsMetric.PeakWeight, WorkoutAnalyticsMetric.PeakReps };
+
+    private void ChangeSeries()
+    {
+        ResetPeriod();
+        var options = MetricOptions();
+        if (!options.Contains(metric))
+            metric = options.First();
+    }
+
+    private void ResetPeriod() => selectedPeriod = null;
+
+    private static string Percent(decimal? value, decimal scale) =>
+        ((value ?? 0) * 100 / scale).ToString("0.###", CultureInfo.InvariantCulture);
+
+    private string Format(WorkoutAnalyticsTotals totals, WorkoutAnalyticsMetric choice) =>
+        totals.Value(choice) is decimal value
+            ? $"{settings.DisplayMetric(value, choice):#,0.##}{(choice is WorkoutAnalyticsMetric.Volume or WorkoutAnalyticsMetric.PeakWeight ? $" {settings.WeightUnit}" : choice == WorkoutAnalyticsMetric.ExerciseTime ? " sec" : "")}"
+            : "—";
+}

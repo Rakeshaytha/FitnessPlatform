@@ -29,6 +29,14 @@ public static partial class WorkoutSessionEndpoints
             (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct)).ToHttpResult())
             .WithName("GetWorkoutExerciseTrend");
 
+        memberGroup.MapGet("/analytics", async (DateOnly? fromDate, DateOnly? toDate,
+            WorkoutAnalyticsGrouping? grouping, WorkoutAnalyticsInterval? interval, Guid? assignmentId, HttpContext http,
+            WorkoutSessionReports reports, CancellationToken ct) =>
+            (await reports.GetAnalyticsAsync(GetAuthenticatedUserId(http), fromDate, toDate,
+                grouping ?? WorkoutAnalyticsGrouping.Overall, interval ?? WorkoutAnalyticsInterval.Week, assignmentId, ct)).ToHttpResult())
+            .WithName("GetWorkoutAnalytics")
+            .Produces<WorkoutAnalyticsResponse>();
+
         memberGroup.MapGet("/history", GetWorkoutSessionHistoryAsync)
             .WithName("GetWorkoutSessionHistory")
             .Produces<WorkoutSessionHistoryResponse>()

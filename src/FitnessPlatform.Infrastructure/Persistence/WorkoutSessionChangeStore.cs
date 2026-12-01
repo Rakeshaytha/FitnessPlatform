@@ -112,6 +112,16 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             .Include(x => x.Sets)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<List<WorkoutRepBenchmark>> ReadRepBenchmarksAsync(Guid profileId, Guid[] exerciseIds, DateTime before, CancellationToken ct) =>
+        CompletedExerciseHistory(profileId)
+            .Where(exercise => exerciseIds.Contains(exercise.ExerciseId) && exercise.WorkoutSession.CompletedAtUtc < before)
+            .SelectMany(exercise => exercise.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed &&
+                set.SetType == WorkoutSessionSetTypes.Working && set.ActualReps > 0 && set.ActualWeightKg != null))
+            .GroupBy(set => new { set.WorkoutSessionExercise.ExerciseId, set.ActualWeightKg })
+            .Select(group => new WorkoutRepBenchmark(group.Key.ExerciseId, group.Key.ActualWeightKg!.Value,
+                group.Max(set => set.ActualReps)!.Value))
+            .ToListAsync(ct);
+
     public Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct) =>
         CompletedExerciseHistory(profileId).Where(item => item.ExerciseId == exerciseId)
             .SelectMany(item => item.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed))
@@ -120,6 +130,32 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             .Take(50)
             .Select(set => new WorkoutExerciseTrendPoint(set.WorkoutSessionExercise.WorkoutSession.WorkoutDate,
                 set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, set.WorkoutSessionExercise.WorkoutPlanExerciseId != null))
+            .ToListAsync(ct);
+
+    public Task<List<WorkoutAnalyticsSet>> ReadAnalyticsAsync(Guid profileId, DateOnly from, DateOnly to, Guid? assignmentId, CancellationToken ct) =>
+        CompletedExerciseHistory(profileId)
+            .Where(exercise => exercise.WorkoutSession.WorkoutDate >= from && exercise.WorkoutSession.WorkoutDate <= to &&
+                (!assignmentId.HasValue || exercise.WorkoutSession.MemberWorkoutPlanAssignmentId == assignmentId))
+            .SelectMany(exercise => exercise.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed &&
+                set.SetType == WorkoutSessionSetTypes.Working), (exercise, set) => new WorkoutAnalyticsSet(
+                exercise.WorkoutSessionId, exercise.Id, exercise.WorkoutSession.WorkoutDate, exercise.WorkoutSession.WorkoutPlanId,
+                exercise.WorkoutSession.WorkoutPlanName, exercise.ExerciseId, exercise.ExerciseName, exercise.MuscleGroup,
+                exercise.Equipment, set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds))
+            .ToListAsync(ct);
+
+    public Task<List<AnalyticsAssignment>> ReadAnalyticsAssignmentsAsync(Guid profileId, DateOnly to, CancellationToken ct) =>
+        db.MemberWorkoutPlanAssignments.AsNoTracking()
+            .Where(item => item.UserProfileId == profileId && item.StartDate <= to)
+            .Select(item => new AnalyticsAssignment(item.Id, item.WorkoutPlan.Name, item.StartDate, item.EndDate,
+                item.WorkoutPlan.DaysPerWeek, item.WorkoutPlan.DurationWeeks))
+            .ToListAsync(ct);
+
+    public Task<List<AnalyticsPlanSession>> ReadAnalyticsPlanSessionsAsync(Guid profileId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        db.WorkoutSessions.AsNoTracking().Where(session => session.UserProfileId == profileId &&
+            session.MemberWorkoutPlanAssignmentId.HasValue && session.Status == WorkoutSessionStatuses.Completed &&
+            session.WorkoutDate >= from && session.WorkoutDate <= to)
+            .Select(session => new AnalyticsPlanSession(session.MemberWorkoutPlanAssignmentId!.Value, session.WorkoutDate,
+                session.Exercises.Count(), session.Exercises.Count(exercise => exercise.Status == WorkoutSessionExerciseStatuses.Completed)))
             .ToListAsync(ct);
 
     private IQueryable<WorkoutSessionExercise> CompletedExerciseHistory(Guid profileId) =>

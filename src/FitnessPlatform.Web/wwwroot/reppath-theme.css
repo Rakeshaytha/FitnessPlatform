@@ -1,0 +1,61 @@
+:root {
+    --rep-ink: #16304b;
+    --rep-navy: #122b45;
+    --rep-primary: #185784;
+    --rep-primary-hover: #124367;
+    --rep-canvas: #f5f8fc;
+    --rep-panel: #fff;
+    --rep-line: #cbdbea;
+    --rep-tint: #eaf3fb;
+    --rep-focus: #3379ad;
+}
+
+body {
+    background: var(--rep-canvas);
+    color: var(--rep-ink);
+}
+
+a, .btn-link {
+    color: var(--rep-primary);
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--rep-primary);
+    --bs-btn-border-color: var(--rep-primary);
+    --bs-btn-hover-bg: var(--rep-primary-hover);
+    --bs-btn-hover-border-color: var(--rep-primary-hover);
+    --bs-btn-active-bg: var(--rep-primary-hover);
+    --bs-btn-active-border-color: var(--rep-primary-hover);
+    --bs-btn-disabled-bg: var(--rep-primary);
+    --bs-btn-disabled-border-color: var(--rep-primary);
+    background-color: var(--bs-btn-bg);
+    border-color: var(--bs-btn-border-color);
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--rep-primary);
+    --bs-btn-border-color: var(--rep-primary);
+    --bs-btn-hover-bg: var(--rep-primary);
+    --bs-btn-hover-border-color: var(--rep-primary);
+    --bs-btn-active-bg: var(--rep-primary-hover);
+    --bs-btn-active-border-color: var(--rep-primary-hover);
+}
+
+.member-panel.member-panel {
+    border-color: var(--rep-line);
+}
+
+.member-section-nav {
+    background: var(--rep-tint);
+    border-color: var(--rep-line);
+}
+
+.member-section-nav .member-section-link[aria-current="page"] {
+    background: var(--rep-primary);
+    color: #fff;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--rep-focus);
+    outline-offset: 2px;
+}

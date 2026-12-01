@@ -1,0 +1,142 @@
+@using FitnessPlatform.Contracts.WorkoutPlans
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+@if (schedule?.Policy.Enabled == true)
+{
+    <section class="member-panel mt-3">
+        <h3>Training schedule</h3>
+        @if (!string.IsNullOrWhiteSpace(PlanName)) { <p class="catalog-meta">@PlanName</p> }
+        @if (schedule.TrainingDays.Length == 0)
+        {
+            @if (schedule.Policy.AllowSuggested && schedule.SuggestedDays.Length > 0)
+            {
+                <p>Suggested weekdays · @string.Join(", ", schedule.SuggestedDays)</p>
+                <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => SetupAsync(true)">Use suggested days</button>
+            }
+            @if (schedule.Policy.AllowManual && schedule.SuggestedDays.Length > 0)
+            {
+                <fieldset disabled="@busy">
+                    <legend class="h5">Choose @schedule.SuggestedDays.Length training weekdays</legend>
+                    @foreach (var day in Enum.GetValues<DayOfWeek>())
+                    {
+                        <label class="me-3"><input type="checkbox" checked="@days.Contains(day)" @onchange="args => Pick(day, args)" /> @day</label>
+                    }
+                </fieldset>
+                <button type="button" class="btn btn-primary" disabled="@(busy || days.Count != schedule.SuggestedDays.Length)" @onclick="() => SetupAsync(false)">Save weekdays</button>
+            }
+            @if (schedule.SuggestedDays.Length == 0) { <p>This plan needs between one and seven training days to use a weekly schedule.</p> }
+        }
+        else
+        {
+            <p>@string.Join(", ", schedule.TrainingDays)</p>
+            @if (schedule.Workouts.Count == 0) { <p>No workouts in this schedule window.</p> }
+            <ul class="list-unstyled">
+                @foreach (var workout in schedule.Workouts)
+                {
+                    <li class="my-2" @key="(workout.DayId, workout.OriginalDate)">
+                        <strong>@workout.Name</strong> · @workout.Date.ToString("ddd, d MMM") · @workout.Status
+                        @if (workout.Date != workout.OriginalDate) { <span> · moved from @workout.OriginalDate.ToString("d MMM")</span> }
+                        @if (workout.Status == "Scheduled" && workout.Date == schedule.Today)
+                        {
+                            <a class="btn btn-sm btn-primary" href="@($"workout?plan={AssignmentId}&day={workout.DayId}")">Start workout</a>
+                        }
+                        @if (workout.Status != "Completed" && schedule.Today <= schedule.EndDate)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => SelectMove(workout)">Move workout</button>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (moving is not null)
+            {
+                <label>New date for @moving.Name
+                    <input type="date" class="form-control" @bind="newDate" min="@schedule.Today.ToString("yyyy-MM-dd")" max="@schedule.EndDate.ToString("yyyy-MM-dd")" />
+                </label>
+                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="MoveAsync">Save new date</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => moving = null">Cancel</button>
+            }
+        }
+        <p role="status">@notice</p>
+    </section>
+}
+else
+{
+    <section class="member-panel mb-3" aria-label="Training schedule">
+        <h3>Training schedule</h3>
+        @if (busy)
+        {
+            <p role="status">Loading the training schedule…</p>
+        }
+        else if (schedule is null)
+        {
+            <p role="status">@(notice ?? "The schedule is unavailable for this plan.")</p>
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => RunAsync(LoadAsync)">Retry</button>
+        }
+        else
+        {
+            <p>Scheduling is currently disabled.</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid AssignmentId { get; set; }
+    [Parameter] public string? PlanName { get; set; }
+    private WorkoutScheduleView? schedule;
+    private ScheduledWorkout? moving;
+    private DateOnly newDate;
+    private readonly HashSet<DayOfWeek> days = [];
+    private bool busy;
+    private string? notice;
+    private string Route => $"api/member/workout-plans/training/{AssignmentId}/schedule";
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+    private async Task LoadAsync()
+    {
+        schedule = await Api.SendAsync<WorkoutScheduleView>(HttpMethod.Get, Route, allowMissing: true);
+        if (schedule is { Policy.AllowSuggested: true, Policy.AllowManual: true, TrainingDays.Length: 0 } && days.Count == 0)
+            days.UnionWith(schedule.SuggestedDays);
+    }
+    private void Pick(DayOfWeek day, ChangeEventArgs args)
+    {
+        if (args.Value is true) days.Add(day);
+        else days.Remove(day);
+    }
+
+    private void SelectMove(ScheduledWorkout workout)
+    {
+        moving = workout;
+        newDate = workout.Date < schedule!.Today ? schedule.Today : workout.Date;
+    }
+
+    private Task SetupAsync(bool suggested) => RunAsync(async () =>
+    {
+        await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+        var zone = await module.InvokeAsync<string>("timeZone");
+        await Api.SendAsync<object>(HttpMethod.Put, Route, new WorkoutScheduleSetup(suggested, days.ToArray(), zone));
+        await LoadAsync();
+        notice = "Training schedule saved.";
+    });
+
+    private Task MoveAsync() => RunAsync(async () =>
+    {
+        if (moving is not { } selected) return;
+        await Api.SendAsync<object>(HttpMethod.Post, Route + "/move", new MoveWorkoutDay(selected.DayId, selected.OriginalDate, newDate));
+        moving = null;
+        await LoadAsync();
+        notice = "Workout moved.";
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        notice = null;
+        try { await action(); }
+        catch (WorkoutApiException issue) { notice = issue.Message; }
+        catch (Exception issue) when (issue is HttpRequestException or TaskCanceledException or JSException)
+        { notice = "Could not update the schedule. Try again."; }
+        finally { busy = false; }
+    }
+}

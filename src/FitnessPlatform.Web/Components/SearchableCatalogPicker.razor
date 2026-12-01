@@ -25,6 +25,10 @@
                 @foreach (var option in choices)
                 {
                     <button type="button" class="catalog-picker-option" @key="option" @onclick="() => ChooseAsync(option)">
+                        @if (Thumbnail?.Invoke(option) is { } image)
+                        {
+                            <img src="@image" alt="" width="48" height="40" loading="lazy" referrerpolicy="no-referrer" />
+                        }
                         <strong>@Name(option)</strong>
                         @if (Detail is not null) { <small>@Detail(option)</small> }
                     </button>
@@ -40,6 +44,7 @@
     [Parameter, EditorRequired] public string EmptyMessage { get; set; } = "";
     [Parameter, EditorRequired] public Func<TOption, string> Name { get; set; } = null!;
     [Parameter] public Func<TOption, string>? Detail { get; set; }
+    [Parameter] public Func<TOption, string?>? Thumbnail { get; set; }
     [Parameter, EditorRequired] public Func<string, Task<IReadOnlyList<TOption>>> Lookup { get; set; } = null!;
     [Parameter] public string SelectedName { get; set; } = "";
     [Parameter] public EventCallback<TOption?> SelectionChanged { get; set; }

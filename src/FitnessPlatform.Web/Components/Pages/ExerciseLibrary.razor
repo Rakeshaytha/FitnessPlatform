@@ -18,18 +18,23 @@
     }
     else
     {
-        <p>Choose a muscle group to find exercises for that part of the body.</p>
-        <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
-            <fieldset class="catalog-grid" disabled="@busy">
-                <label>Search <input class="form-control" type="search" @bind="search" /></label>
+        <form class="exercise-finder" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+            <label class="exercise-finder-search">Search exercises
+                <input class="form-control" type="search" placeholder="Try dumbbell squat" value="@search" @oninput="SearchTypedAsync" />
+            </label>
+            <details class="exercise-finder-filters">
+                <summary>Filters</summary>
+                <fieldset class="catalog-grid" disabled="@busy">
+                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="bodyPart" />
                 <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
                 <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
                 <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
                 <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
                 <label class="form-check"><input class="form-check-input" type="checkbox" @bind="favouritesOnly" /> My favourites only</label>
-                <div class="catalog-actions"><button class="btn btn-primary" type="submit">Search</button></div>
-            </fieldset>
+                <div class="catalog-actions"><button class="btn btn-primary" type="submit">Apply filters</button></div>
+                </fieldset>
+            </details>
         </form>
 
         @if (results is { } exercises)
@@ -63,7 +68,20 @@
                                     <span aria-hidden="true">@(exercise.IsFavourite ? "★" : "☆")</span>
                                 </button>
                             </header>
-                            <LibraryExerciseLog ExerciseId="exercise.Id" ExerciseName="@exercise.Name" />
+                            <div class="exercise-library-actions">
+                                <LibraryExerciseLog ExerciseId="exercise.Id" ExerciseName="@exercise.Name" />
+                                <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
+                                        @onclick="() => ToggleProgress(exercise.Id)">
+                                    <span aria-hidden="true">↗</span> Exercise progress
+                                </button>
+                            </div>
+                            @if (openProgress.Contains(exercise.Id))
+                            {
+                                <section class="exercise-content-card exercise-content-progress" aria-label="Exercise progress">
+                                    <h3>Exercise progress</h3>
+                                    <WorkoutExerciseTrends @key="exercise.Id" FixedExerciseId="exercise.Id" />
+                                </section>
+                            }
                             @if (exercise.ExerciseType is not null)
                             {
                                 <p class="catalog-meta">@exercise.ExerciseType @if (exercise.ExerciseSubcategory is not null) { <span>· @exercise.ExerciseSubcategory</span> }</p>
@@ -124,7 +142,16 @@
     private string? error, search;
     private string muscle = "", exerciseType = "", equipment = "", difficulty = "", location = "";
     private string appliedQuery = "";
+    private string bodyPart = "";
+    private int searchRevision;
     private List<ExerciseResponse>? results;
+    private readonly HashSet<Guid> openProgress = [];
+
+    private void ToggleProgress(Guid exerciseId)
+    {
+        if (!openProgress.Add(exerciseId))
+            openProgress.Remove(exerciseId);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -143,10 +170,19 @@
         StateHasChanged();
     }
 
-    private Task SearchAsync() => RunAsync(() => LoadAsync(1, string.Concat(
-        Filter("search", search), Filter("muscleGroup", muscle), Filter("exerciseType", exerciseType), Filter("equipment", equipment),
-        Filter("difficultyLevel", difficulty), Filter("trainingLocation", location),
-        favouritesOnly ? "&favouritesOnly=true" : "")));
+    private async Task SearchTypedAsync(ChangeEventArgs args)
+    {
+        search = args.Value?.ToString();
+        var revision = ++searchRevision;
+        await Task.Delay(280);
+        while (busy && revision == searchRevision)
+            await Task.Delay(40);
+        if (revision == searchRevision)
+            await SearchAsync();
+    }
+
+    private Task SearchAsync() => RunAsync(() => LoadAsync(1, new ExerciseDiscoveryQuery(
+        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty).ToQueryString()));
 
     private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 
@@ -200,7 +236,6 @@
         finally { busy = false; }
     }
 
-    private static string Filter(string key, string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "" : $"&{key}={Uri.EscapeDataString(value.Trim())}";
+
 
 }

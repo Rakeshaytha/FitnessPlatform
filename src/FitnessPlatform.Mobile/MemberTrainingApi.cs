@@ -1,0 +1,105 @@
+using System.Net;
+using FitnessPlatform.Contracts.Profiles;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
+using FitnessPlatform.Contracts.WorkoutPlans;
+
+namespace FitnessPlatform.Mobile;
+
+internal sealed class MemberTrainingApi(string accessToken)
+{
+    internal const string PlansPath = "api/member/workout-plans";
+    internal const string SessionsPath = "api/member/workout-sessions";
+
+    private MemberAppSettings? lastSettings;
+
+    public async Task<MemberAppSettings> ReadSettingsAsync()
+    {
+        try { return lastSettings = await GetAsync<MemberAppSettings>("api/member/settings"); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        { return lastSettings ?? new(); }
+    }
+
+    public async Task SaveSettingsAsync(MemberAppSettings value)
+    {
+        await PutAsync("api/member/settings", value);
+        lastSettings = value;
+    }
+
+    public Task<List<MemberTrainingPlan>> ListAsync() => GetAsync<List<MemberTrainingPlan>>($"{PlansPath}/training");
+
+    public Task<MemberWorkoutPlanDetailResponse> GetAsync(Guid assignmentId) =>
+        GetAsync<MemberWorkoutPlanDetailResponse>($"{PlansPath}/training/{assignmentId}");
+
+
+    public async Task<T> GetAsync<T>(string path) where T : class =>
+        await ReadAsync<T>(await SendAsync(HttpMethod.Get, path));
+
+    public async Task<T?> GetOptionalAsync<T>(string path) where T : class
+    {
+        var response = await SendAsync(HttpMethod.Get, path);
+        if (response.StatusCode != HttpStatusCode.NoContent)
+            return await ReadAsync<T>(response);
+
+        response.Dispose();
+        return null;
+    }
+
+    public async Task<T> PostAsync<T>(string path, object body) where T : class =>
+        await ReadAsync<T>(await SendAsync(HttpMethod.Post, path, body));
+
+    public async Task PostAsync(string path, object body)
+    {
+        using var response = await SendAsync(HttpMethod.Post, path, body);
+    }
+
+    public async Task<T> PutAsync<T>(string path, object body) where T : class =>
+        await ReadAsync<T>(await SendAsync(HttpMethod.Put, path, body));
+
+    public async Task<T> DeleteAsync<T>(string path, object body) where T : class =>
+        await ReadAsync<T>(await SendAsync(HttpMethod.Delete, path, body));
+
+    public async Task PutAsync(string path, object body)
+    {
+        using var response = await SendAsync(HttpMethod.Put, path, body);
+    }
+
+    public async Task DeleteAsync(string path)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, path);
+    }
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response) where T : class
+    {
+        using (response)
+            return await response.Content.ReadFromJsonAsync<T>()
+                ?? throw new System.Text.Json.JsonException("RepPath returned an empty response.");
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+
+        var response = await RepPathApi.Client.SendAsync(request);
+        if (response.IsSuccessStatusCode)
+            return response;
+
+        using (response)
+            throw new HttpRequestException("RepPath could not complete the request.", null, response.StatusCode);
+    }
+}
+
+internal static class RepPathApi
+{
+    public static HttpClient Client { get; } = new()
+    {
+#if DEBUG
+        BaseAddress = new Uri("http://127.0.0.1:5192/"),
+#endif
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+}
