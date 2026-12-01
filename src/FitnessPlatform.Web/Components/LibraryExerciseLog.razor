@@ -13,6 +13,7 @@
             <fieldset disabled="@busy">
                 <legend class="h5">Log @ExerciseName</legend>
                 <p>Enter reps or duration for each set. Weight is optional.</p>
+                @if (copyMessage is not null) { <p role="status">@copyMessage</p> }
                 @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
                 @foreach (var row in sets)
                 {
@@ -21,6 +22,7 @@
                         <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
                         <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step=".001" @bind="row.WeightKg" /></label>
                         <label>Duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => UseLastAsync(row)">Use last set</button>
                         @if (sets.Count > 1)
                         {
                             <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => sets.Remove(row)">Remove set</button>
@@ -47,7 +49,7 @@
     private readonly List<SetDraft> sets = [];
     private Guid entryId;
     private bool busy, saved;
-    private string? error;
+    private string? error, copyMessage;
 
     private void Open()
     {
@@ -59,7 +61,31 @@
     private void Close()
     {
         sets.Clear();
-        error = null;
+        error = copyMessage = null;
+    }
+
+    private async Task UseLastAsync(SetDraft draft)
+    {
+        if (busy) return;
+        busy = true;
+        error = copyMessage = null;
+        try
+        {
+            var points = await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get,
+                $"api/member/workout-sessions/exercises/{ExerciseId}/trend");
+            if (points?.FirstOrDefault() is not { } last)
+            {
+                copyMessage = "No recorded sets for this exercise yet.";
+                return;
+            }
+            draft.Reps = last.Reps;
+            draft.WeightKg = last.WeightKg;
+            draft.DurationSeconds = last.DurationSeconds;
+            copyMessage = "Last set copied.";
+        }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { error = "The last set could not be loaded."; }
+        finally { busy = false; }
     }
 
     private async Task SaveAsync()

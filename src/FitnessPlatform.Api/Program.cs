@@ -35,6 +35,8 @@ builder.Services.AddHttpClient<IMasterDataSource<ImportRecipe>, WikibooksRecipeS
 });
 builder.Services.AddScoped<INutritionStore, NutritionStore>();
 builder.Services.AddScoped<NutritionService>();
+builder.Services.AddScoped<INutritionPlanningStore, NutritionPlanningStore>();
+builder.Services.AddScoped<NutritionPlanning>();
 builder.Services.AddScoped<ITrainerStore, PlanningDirectory>();
 builder.Services.AddScoped<TrainerCatalog>();
 builder.Services.AddScoped<IPlanningDirectory>(services => services.GetRequiredService<TrainerCatalog>());
@@ -264,6 +266,7 @@ app.MapMemberPlanningIntake();
 app.MapNearbyGyms();
 app.MapPlanningCatalog();
 app.MapNutrition();
+app.MapNutritionPlanning();
 app.MapRecipes();
 app.MapMasterOptions();
 app.MapFitnessGoalEndpoints();

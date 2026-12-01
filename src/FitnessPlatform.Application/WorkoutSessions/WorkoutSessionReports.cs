@@ -133,6 +133,15 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store)
         return records is null ? WorkoutSessionChangeResult.NoContent() : WorkoutSessionChangeResult.Ok(records);
     }
 
+    public async Task<WorkoutSessionChangeResult> GetExerciseTrendAsync(Guid exerciseId, Guid? userId, CancellationToken ct)
+    {
+        if (userId is null) return WorkoutSessionChangeResult.Unauthorized();
+        if (exerciseId == Guid.Empty) return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose an exercise." });
+        var profile = await store.GetMemberProfileIdAsync(userId.Value, ct);
+        if (profile is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Member profile not found." });
+        return WorkoutSessionChangeResult.Ok(await store.ReadExerciseTrendAsync(profile.Value, exerciseId, ct));
+    }
+
     public async Task<WorkoutSessionChangeResult> GetWorkoutProgressionAsync(
         Guid exerciseId,
         Guid? userId,

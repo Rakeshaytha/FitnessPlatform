@@ -1,0 +1,95 @@
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+
+<section class="workout-trends mt-3" aria-label="Exercise progress">
+    @if (error is not null) { <p role="alert">@error</p> }
+    @if (busy) { <p role="status">Loading exercise progress…</p> }
+    @if (exercises.Count > 0)
+    {
+        <div class="catalog-actions">
+            <label>Exercise
+                <select class="form-select" value="@exerciseId" disabled="@busy" @onchange="ChangeExerciseAsync">
+                    @foreach (var item in exercises) { <option value="@item.ExerciseId">@item.ExerciseName</option> }
+                </select>
+            </label>
+            <label>Show
+                <select class="form-select" @bind="metric">
+                    <option value="weight">Weight (kg)</option>
+                    <option value="reps">Reps</option>
+                    <option value="duration">Duration (seconds)</option>
+                </select>
+            </label>
+        </div>
+        @if (!busy && error is null)
+        {
+            var values = points.Where(point => Value(point).HasValue).Take(12).Reverse().ToList();
+            var maximum = values.Count == 0 ? 0 : values.Max(point => Value(point)!.Value);
+            @if (values.Count == 0)
+            {
+                <p>No values recorded for this measurement yet.</p>
+            }
+            else
+            {
+                <p class="catalog-meta">Last @values.Count recorded @(values.Count == 1 ? "set" : "sets") with this measurement.</p>
+                <ol class="workout-trend-bars" aria-label="Recent sets, oldest first">
+                    @foreach (var point in values)
+                    {
+                        var value = Value(point)!.Value;
+                        var percent = maximum == 0 ? 0 : Math.Round(value / maximum * 100, 0);
+                        <li>
+                            <span>@point.Date.ToString("d MMM yyyy")</span>
+                            <meter min="0" max="100" value="@percent" aria-label="@($"{point.Date:d MMM yyyy}, {value:0.###} {Unit}")"></meter>
+                            <strong>@value.ToString("0.###") @Unit</strong>
+                            <small>@(point.FromPlan ? "Plan" : "Direct log")</small>
+                        </li>
+                    }
+                </ol>
+            }
+        }
+    }
+    else if (!busy && error is null) { <p>Record a set to start tracking progress.</p> }
+</section>
+
+@code {
+    private const string Route = "api/member/workout-sessions";
+    private List<WorkoutPersonalRecordExerciseResponse> exercises = [];
+    private List<WorkoutExerciseTrendPoint> points = [];
+    private Guid exerciseId;
+    private string metric = "weight";
+    private string? error;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        exercises = await Api.SendAsync<List<WorkoutPersonalRecordExerciseResponse>>(HttpMethod.Get, Route + "/personal-records/exercises") ?? [];
+        if (exercises.FirstOrDefault() is { } first) await LoadAsync(first.ExerciseId);
+    });
+
+    private Task ChangeExerciseAsync(ChangeEventArgs args) => Guid.TryParse(args.Value?.ToString(), out var id)
+        ? RunAsync(() => LoadAsync(id)) : Task.CompletedTask;
+
+    private async Task LoadAsync(Guid id)
+    {
+        exerciseId = id;
+        points = await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get, $"{Route}/exercises/{id}/trend") ?? [];
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { error = "Exercise progress could not be loaded."; }
+        finally { busy = false; }
+    }
+
+    private decimal? Value(WorkoutExerciseTrendPoint point) => metric switch
+    {
+        "reps" => point.Reps,
+        "duration" => point.DurationSeconds,
+        _ => point.WeightKg
+    };
+
+    private string Unit => metric switch { "reps" => "reps", "duration" => "s", _ => "kg" };
+}

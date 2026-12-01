@@ -1,0 +1,112 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Nutrition
+
+<h2>Nutrition reviews</h2>
+@if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+@if (Notice is not null) { <p class="text-success" role="status">@Notice</p> }
+
+<section class="admin-card">
+    <h3>Nutritionist master</h3>
+    <p>Verify credentials before publishing a professional in the member directory.</p>
+    @foreach (var item in professionals)
+    {
+        <div class="admin-row" @key="item.Id">
+            <span><strong>@item.Name</strong> · @(item.Verified && item.Available ? "Published" : "Hidden")</span>
+            <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => professional = item">Edit</button>
+        </div>
+    }
+    <form @onsubmit="SaveProfessionalAsync" @onsubmit:preventDefault>
+        <fieldset class="admin-fields mt-3" disabled="@Busy">
+            <label>Name <input class="form-control" required maxlength="150" @bind:get="professional.Name" @bind:set="value => professional = professional with { Name = value ?? string.Empty }" /></label>
+            <label>Specialty <input class="form-control" required maxlength="300" @bind:get="professional.Specialty" @bind:set="value => professional = professional with { Specialty = value ?? string.Empty }" /></label>
+            <label>Language <input class="form-control" required maxlength="100" @bind:get="professional.Language" @bind:set="value => professional = professional with { Language = value ?? string.Empty }" /></label>
+            <label>Location <input class="form-control" required maxlength="150" @bind:get="professional.Location" @bind:set="value => professional = professional with { Location = value ?? string.Empty }" /></label>
+            <label class="wide">Credential reference (admin only) <input class="form-control" required maxlength="300" @bind:get="professional.Credential" @bind:set="value => professional = professional with { Credential = value ?? string.Empty }" /></label>
+            <label><input type="checkbox" class="form-check-input" @bind:get="professional.Verified" @bind:set="value => professional = professional with { Verified = value }" /> Credentials verified</label>
+            <label><input type="checkbox" class="form-check-input" @bind:get="professional.Available" @bind:set="value => professional = professional with { Available = value }" /> Available for review</label>
+            <div class="admin-actions wide">
+                <button class="btn btn-primary">Save professional</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="Reset">New professional</button>
+            </div>
+        </fieldset>
+    </form>
+</section>
+
+<section class="admin-card">
+    <h3>Review requests</h3>
+    @if (reviews.Count == 0) { <p>No open requests.</p> }
+    @foreach (var item in reviews)
+    {
+        <article class="admin-card" @key="item.DraftId">
+            <h4>@item.Plan.Name</h4>
+            <p>Requested professional · @item.ProfessionalName</p>
+            <details><summary>Meal schedule</summary><p class="planning-meal-schedule">@item.Plan.Schedule</p></details>
+            @if (item.SharedProfile is { } profile)
+            {
+                <dl>
+                    <dt>Height (cm)</dt><dd>@(profile.HeightCm?.ToString() ?? "Not recorded")</dd>
+                    <dt>Weight (kg)</dt><dd>@(profile.WeightKg?.ToString() ?? "Not recorded")</dd>
+                    <dt>BMI</dt><dd>@(profile.Bmi?.ToString("0.0") ?? "Not available")</dd>
+                    <dt>Allergies</dt><dd>@(profile.Allergies ?? "Not confirmed")</dd>
+                </dl>
+            }
+            @if (editingReview == item.DraftId)
+            {
+                <form @onsubmit="CompleteReviewAsync" @onsubmit:preventDefault>
+                    <label class="d-block mt-2">Professional’s feedback
+                        <textarea class="form-control" required maxlength="4000" rows="5" disabled="@Busy" @bind="feedback"></textarea>
+                    </label>
+                    <button class="btn btn-primary mt-2" disabled="@Busy">Record feedback and close request</button>
+                    <button type="button" class="btn btn-outline-secondary mt-2" disabled="@Busy" @onclick="() => editingReview = null">Cancel</button>
+                </form>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-primary mt-2" disabled="@Busy" @onclick="() => EditReview(item.DraftId)">Record feedback</button>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    private const string Route = "api/v1/admin/nutrition-planning";
+    private NutritionProfessionalOption professional = NewProfessional();
+    private List<NutritionProfessionalOption> professionals = [];
+    private List<NutritionReviewOption> reviews = [];
+    private Guid? editingReview;
+    private string feedback = "";
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+    private static NutritionProfessionalOption NewProfessional() => new(Guid.Empty, "", "", "", "", "", false, false);
+    private void Reset() => professional = NewProfessional();
+
+    private async Task LoadAsync()
+    {
+        professionals = await GetAsync<List<NutritionProfessionalOption>>(Route + "/professionals") ?? [];
+        reviews = await GetAsync<List<NutritionReviewOption>>(Route + "/reviews") ?? [];
+    }
+
+    private Task SaveProfessionalAsync() => RunAsync(async () =>
+    {
+        await SendAsync(HttpMethod.Put, Route + "/professionals", professional);
+        Reset();
+        await LoadAsync();
+        Notice = "Professional saved.";
+    });
+
+    private void EditReview(Guid id)
+    {
+        feedback = "";
+        editingReview = id;
+    }
+
+    private Task CompleteReviewAsync() => RunAsync(async () =>
+    {
+        if (editingReview is not Guid id) return;
+        await SendAsync(HttpMethod.Put, $"{Route}/reviews/{id}", new CompleteNutritionReview(feedback));
+        editingReview = null;
+        feedback = "";
+        await LoadAsync();
+        Notice = "Feedback is available to the member.";
+    });
+}

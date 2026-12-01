@@ -2,7 +2,7 @@
 @using FitnessPlatform.Contracts.Authentication
 @using Microsoft.Extensions.DependencyInjection
 
-<PageTitle>Administration | RepPath Beta</PageTitle>
+<PageTitle>Administration | RepPath Beta 2.0</PageTitle>
 <section class="admin-workspace">
     <h1>Administration</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -28,6 +28,7 @@
             <button disabled="@panelEditing" class="@TabClass("plans")" aria-pressed="@(tab == "plans")" @onclick='() => tab = "plans"'>Workout plans</button>
             <button disabled="@panelEditing" class="@TabClass("approvals")" aria-pressed="@(tab == "approvals")" @onclick='() => tab = "approvals"'>Pending approvals</button>
             <button disabled="@panelEditing" class="@TabClass("planning")" aria-pressed="@(tab == "planning")" @onclick='() => tab = "planning"'>Planning catalog</button>
+            <button disabled="@panelEditing" class="@TabClass("nutrition")" aria-pressed="@(tab == "nutrition")" @onclick='() => tab = "nutrition"'>Nutrition reviews</button>
             <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
             <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
         </nav>
@@ -55,6 +56,9 @@
                         <AdminExercises PendingOnly="true" />
                     }
                 </section>
+                break;
+            case "nutrition":
+                <AdminNutritionPlanning />
                 break;
             case "planning":
                 <AdminPlanningCatalog />

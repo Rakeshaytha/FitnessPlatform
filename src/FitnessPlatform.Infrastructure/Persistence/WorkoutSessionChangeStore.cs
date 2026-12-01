@@ -112,6 +112,16 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             .Include(x => x.Sets)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct) =>
+        CompletedExerciseHistory(profileId).Where(item => item.ExerciseId == exerciseId)
+            .SelectMany(item => item.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed))
+            .OrderByDescending(set => set.WorkoutSessionExercise.WorkoutSession.WorkoutDate)
+            .ThenByDescending(set => set.CompletedAtUtc).ThenByDescending(set => set.SetNumber).ThenByDescending(set => set.Id)
+            .Take(50)
+            .Select(set => new WorkoutExerciseTrendPoint(set.WorkoutSessionExercise.WorkoutSession.WorkoutDate,
+                set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, set.WorkoutSessionExercise.WorkoutPlanExerciseId != null))
+            .ToListAsync(ct);
+
     private IQueryable<WorkoutSessionExercise> CompletedExerciseHistory(Guid profileId) =>
         db.WorkoutSessionExercises.AsNoTracking().Where(exercise =>
             exercise.Status == WorkoutSessionExerciseStatuses.Completed &&

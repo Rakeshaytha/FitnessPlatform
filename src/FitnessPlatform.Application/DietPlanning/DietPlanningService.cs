@@ -45,7 +45,7 @@ public sealed class DietPlanningService(IDietPlanStore store)
 
     public async Task<(bool Found, string? Error)> SaveAsync(MealTemplateOption input, CancellationToken ct)
     {
-        if (!Valid(input.Name, 150) || !Valid(input.DietType, 50) || !Valid(input.Cuisine, 50) || !Valid(input.Schedule, 4000))
+        if (!Valid(input.Name, 150) || !Valid(input.DietType, 50) || !Valid(input.Cuisine, 50) || !Valid(input.Schedule, 4000) || input.DailyCalories is <= 0 or > 20000)
             return (false, "Provide a name, diet type, cuisine and meal schedule within the field limits.");
 
         var isNew = input.Id == Guid.Empty;
@@ -57,6 +57,7 @@ public sealed class DietPlanningService(IDietPlanStore store)
         item.Cuisine = input.Cuisine.Trim();
         item.Schedule = input.Schedule.Trim();
         item.Published = input.Published;
+        item.DailyCalories = input.DailyCalories;
         await store.SaveAsync(item, isNew, ct);
         return (true, null);
     }

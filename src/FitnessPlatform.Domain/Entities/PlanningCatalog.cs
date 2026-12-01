@@ -8,6 +8,7 @@ public sealed class MealTemplate
     public string Cuisine { get; set; } = "";
     public string Schedule { get; set; } = "";
     public bool Published { get; set; }
+    public int? DailyCalories { get; set; }
 }
 
 public sealed class TrainerListing

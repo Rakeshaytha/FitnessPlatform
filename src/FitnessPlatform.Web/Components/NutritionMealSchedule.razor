@@ -1,0 +1,22 @@
+@using FitnessPlatform.Contracts.WorkoutPlans
+
+<details class="nutrition-schedule">
+    <summary>Meal schedule</summary>
+    <dl class="nutrition-meals">
+        @foreach (var line in Schedule.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            @if (MealScheduleEntry.ReadSchedule(line).FirstOrDefault() is { } entry)
+            {
+                <div><dt>@entry.Meal <span>@entry.Day</span></dt><dd>@entry.Recipe</dd></div>
+            }
+            else
+            {
+                <div class="nutrition-schedule-note"><dt class="visually-hidden">Schedule note</dt><dd>@line</dd></div>
+            }
+        }
+    </dl>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Schedule { get; set; } = "";
+}

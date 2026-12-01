@@ -33,6 +33,11 @@
                     }
                 </select>
             </label>
+            <label>Daily calories (optional)
+                <input class="form-control" type="number" min="1" max="20000"
+                       @bind:get="meal.DailyCalories" @bind:set="value => meal = meal with { DailyCalories = value }" />
+                <small class="catalog-meta">Enter the total for one day for the listed portions.</small>
+            </label>
             <label class="wide">Meal schedule <small class="d-block catalog-meta">Enter one recipe per line, for example “Monday Breakfast: Vegetable poha”, to make recipes selectable by members.</small><textarea class="form-control" required maxlength="4000" rows="5" @bind:get="meal.Schedule" @bind:set="value => meal = meal with { Schedule = value ?? string.Empty }"></textarea></label>
             <label><input type="checkbox" class="form-check-input" @bind:get="meal.Published" @bind:set="value => meal = meal with { Published = value }" /> Published</label>
             <div class="admin-actions wide"><button class="btn btn-primary">Save meal template</button><button type="button" class="btn btn-outline-secondary" @onclick="ResetMeal">New meal template</button></div>

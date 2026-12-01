@@ -24,6 +24,11 @@ public static partial class WorkoutSessionEndpoints
 
         memberGroup.WithTags(EndpointTag);
 
+        memberGroup.MapGet("/exercises/{exerciseId:guid}/trend", async (Guid exerciseId, HttpContext http,
+            FitnessPlatform.Application.WorkoutSessions.WorkoutSessionReports reports, CancellationToken ct) =>
+            (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct)).ToHttpResult())
+            .WithName("GetWorkoutExerciseTrend");
+
         memberGroup.MapGet("/history", GetWorkoutSessionHistoryAsync)
             .WithName("GetWorkoutSessionHistory")
             .Produces<WorkoutSessionHistoryResponse>()

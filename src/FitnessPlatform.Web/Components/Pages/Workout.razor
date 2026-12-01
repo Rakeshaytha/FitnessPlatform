@@ -3,19 +3,31 @@
 @rendermode InteractiveServer
 @using System.Net
 @using FitnessPlatform.Contracts.Authentication
+@using FitnessPlatform.Contracts.Profiles
 @using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
 @using FitnessPlatform.Contracts.WorkoutPlans
 @using FitnessPlatform.Contracts.WorkoutSessions
 @inject MemberWorkoutApi Api
 @inject IJSRuntime Js
 
-<PageTitle>Workout | RepPath Beta</PageTitle>
+<PageTitle>Workout | RepPath Beta 2.0</PageTitle>
 
 <section class="workout member-workspace">
     <header class="workout-header">
         <h1 class="member-page-title">Workout</h1>
     </header>
     <MemberSectionNav Current="workout" />
+
+    @if (ready && signedIn)
+    {
+        <nav class="workout-quick-actions" aria-label="Training shortcuts">
+            @if (session is { Session.Status: "InProgress" }) { <a class="btn btn-primary" href="/workout#session-exercises">Continue workout</a> }
+            else if (session is { Session.Status: "Paused" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button> }
+            else if (session is null && plan is not null) { <a class="btn btn-primary" href="/workout#planned-workout">Start planned workout</a> }
+            else if (session is { Session.Status: "Completed" or "Cancelled" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick="LoadWorkoutAsync">Back to training</button> }
+            <a class="btn @(plan is null && session is null ? "btn-primary" : "btn-outline-primary")" href="exercises">Log an exercise</a>
+        </nav>
+    }
 
     @if (error is not null)
     {
@@ -82,10 +94,6 @@
                 <p class="workout-note-text"><strong>Workout notes</strong><br />@current.Session.Notes</p>
             }
             <div class="workout-actions workout-session-actions">
-                @if (current.Session.Status == "Paused")
-                {
-                    <button class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button>
-                }
                 @if (current.Session.Status == "InProgress")
                 {
                     <button class="btn btn-outline-secondary" disabled="@busy" @onclick='() => MoveSessionAsync("pause")'>Pause</button>
@@ -145,12 +153,44 @@
                     }
                     else
                     {
-                        <p class="workout-meta">The exercise guide is unavailable.</p>
+                        @if (!string.IsNullOrWhiteSpace(selectedExercise.ExerciseInstructions))
+                        {
+                            <ExerciseInstructionContent Value="@selectedExercise.ExerciseInstructions" />
+                        }
+                        else { <p class="workout-meta">The exercise guide is unavailable.</p> }
+                    }
+                    <button type="button" class="btn btn-outline-primary mt-2" disabled="@busy"
+                            @onclick="() => LoadGuideAlternativesAsync(selectedExercise.ExerciseId)">Find gym alternatives</button>
+                    @if (guideAlternatives is { } alternatives)
+                    {
+                        @if (alternatives.Notice is { } note) { <p>@note <a href="profile/gyms">My gyms</a></p> }
+                        else if (alternatives.Exercises.Count == 0) { <p>No alternatives match your confirmed equipment.</p> }
+                        else
+                        {
+                            <p class="mt-2">Exercises that match your confirmed equipment at @alternatives.GymName. Each alternative is logged separately in history.</p>
+                            @foreach (var option in alternatives.Exercises)
+                            {
+                                <details class="mb-2" @key="option.Id">
+                                    <summary>@option.Name · @option.Equipment</summary>
+                                    <LibraryExerciseLog ExerciseId="option.Id" ExerciseName="@option.Name" />
+                                </details>
+                            }
+                        }
                     }
                 </section>
             }
 
-            <h2 class="member-content-title">Exercises</h2>
+            <h2 id="session-exercises" class="member-content-title">Exercises</h2>
+            @if (current.Session.Status == "InProgress")
+            {
+                <div class="workout-rest-tools" data-countdown="@(restDeadline.HasValue ? "visible" : null)">
+                    <label><input type="checkbox" class="form-check-input" @bind="autoRest" /> Start a rest timer after recording a set</label>
+                    @if (restDeadline is { } deadline)
+                    {
+                        <WorkoutRestTimer @key="deadline" Deadline="deadline" OnDismiss="() => restDeadline = null" />
+                    }
+                </div>
+            }
             <ol class="workout-exercises workout-exercise-list">
                 @foreach (var exercise in current.Exercises)
                 {
@@ -217,6 +257,14 @@
                                     var draft = DraftFor(set);
                                     var isPending = set.Status == "Pending";
                                     var editing = editingSets.Contains(set.Id);
+                                    @if (!editing && isPending)
+                                    {
+                                        <div class="workout-last-set">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(busy || current.Session.Status != "InProgress")"
+                                                    @onclick="() => UseLastSetAsync(exercise, set.Id, draft)">Use last set</button>
+                                            @if (lastSetMessages.TryGetValue(set.Id, out var message)) { <span role="status">@message</span> }
+                                        </div>
+                                    }
                                     <form class="workout-set-inputs workout-set-entry" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
                                         <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
                                             <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
@@ -314,7 +362,7 @@
     }
     else if (plan is { } assigned)
     {
-        <section class="workout-card member-panel">
+        <section id="planned-workout" class="workout-card member-panel">
             <h2>Start a workout</h2>
             <label>Workout plan
                 <select class="form-select" disabled="@busy" @bind:get="selectedAssignmentId" @bind:set="ChooseTrainingPlanAsync">
@@ -324,13 +372,6 @@
                     }
                 </select>
             </label>
-            @if (assigned.MealSchedule is { } mealSchedule)
-            {
-                <details class="my-2">
-                    <summary>Diet plan · @assigned.MealPlanName</summary>
-                    <p class="planning-meal-schedule">@mealSchedule</p>
-                </details>
-            }
             @if (assigned.Days.Count == 0)
             {
                 <p>Your assigned plan has no workout days.</p>
@@ -375,7 +416,7 @@
                 <div class="catalog-actions">
                     <a class="btn btn-primary" href="workout/plans">Browse approved templates</a>
                     <a class="btn btn-outline-primary" href="workout/plans?mode=custom">Create my own training plan</a>
-                    <a class="btn btn-outline-primary" href="exercises">Explore exercises by body part</a>
+
                     <a class="btn btn-outline-primary" href="workout/plans?mode=trainer">Find a trainer</a>
                 </div>
             }
@@ -398,6 +439,7 @@
 
     private Guid? guideExerciseId;
     private ExerciseResponse? guide;
+    private GymExerciseAlternatives? guideAlternatives;
     private ElementReference guidePanel;
     private bool focusGuide;
 
@@ -405,6 +447,7 @@
     {
         guideExerciseId = null;
         guide = null;
+        guideAlternatives = null;
         focusGuide = false;
     }
 
@@ -416,11 +459,18 @@
             return;
         }
 
+        guideAlternatives = null;
         guide = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get,
             $"api/exercise-library/{exerciseId}", allowMissing: true);
         guideExerciseId = exerciseId;
         focusGuide = true;
     });
+    private Task LoadGuideAlternativesAsync(Guid exerciseId) => RunAsync(async () =>
+    {
+        guideAlternatives = await Api.SendAsync<GymExerciseAlternatives>(HttpMethod.Get,
+            $"api/member/gyms/alternatives/{exerciseId}");
+    });
+
     private const string Sessions = "api/member/workout-sessions";
     private string email = "";
     private string password = "";
@@ -428,7 +478,9 @@
     private bool ready;
     private bool busy;
     private bool signedIn;
-    private bool confirmCancel;
+    private bool confirmCancel, autoRest;
+    private DateTimeOffset? restDeadline;
+    private readonly Dictionary<Guid, string> lastSetMessages = new();
     private Guid selectedDay;
     private Guid selectedAssignmentId;
     private List<MemberTrainingPlan> trainingPlans = [];
@@ -576,6 +628,25 @@
         }
     }
 
+    private Task UseLastSetAsync(WorkoutSessionExerciseResponse exercise, Guid setId, SetDraft draft) => RunAsync(async () =>
+    {
+        var local = exercise.Sets.Where(set => set.Status == "Completed" && set.Id != setId)
+            .OrderByDescending(set => set.CompletedAtUtc).ThenByDescending(set => set.SetNumber).FirstOrDefault();
+        var values = local is null
+            ? (await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get, $"{Sessions}/exercises/{exercise.ExerciseId}/trend"))?.FirstOrDefault()
+            : new WorkoutExerciseTrendPoint(default, local.ActualReps, local.ActualWeightKg, local.ActualDurationSeconds, true);
+
+        if (values is null)
+        {
+            lastSetMessages[setId] = "No recorded sets for this exercise yet.";
+            return;
+        }
+        draft.Reps = values.Reps;
+        draft.Weight = values.WeightKg;
+        draft.Duration = values.DurationSeconds;
+        lastSetMessages[setId] = "Last set copied.";
+    });
+
     private Task SubmitSetAsync(Guid exerciseId, Guid setId, SetDraft draft, bool edit)
     {
         var path = $"exercises/{exerciseId}/sets/{setId}";
@@ -605,7 +676,11 @@
             ActualRestSeconds = draft.Rest,
             Rpe = draft.Rpe,
             Notes = draft.Notes
-        }, setId);
+        }, setId, afterSave: () =>
+        {
+            var seconds = draft.Rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
+            if (autoRest && seconds > 0) restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds);
+        });
     }
 
     private Task MutateAsync(string path, Func<WorkoutSessionDetailResponse, object> request,
@@ -621,10 +696,12 @@
             if (draftId is Guid id)
             {
                 drafts.Remove(id);
+                lastSetMessages.Remove(id);
                 editingSets.Remove(id);
             }
             afterSave?.Invoke();
             confirmCancel = false;
+            if (updated.Session.Status != "InProgress") restDeadline = null;
             if (updated.Session.Status is "Completed" or "Cancelled") await LoadSummaryAsync();
         }, refreshOnConflict: true);
 

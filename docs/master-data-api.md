@@ -66,3 +66,9 @@ These routes are proposed and require implementation. Use dedicated integration 
 - **Nutrition items** are food or ingredient records with a name, energy in kcal, protein, carbohydrates, and fat in grams per 100 g, and explicit allergen information. Unknown values remain null. A nutrition item represents ingredient data used by diet templates.
 
 The integration identity determines the source system. The pair of source system and external ID identifies the import so retries update the same record. Draft and review rules apply before imported records enter member-facing exports. Export responses use cursor pagination and stable IDs. Use `400` for malformed data, `409` for conflicts, `422` for invalid references, and `429` with `Retry-After` for rate limits.
+
+## Standalone nutrition catalogs
+
+Authenticated member and admin tokens can read published diet templates through `GET /api/v1/diet-templates` (optional cuisine, diet and page) and available, verified specialists through `GET /api/v1/nutrition-professionals` (optional search). These are catalog reads. Personalized meal searches, including allergy-review handling, use the member Nutrition API.
+
+Admins maintain diet templates through `PUT /api/admin/planning-catalog/meals` and specialist profiles through `GET/PUT /api/v1/admin/nutrition-planning/professionals`. Credential references and private requests are excluded from public catalog responses. The APIs use the application layer and database stores. Partner-specific credentials and provider integrations are separate from these catalog endpoints.

@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout Plans | RepPath Beta</PageTitle>
+<PageTitle>Workout Plans | RepPath Beta 2.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Workout plans</h1>
     <MemberSectionNav Current="plans" />
@@ -50,10 +50,21 @@
                 </div>
                 <p>@plan.Assignment.Description</p>
                 <p>@plan.Assignment.TrainingLocation · @plan.Assignment.ExperienceLevel · @plan.Assignment.DaysPerWeek days per week · @plan.Assignment.DurationWeeks weeks</p>
-                @if (plan.NutritionGoal is not null || plan.DietType is not null || plan.Cuisine is not null)
-                {
-                    <p><strong>Nutrition</strong> · @string.Join(" · ", new[] { plan.NutritionGoal, plan.DietType, plan.Cuisine }.OfType<string>())</p>
-                }
+                <section class="custom-plan-section custom-plan-diet" aria-label="Meal plan and nutrition">
+                    <h3>Meal plan and nutrition</h3>
+                    @if (plan.NutritionGoal is { } goal) { <p><strong>Goal</strong> · @goal</p> }
+                    @if (plan.DietType is not null || plan.Cuisine is not null)
+                    {
+                        <p>@string.Join(" · ", new[] { plan.DietType, plan.Cuisine }.OfType<string>())</p>
+                    }
+                    @if (plan.MealSchedule is { } schedule)
+                    {
+                        <details><summary>@(plan.MealPlanName ?? "View meal schedule")</summary>
+                            <p class="planning-meal-schedule">@schedule</p>
+                        </details>
+                    }
+                    else { <p>No meal schedule is linked to this plan.</p> }
+                </section>
                 @foreach (var day in plan.Days)
                 {
                     <details class="catalog-card member-panel member-plan-day" @key="day.Id">

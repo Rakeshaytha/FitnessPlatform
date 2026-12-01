@@ -39,6 +39,13 @@ public sealed class DirectExerciseLoggingIntegrationTests
         Assert.Equal(2, summary!.CompletedSets);
         Assert.Equal(164m, summary.TotalVolumeKg);
         Assert.Equal(30, summary.TotalActualDurationSeconds);
+        var trendRoute = $"{route}/exercises/{catalog.StrengthExerciseId}/trend";
+        var trend = await client.GetFromJsonAsync<List<WorkoutExerciseTrendPoint>>(trendRoute);
+        Assert.Collection(trend!,
+            point => { Assert.Equal(30, point.DurationSeconds); Assert.False(point.FromPlan); },
+            point => { Assert.Equal(20.5m, point.WeightKg); Assert.Equal(8, point.Reps); });
+        Assert.Empty((await other.GetFromJsonAsync<List<WorkoutExerciseTrendPoint>>(trendRoute))!);
+
         using var forbidden = await other.GetAsync($"{route}/{entry.Id}/summary");
         Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
     }

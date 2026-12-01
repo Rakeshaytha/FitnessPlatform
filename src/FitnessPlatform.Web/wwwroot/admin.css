@@ -336,5 +336,39 @@
 
 @media (min-width: 1160px) {
     .member-workspace:has(.custom-plan-layout) { max-width: 94rem; }
-    .custom-plan-layout { grid-template-columns: minmax(0, 1fr) minmax(17rem, 28%); }
+}
+
+.workout-quick-actions, .workout-last-set, .workout-rest-tools, .workout-rest-countdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem;
+}
+.workout-quick-actions, .workout-rest-tools { margin-block: .75rem 1rem; }
+.workout-last-set { margin-block: .5rem; }
+.workout-rest-countdown { background: #e9f6ef; padding: .4rem .65rem; border-radius: .5rem; }
+.workout-trend-bars { padding: 0; list-style: none; }
+.workout-trend-bars li {
+    display: grid;
+    grid-template-columns: minmax(5rem, auto) minmax(3rem, 1fr) auto auto;
+    gap: .45rem;
+    align-items: center;
+    padding: .4rem 0;
+    border-bottom: 1px solid #e0e8f0;
+}
+.workout-trend-bars meter { width: 100%; }
+@media (max-width: 420px) {
+    .workout-quick-actions > :first-child { width: 100%; }
+    .workout-trend-bars li { grid-template-columns: minmax(4rem, auto) minmax(2rem, 1fr) auto; }
+    .workout-trend-bars li small { grid-column: 1 / -1; }
+}
+
+.workout-rest-tools[data-countdown="visible"] {
+    position: sticky;
+    top: .5rem;
+    z-index: 4;
+    padding: .5rem;
+    background: #fff;
+    border: 1px solid #c9dacd;
+    border-radius: .6rem;
 }

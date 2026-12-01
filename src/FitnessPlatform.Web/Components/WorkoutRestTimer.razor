@@ -1,0 +1,38 @@
+@implements IDisposable
+
+<div class="workout-rest-countdown">
+    <strong>@(remaining > 0 ? $"Rest remaining {remaining / 60}:{remaining % 60:00}" : "Rest complete")</strong>
+    <span class="visually-hidden" role="status">@(remaining == 0 ? "Rest complete." : "")</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnDismiss.InvokeAsync()">
+        @(remaining > 0 ? "Stop timer" : "Dismiss")
+    </button>
+</div>
+
+@code {
+    [Parameter] public DateTimeOffset Deadline { get; set; }
+    [Parameter] public EventCallback OnDismiss { get; set; }
+    private readonly CancellationTokenSource stopped = new();
+    private int remaining;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var token = stopped.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            do
+            {
+                remaining = Math.Max(0, (int)Math.Ceiling((Deadline - DateTimeOffset.UtcNow).TotalSeconds));
+                StateHasChanged();
+            }
+            while (remaining > 0 && await timer.WaitForNextTickAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stopped.Cancel();
+        stopped.Dispose();
+    }
+}

@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout History | RepPath Beta</PageTitle>
+<PageTitle>Workout History | RepPath Beta 2.0</PageTitle>
 
 <section class="history member-workspace">
     <header class="history-header">
@@ -27,6 +27,12 @@
     }
     else
     {
+        <section class="member-panel mb-3">
+            <button type="button" class="btn btn-outline-primary" aria-expanded="@showTrends" @onclick="() => showTrends = !showTrends">
+                @(showTrends ? "Hide exercise progress" : "View exercise progress")
+            </button>
+            @if (showTrends) { <WorkoutExerciseTrends /> }
+        </section>
         <form class="history-filters" @onsubmit="() => LoadPageAsync(1)" @onsubmit:preventDefault>
             <label>Status
                 <select class="form-select" @bind="status">
@@ -68,7 +74,7 @@
                             <details class="history-exercise" @key="exercise.Id">
                                 <summary>
                                     <strong>@exercise.ExerciseName</strong>
-                                    <span>@exercise.Status · @exercise.CompletedSets completed sets · @exercise.TotalVolumeKg.ToString("0.##") kg</span>
+                                    <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @exercise.TotalVolumeKg.ToString("0.##") kg</span>
                                 </summary>
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                 @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
@@ -120,7 +126,7 @@
                             <div>
                                 <h2>@workout.WorkoutDayName</h2>
                                 <p class="history-meta">@workout.WorkoutPlanName</p>
-                                <p class="member-history-meta"><span class="member-status" data-status="@workout.Status">@workout.Status</span><span>@workout.TotalExercises exercises · @workout.CompletedSets completed sets</span></p>
+                                <p class="member-history-meta"><span class="member-status" data-status="@workout.Status">@workout.Status</span><span>@workout.TotalExercises @(workout.TotalExercises == 1 ? "exercise" : "exercises") · @workout.CompletedSets completed @(workout.CompletedSets == 1 ? "set" : "sets")</span></p>
                             </div>
                             <button class="btn btn-outline-primary" type="button" disabled="@busy"
                                     aria-label="@($"View summary for {workout.WorkoutDayName} on {workout.WorkoutDate:d MMM yyyy}")"
@@ -149,6 +155,9 @@
 </section>
 
 @code {
+    private bool showTrends;
+
+
     private const string Sessions = "api/member/workout-sessions";
     private bool ready;
     private bool signedIn;

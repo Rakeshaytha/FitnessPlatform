@@ -141,6 +141,32 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             item.HasIndex(recipe => new { recipe.Source, recipe.ExternalId }).IsUnique();
             item.HasIndex(recipe => new { recipe.CuisineCode, recipe.Published, recipe.DietCode });
         });
+        modelBuilder.Entity<NutritionProfessional>(item =>
+        {
+            item.ToTable("NutritionProfessionals");
+            item.Property(x => x.Name).HasMaxLength(150);
+            item.Property(x => x.Specialty).HasMaxLength(300);
+            item.Property(x => x.Language).HasMaxLength(100);
+            item.Property(x => x.Location).HasMaxLength(150);
+            item.Property(x => x.Credential).HasMaxLength(300);
+        });
+        modelBuilder.Entity<NutritionDraft>(item =>
+        {
+            item.ToTable("NutritionDrafts");
+            item.Property(x => x.Name).HasMaxLength(150);
+            item.Property(x => x.Cuisine).HasMaxLength(50);
+            item.Property(x => x.DietType).HasMaxLength(50);
+            item.Property(x => x.Schedule).HasMaxLength(4000);
+            item.Property(x => x.Status).HasMaxLength(30);
+            item.Property(x => x.Feedback).HasMaxLength(4000);
+            item.Property(x => x.SharedHeightCm).HasPrecision(6, 2);
+            item.Property(x => x.SharedWeightKg).HasPrecision(6, 2);
+            item.Property(x => x.SharedAllergies).HasMaxLength(1000);
+            item.HasIndex(x => new { x.ProfileId, x.CreatedAtUtc });
+            item.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            item.HasOne<UserProfile>().WithMany().HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.Cascade);
+            item.HasOne(x => x.Professional).WithMany().HasForeignKey(x => x.ProfessionalId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<MealTemplate>(item =>
         {
             item.ToTable("MealTemplates");
