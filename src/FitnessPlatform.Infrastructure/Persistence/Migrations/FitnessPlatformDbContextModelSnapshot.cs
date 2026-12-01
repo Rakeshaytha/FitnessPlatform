@@ -69,6 +69,19 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("DefaultDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DefaultReps")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int?>("DefaultRestSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DefaultSets")
+                        .HasColumnType("int");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -81,6 +94,14 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Equipment")
                         .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ExerciseSubcategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ExerciseType")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
@@ -102,6 +123,14 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<decimal?>("MetValue")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("MovementPattern")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("MuscleGroup")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -112,12 +141,20 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("PrimaryMuscles")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
                     b.Property<string>("ReviewStatus")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)")
                         .HasDefaultValue("Draft");
+
+                    b.Property<string>("SecondaryMuscles")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
 
                     b.Property<string>("TrainingLocation")
                         .IsRequired()
@@ -137,6 +174,21 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Exercises", (string)null);
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.ExerciseFavourite", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "ExerciseId");
+
+                    b.HasIndex("ExerciseId");
+
+                    b.ToTable("ExerciseFavourites", (string)null);
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.ExerciseReviewAudit", b =>
@@ -221,6 +273,317 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.ToTable("FitnessGoals");
                 });
 
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.MasterOption", b =>
+                {
+                    b.Property<string>("Category")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Category", "Code");
+
+                    b.HasIndex("Category", "Value")
+                        .IsUnique();
+
+                    b.ToTable("MasterOptions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "no-preference",
+                            IsActive = true,
+                            SortOrder = 1,
+                            Value = "No preference"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "omnivore",
+                            IsActive = true,
+                            SortOrder = 2,
+                            Value = "Omnivore"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "vegetarian",
+                            IsActive = true,
+                            SortOrder = 3,
+                            Value = "Vegetarian"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "vegan",
+                            IsActive = true,
+                            SortOrder = 4,
+                            Value = "Vegan"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "pescatarian",
+                            IsActive = true,
+                            SortOrder = 5,
+                            Value = "Pescatarian"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "flexitarian",
+                            IsActive = true,
+                            SortOrder = 6,
+                            Value = "Flexitarian"
+                        },
+                        new
+                        {
+                            Category = "diet-type",
+                            Code = "other",
+                            IsActive = true,
+                            SortOrder = 7,
+                            Value = "Other"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "no-preference",
+                            IsActive = true,
+                            SortOrder = 1,
+                            Value = "No preference"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "african",
+                            IsActive = true,
+                            SortOrder = 2,
+                            Value = "African"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "american",
+                            IsActive = true,
+                            SortOrder = 3,
+                            Value = "American"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "caribbean",
+                            IsActive = true,
+                            SortOrder = 4,
+                            Value = "Caribbean"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "chinese",
+                            IsActive = true,
+                            SortOrder = 5,
+                            Value = "Chinese"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "emirati",
+                            IsActive = true,
+                            SortOrder = 6,
+                            Value = "Emirati"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "french",
+                            IsActive = true,
+                            SortOrder = 7,
+                            Value = "French"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "indian",
+                            IsActive = true,
+                            SortOrder = 8,
+                            Value = "Indian"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "italian",
+                            IsActive = true,
+                            SortOrder = 9,
+                            Value = "Italian"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "japanese",
+                            IsActive = true,
+                            SortOrder = 10,
+                            Value = "Japanese"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "korean",
+                            IsActive = true,
+                            SortOrder = 11,
+                            Value = "Korean"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "latin-american",
+                            IsActive = true,
+                            SortOrder = 12,
+                            Value = "Latin American"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "mediterranean",
+                            IsActive = true,
+                            SortOrder = 13,
+                            Value = "Mediterranean"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "mexican",
+                            IsActive = true,
+                            SortOrder = 14,
+                            Value = "Mexican"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "middle-eastern",
+                            IsActive = true,
+                            SortOrder = 15,
+                            Value = "Middle Eastern"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "pakistani",
+                            IsActive = true,
+                            SortOrder = 16,
+                            Value = "Pakistani"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "southeast-asian",
+                            IsActive = true,
+                            SortOrder = 17,
+                            Value = "Southeast Asian"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "thai",
+                            IsActive = true,
+                            SortOrder = 18,
+                            Value = "Thai"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "turkish",
+                            IsActive = true,
+                            SortOrder = 19,
+                            Value = "Turkish"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "vietnamese",
+                            IsActive = true,
+                            SortOrder = 20,
+                            Value = "Vietnamese"
+                        },
+                        new
+                        {
+                            Category = "cuisine",
+                            Code = "other",
+                            IsActive = true,
+                            SortOrder = 21,
+                            Value = "Other"
+                        },
+                        new
+                        {
+                            Category = "training-location",
+                            Code = "gym",
+                            IsActive = true,
+                            SortOrder = 1,
+                            Value = "Gym"
+                        },
+                        new
+                        {
+                            Category = "training-location",
+                            Code = "home",
+                            IsActive = true,
+                            SortOrder = 2,
+                            Value = "Home"
+                        },
+                        new
+                        {
+                            Category = "training-location",
+                            Code = "outdoor",
+                            IsActive = true,
+                            SortOrder = 3,
+                            Value = "Outdoor"
+                        },
+                        new
+                        {
+                            Category = "training-location",
+                            Code = "mixed",
+                            IsActive = true,
+                            SortOrder = 4,
+                            Value = "Mixed"
+                        },
+                        new
+                        {
+                            Category = "experience-level",
+                            Code = "beginner",
+                            IsActive = true,
+                            SortOrder = 1,
+                            Value = "Beginner"
+                        },
+                        new
+                        {
+                            Category = "experience-level",
+                            Code = "intermediate",
+                            IsActive = true,
+                            SortOrder = 2,
+                            Value = "Intermediate"
+                        },
+                        new
+                        {
+                            Category = "experience-level",
+                            Code = "advanced",
+                            IsActive = true,
+                            SortOrder = 3,
+                            Value = "Advanced"
+                        });
+                });
+
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.MealTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -253,6 +616,25 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("MealTemplates", (string)null);
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.MealTemplateIngredient", b =>
+                {
+                    b.Property<Guid>("MealTemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("NutritionIngredientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Grams")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
+                    b.HasKey("MealTemplateId", "NutritionIngredientId");
+
+                    b.HasIndex("NutritionIngredientId");
+
+                    b.ToTable("MealTemplateIngredients", (string)null);
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.MemberWorkoutPlanAssignment", b =>
@@ -318,6 +700,101 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.NutritionIngredient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllergenInformation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<decimal?>("CarbohydrateGrams")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal?>("EnergyKcal")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
+                    b.Property<decimal?>("FatGrams")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal?>("ProteinGrams")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("NutritionIngredients", (string)null);
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.Recipe", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CuisineCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DietCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<bool>("Published")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SourceUrl")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Source", "ExternalId")
+                        .IsUnique();
+
+                    b.HasIndex("CuisineCode", "Published", "DietCode");
+
+                    b.ToTable("Recipes", (string)null);
+                });
+
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.TrainerListing", b =>
                 {
                     b.Property<Guid>("Id")
@@ -369,7 +846,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<decimal>("HeightCm")
+                    b.Property<decimal?>("HeightCm")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
@@ -390,6 +867,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("PreferredGymEquipment")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<string>("PreferredGymName")
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
@@ -400,7 +881,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("WeightKg")
+                    b.Property<decimal?>("WeightKg")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
@@ -673,7 +1154,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("MemberWorkoutPlanAssignmentId")
+                    b.Property<Guid?>("MemberWorkoutPlanAssignmentId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Notes")
@@ -727,10 +1208,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<int>("WorkoutDayNumber")
                         .HasColumnType("int");
 
-                    b.Property<Guid>("WorkoutPlanDayId")
+                    b.Property<Guid?>("WorkoutPlanDayId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("WorkoutPlanId")
+                    b.Property<Guid?>("WorkoutPlanId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("WorkoutPlanName")
@@ -762,13 +1243,15 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_WorkoutSessions_CompletedAtUtc", "[CompletedAtUtc] IS NULL OR [CompletedAtUtc] >= [StartedAtUtc]");
 
-                            t.HasCheckConstraint("CK_WorkoutSessions_DayNumber", "[WorkoutDayNumber] > 0");
+                            t.HasCheckConstraint("CK_WorkoutSessions_DayNumber", "([WorkoutPlanDayId] IS NULL AND [WorkoutDayNumber] = 0) OR ([WorkoutPlanDayId] IS NOT NULL AND [WorkoutDayNumber] > 0)");
 
                             t.HasCheckConstraint("CK_WorkoutSessions_Lifecycle", "(([Status] = 'InProgress' AND [PausedAtUtc] IS NULL AND [CompletedAtUtc] IS NULL AND [CancelledAtUtc] IS NULL AND [TotalDurationSeconds] IS NULL) OR ([Status] = 'Paused' AND [PausedAtUtc] IS NOT NULL AND [CompletedAtUtc] IS NULL AND [CancelledAtUtc] IS NULL AND [TotalDurationSeconds] IS NULL) OR ([Status] = 'Completed' AND [PausedAtUtc] IS NULL AND [CompletedAtUtc] IS NOT NULL AND [CancelledAtUtc] IS NULL AND [TotalDurationSeconds] IS NOT NULL) OR ([Status] = 'Cancelled' AND [PausedAtUtc] IS NULL AND [CompletedAtUtc] IS NULL AND [CancelledAtUtc] IS NOT NULL AND [TotalDurationSeconds] IS NOT NULL))");
 
                             t.HasCheckConstraint("CK_WorkoutSessions_PausedAtUtc", "[PausedAtUtc] IS NULL OR [PausedAtUtc] >= [StartedAtUtc]");
 
-                            t.HasCheckConstraint("CK_WorkoutSessions_PlanVersion", "[WorkoutPlanVersionNumber] > 0");
+                            t.HasCheckConstraint("CK_WorkoutSessions_PlanSource", "([WorkoutPlanId] IS NULL AND [WorkoutPlanDayId] IS NULL AND [MemberWorkoutPlanAssignmentId] IS NULL AND [Status] = 'Completed') OR ([WorkoutPlanId] IS NOT NULL AND [WorkoutPlanDayId] IS NOT NULL AND [MemberWorkoutPlanAssignmentId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_WorkoutSessions_PlanVersion", "([WorkoutPlanId] IS NULL AND [WorkoutPlanVersionNumber] = 0) OR ([WorkoutPlanId] IS NOT NULL AND [WorkoutPlanVersionNumber] > 0)");
 
                             t.HasCheckConstraint("CK_WorkoutSessions_Status", "[Status] IN ('InProgress', 'Paused', 'Completed', 'Cancelled')");
 
@@ -861,7 +1344,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("WorkoutPlanExerciseId")
+                    b.Property<Guid?>("WorkoutPlanExerciseId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("WorkoutSessionId")
@@ -877,7 +1360,8 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("WorkoutSessionId", "WorkoutPlanExerciseId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[WorkoutPlanExerciseId] IS NOT NULL");
 
                     b.ToTable("WorkoutSessionExercises", null, t =>
                         {
@@ -1207,6 +1691,21 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.ExerciseFavourite", b =>
+                {
+                    b.HasOne("FitnessPlatform.Domain.Entities.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FitnessPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.ExerciseReviewAudit", b =>
                 {
                     b.HasOne("FitnessPlatform.Domain.Entities.Exercise", "Exercise")
@@ -1216,6 +1715,23 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Exercise");
+                });
+
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.MealTemplateIngredient", b =>
+                {
+                    b.HasOne("FitnessPlatform.Domain.Entities.MealTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("MealTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FitnessPlatform.Domain.Entities.NutritionIngredient", "Ingredient")
+                        .WithMany()
+                        .HasForeignKey("NutritionIngredientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Ingredient");
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.MemberWorkoutPlanAssignment", b =>
@@ -1308,8 +1824,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.HasOne("FitnessPlatform.Domain.Entities.MemberWorkoutPlanAssignment", "MemberWorkoutPlanAssignment")
                         .WithMany()
                         .HasForeignKey("MemberWorkoutPlanAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FitnessPlatform.Domain.Entities.UserProfile", "UserProfile")
                         .WithMany()
@@ -1320,14 +1835,12 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.HasOne("FitnessPlatform.Domain.Entities.WorkoutPlanDay", "WorkoutPlanDay")
                         .WithMany()
                         .HasForeignKey("WorkoutPlanDayId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FitnessPlatform.Domain.Entities.WorkoutPlan", "WorkoutPlan")
                         .WithMany()
                         .HasForeignKey("WorkoutPlanId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("MemberWorkoutPlanAssignment");
 
@@ -1349,8 +1862,7 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.HasOne("FitnessPlatform.Domain.Entities.WorkoutPlanExercise", "WorkoutPlanExercise")
                         .WithMany()
                         .HasForeignKey("WorkoutPlanExerciseId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FitnessPlatform.Domain.Entities.WorkoutSession", "WorkoutSession")
                         .WithMany("Exercises")

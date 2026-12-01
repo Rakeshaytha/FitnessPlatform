@@ -17,6 +17,7 @@ public static class ExerciseValidator
 
         if (request.Name.Trim().Length > 200 ||
             request.Description.Length > 2000 ||
+            request.ExerciseType?.Trim().Length > 100 ||
             request.MuscleGroup.Trim().Length > 100 ||
             request.Equipment.Trim().Length > 100 ||
             request.DifficultyLevel.Trim().Length > 50 ||

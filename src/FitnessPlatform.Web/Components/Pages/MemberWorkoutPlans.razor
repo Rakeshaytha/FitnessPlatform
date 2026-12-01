@@ -23,13 +23,28 @@
     }
     else if (history is { } assignments)
     {
+        <nav class="catalog-actions mb-3" aria-label="Create a training plan">
+            <a class="btn @(Mode is not ("custom" or "trainer") ? "btn-primary" : "btn-outline-primary")" href="workout/plans">Approved templates</a>
+            <a class="btn @(Mode == "custom" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=custom">Create my own training plan</a>
+            <a class="btn btn-outline-primary" href="exercises">Explore exercises by body part</a>
+            <a class="btn @(Mode == "trainer" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=trainer">Find a trainer</a>
+        </nav>
+        @if (Mode == "trainer")
+        {
+            <MemberPlanningSuggestions TrainersOnly="true" />
+        }
+        else
+        {
+            <MemberPlanBuilder @key="Mode" StartCustom="@(Mode == "custom")" InitialSearch="TemplateSearch" PlanChanged="LoadAsync" />
+        }
+
         @if (active is { } plan)
         {
             <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
                         <h2>@plan.Assignment.WorkoutPlanName</h2>
-                        <p class="catalog-meta">Assigned plan · Version @plan.Assignment.VersionNumber</p>
+                        <p class="catalog-meta">Current plan · Version @plan.Assignment.VersionNumber</p>
                     </div>
                     <a class="btn btn-primary" href="workout">Go to workout</a>
                 </div>
@@ -63,10 +78,7 @@
                 }
             </section>
         }
-        else
-        {
-            <p>No active workout plan has been assigned.</p>
-        }
+
 
 
 
@@ -80,7 +92,6 @@
             </article>
         }
 
-        <MemberPlanBuilder PlanChanged="LoadAsync" />
 
         <h2>Assignment history</h2>
         @if (!assignments.Assignments.Any(item => item.Status != "Saved")) { <p>No previous assignments.</p> }
@@ -100,6 +111,9 @@
 </section>
 
 @code {
+    [SupplyParameterFromQuery] public string? Mode { get; set; }
+    [SupplyParameterFromQuery(Name = "search")] public string? TemplateSearch { get; set; }
+
     private bool ready, signedIn, busy, missingProfile;
     private string? error;
     private MemberWorkoutPlanHistoryResponse? history;

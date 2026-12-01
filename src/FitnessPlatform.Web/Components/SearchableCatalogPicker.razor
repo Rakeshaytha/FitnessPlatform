@@ -1,0 +1,118 @@
+@typeparam TOption where TOption : class
+@implements IDisposable
+
+<div class="catalog-picker">
+    <label for="@inputId">@Label</label>
+    <input id="@inputId" class="form-control" type="search" placeholder="@Placeholder" autocomplete="off"
+           value="@query" @oninput="SearchAsync" @onfocus="OpenAsync" @onkeydown="HandleKeyAsync" />
+    @if (open)
+    {
+        <div class="catalog-picker-results" role="group" aria-label="@($"{Label} results")">
+            @if (loading)
+            {
+                <div class="catalog-picker-message" role="status">Searching…</div>
+            }
+            else if (error is not null)
+            {
+                <div class="catalog-picker-message" role="alert">@error</div>
+            }
+            else if (choices.Count == 0)
+            {
+                <div class="catalog-picker-message" role="status">@EmptyMessage</div>
+            }
+            else
+            {
+                @foreach (var option in choices)
+                {
+                    <button type="button" class="catalog-picker-option" @key="option" @onclick="() => ChooseAsync(option)">
+                        <strong>@Name(option)</strong>
+                        @if (Detail is not null) { <small>@Detail(option)</small> }
+                    </button>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+    [Parameter, EditorRequired] public string EmptyMessage { get; set; } = "";
+    [Parameter, EditorRequired] public Func<TOption, string> Name { get; set; } = null!;
+    [Parameter] public Func<TOption, string>? Detail { get; set; }
+    [Parameter, EditorRequired] public Func<string, Task<IReadOnlyList<TOption>>> Lookup { get; set; } = null!;
+    [Parameter] public string SelectedName { get; set; } = "";
+    [Parameter] public EventCallback<TOption?> SelectionChanged { get; set; }
+
+    private readonly string inputId = $"catalog-picker-{Guid.NewGuid():N}";
+    private IReadOnlyList<TOption> choices = [];
+    private string query = "";
+    private bool open, loading, selected, disposed;
+    private int revision;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        query = SelectedName;
+        selected = query.Length > 0;
+    }
+
+    private Task OpenAsync() => open ? Task.CompletedTask : LoadAsync(selected ? "" : query, false);
+
+    private async Task SearchAsync(ChangeEventArgs args)
+    {
+        query = args.Value?.ToString() ?? "";
+        if (selected)
+        {
+            selected = false;
+            await SelectionChanged.InvokeAsync(null);
+        }
+        await LoadAsync(query, true);
+    }
+
+    private async Task LoadAsync(string search, bool debounce)
+    {
+        var request = ++revision;
+        open = loading = true;
+        if (debounce) await Task.Delay(250);
+        if (request != revision || disposed) return;
+
+        error = null;
+        try
+        {
+            var results = await Lookup(search);
+            if (request == revision && !disposed) choices = results;
+        }
+        catch (WorkoutApiException problem)
+        {
+            if (request == revision && !disposed) error = problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (request == revision && !disposed) error = "Results could not be loaded. Try again.";
+        }
+        if (request == revision && !disposed) loading = false;
+    }
+
+    private async Task ChooseAsync(TOption option)
+    {
+        query = Name(option);
+        selected = true;
+        Close();
+        await SelectionChanged.InvokeAsync(option);
+    }
+
+    private Task HandleKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") Close();
+        return args.Key == "ArrowDown" ? OpenAsync() : Task.CompletedTask;
+    }
+
+    private void Close()
+    {
+        open = loading = false;
+        revision++;
+    }
+
+    public void Dispose() => disposed = true;
+}

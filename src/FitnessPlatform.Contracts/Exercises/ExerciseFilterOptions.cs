@@ -4,4 +4,7 @@ public sealed record ExerciseFilterOptions(
     IReadOnlyList<string> MuscleGroups,
     IReadOnlyList<string> Equipment,
     IReadOnlyList<string> DifficultyLevels,
-    IReadOnlyList<string> TrainingLocations);
+    IReadOnlyList<string> TrainingLocations)
+{
+    public IReadOnlyList<string> ExerciseTypes { get; init; } = [];
+}

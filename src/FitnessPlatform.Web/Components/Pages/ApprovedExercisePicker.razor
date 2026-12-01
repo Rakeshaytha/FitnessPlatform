@@ -1,0 +1,15 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Exercises
+
+<SearchableCatalogPicker TOption="ExerciseResponse" Label="Approved exercise" Placeholder="Search by name or code"
+    EmptyMessage="No approved exercises found." SelectedName="@SelectedName" Name="item => item.Name" Detail="item => item.Code"
+    Lookup="FindAsync" SelectionChanged="item => SelectionChanged.InvokeAsync(item?.Id)" />
+
+@code {
+    [Parameter] public string SelectedName { get; set; } = "";
+    [Parameter] public EventCallback<Guid?> SelectionChanged { get; set; }
+
+    private async Task<IReadOnlyList<ExerciseResponse>> FindAsync(string search) =>
+        (await GetAsync<PagedExerciseResponse>(
+            "api/exercises?reviewStatus=Approved&activeOnly=true&pageSize=25" + SearchQuery(search)))?.Items ?? [];
+}

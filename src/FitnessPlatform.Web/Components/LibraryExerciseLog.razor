@@ -1,0 +1,98 @@
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<div class="library-exercise-log">
+    @if (sets.Count == 0)
+    {
+        <button type="button" class="btn btn-outline-primary" @onclick="Open">Log exercise</button>
+    }
+    else
+    {
+        <form class="member-panel mt-2" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@busy">
+                <legend class="h5">Log @ExerciseName</legend>
+                <p>Enter reps or duration for each set. Weight is optional.</p>
+                @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
+                @foreach (var row in sets)
+                {
+                    <div class="exercise-log-set" @key="row">
+                        <strong>Set @(sets.IndexOf(row) + 1)</strong>
+                        <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                        <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step=".001" @bind="row.WeightKg" /></label>
+                        <label>Duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        @if (sets.Count > 1)
+                        {
+                            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => sets.Remove(row)">Remove set</button>
+                        }
+                    </div>
+                }
+                <div class="catalog-actions mt-3">
+                    <button type="submit" class="btn btn-primary">Save to history</button>
+                    <button type="button" class="btn btn-outline-primary" disabled="@(sets.Count >= 50)" @onclick="() => sets.Add(new())">Add set</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
+                </div>
+            </fieldset>
+        </form>
+    }
+    @if (saved)
+    {
+        <p class="mt-2" role="status">Exercise saved. <a href="workout/history">View workout history</a></p>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ExerciseId { get; set; }
+    [Parameter] public string ExerciseName { get; set; } = "";
+    private readonly List<SetDraft> sets = [];
+    private Guid entryId;
+    private bool busy, saved;
+    private string? error;
+
+    private void Open()
+    {
+        entryId = Guid.NewGuid();
+        saved = false;
+        sets.Add(new());
+    }
+
+    private void Close()
+    {
+        sets.Clear();
+        error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        error = null;
+        if (sets.Any(set => set.Reps is not > 0 && set.DurationSeconds is not > 0))
+        {
+            error = "Enter reps or duration for every set.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            await using var zoneModule = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+            var zone = await zoneModule.InvokeAsync<string>("timeZone");
+            var request = new LogExerciseRequest(entryId, ExerciseId, zone,
+                sets.Select(set => new LoggedExerciseSet(set.Reps, set.WeightKg, set.DurationSeconds)).ToList());
+            await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", request);
+            Close();
+            saved = true;
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or JSException or TaskCanceledException)
+        { error = "The exercise could not be saved. Try again."; }
+        finally { busy = false; }
+    }
+
+    private sealed class SetDraft
+    {
+        public int? Reps { get; set; }
+        public decimal? WeightKg { get; set; }
+        public int? DurationSeconds { get; set; }
+    }
+}

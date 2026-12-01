@@ -33,6 +33,7 @@
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
             <a href="forgot-password">Forgot password?</a>
+            <a href="verify-email">Resend verification email</a>
             <p class="mb-0">New member? <a href="register">Create an account</a></p>
         </form>
     }
@@ -367,8 +368,17 @@
     else
     {
         <section class="workout-card member-panel">
-            <h2>@(error is null ? "No assigned workout" : "Workout unavailable")</h2>
-            @if (error is null) { <p>Your profile is ready. Your training plan will appear here after an administrator assigns it.</p> }
+            <h2>@(error is null ? "Choose how to start training" : "Workout unavailable")</h2>
+            @if (error is null)
+            {
+                <p>Pick a ready-made plan for where you train, build your own, or get help from a trainer.</p>
+                <div class="catalog-actions">
+                    <a class="btn btn-primary" href="workout/plans">Browse approved templates</a>
+                    <a class="btn btn-outline-primary" href="workout/plans?mode=custom">Create my own training plan</a>
+                    <a class="btn btn-outline-primary" href="exercises">Explore exercises by body part</a>
+                    <a class="btn btn-outline-primary" href="workout/plans?mode=trainer">Find a trainer</a>
+                </div>
+            }
             @if (error == "Member profile not found.")
             {
                 <p>Create your member profile before starting a workout.</p>

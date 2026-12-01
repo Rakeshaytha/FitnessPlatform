@@ -236,3 +236,105 @@
 .member-planning-columns > section { padding: .85rem; background: #f2f7fd; border: 1px solid #dce4ed; border-radius: .65rem; }
 .member-planning-columns h4 { font-size: 1rem; font-weight: 700; }
 .planning-meal-schedule { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+
+.exercise-media-preview :is(img, video) { width: auto; max-height: 14rem; }
+.exercise-media-placeholder {
+    display: grid;
+    place-items: center;
+    min-height: 7rem;
+    padding: 1rem 2rem;
+    border: 1px dashed #a8bdd3;
+    border-radius: .65rem;
+    background: #f0f5fa;
+    color: #405970;
+}
+
+
+.training-template-card {
+    display: grid;
+    gap: .9rem;
+    margin-block: .85rem;
+    padding: 1rem;
+    border: 1px solid #d6e1ef;
+    border-radius: .85rem;
+    background: #fff;
+}
+.training-template-card > header { flex-wrap: wrap; }
+.training-template-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: .65rem;
+    margin: 0;
+}
+.training-template-stats > div { padding: .65rem .8rem; border-radius: .55rem; background: #edf3fa; }
+.training-template-stats dt { font-size: .875rem; color: #3e546e; }
+.training-template-stats dd { margin: .15rem 0 0; font-weight: 700; }
+.training-template-description { border-top: 1px solid #d6e1ef; padding-top: .75rem; }
+.training-template-description h4 { font-size: .95rem; margin: 0 0 .35rem; }
+.training-template-description p { margin: 0 0 .35rem; white-space: pre-line; overflow-wrap: anywhere; }
+.training-template-day { padding: .6rem .8rem; border: 1px solid #d6e1ef; border-radius: .55rem; }
+.training-template-day summary { font-weight: 600; }
+.training-template-day :is(p, ul) { margin: .45rem 0 0; }
+
+
+.exercise-library-card-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: .8rem;
+    align-items: center;
+    margin-bottom: .75rem;
+}
+.exercise-library-card-title h3, .exercise-library-card-title p { margin-bottom: .2rem; }
+.exercise-library-thumbnail {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 72px;
+    object-fit: cover;
+    border: 1px solid #d6e1ef;
+    border-radius: .55rem;
+    background: #edf3fa;
+}
+.exercise-library-thumbnail-empty { font-size: .8rem; color: #3e546e; }
+.exercise-library-guide { margin-block: .5rem; }
+.custom-plan-section {
+    border: 1px solid #d6e1ef;
+    border-radius: .85rem;
+    padding: 1rem;
+    margin-block: .9rem;
+}
+.custom-plan-section > h3 { font-size: 1.1rem; margin-bottom: .65rem; }
+.custom-plan-section > h3 small { font-size: .8rem; font-weight: 400; color: #405970; }
+.custom-plan-details { background: #f1f5fb; }
+.custom-plan-training { background: #f1f8f5; }
+.custom-plan-training .member-builder-day { background: #fff; }
+.custom-plan-diet { background: #f7f3fa; }
+.custom-plan-exercise-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: end;
+    gap: .65rem;
+    margin-top: .8rem;
+}
+.custom-plan-guidance summary { cursor: pointer; font-weight: 600; }
+.custom-plan-guidance .member-panel { margin-top: .8rem; }
+.custom-plan-guidance .member-planning-columns { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 550px) {
+    .exercise-library-card-header { grid-template-columns: auto minmax(0, 1fr); }
+    .exercise-library-card-header > button { grid-column: 2; justify-self: start; }
+}
+
+
+.custom-plan-layout {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+}
+.custom-plan-layout > * { min-width: 0; }
+.custom-plan-guidance .member-panel { padding: .85rem; }
+
+@media (min-width: 1160px) {
+    .member-workspace:has(.custom-plan-layout) { max-width: 94rem; }
+    .custom-plan-layout { grid-template-columns: minmax(0, 1fr) minmax(17rem, 28%); }
+}

@@ -1,0 +1,113 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts
+@using FitnessPlatform.Contracts.Recipes
+
+<section class="admin-card">
+    <h3>Recipe master</h3>
+    <p>Import recipe references by cuisine. Review the source and confirm the diet classification before publishing.</p>
+    @if (Error is not null) { <p role="alert" class="alert alert-warning">@Error</p> }
+    @if (Notice is not null) { <p role="status">@Notice</p> }
+    <div class="admin-actions">
+        <label>Cuisine
+            <select class="form-select" value="@cuisine" disabled="@Busy" @onchange="ChangeCuisineAsync">
+                <option value="">All cuisines</option>
+                @foreach (var option in CuisineOptions) { <option value="@option.Code">@option.Value</option> }
+            </select>
+        </label>
+        <button type="button" class="btn btn-outline-primary" disabled="@(Busy || cuisine.Length == 0)" @onclick="ImportAsync">Import from Wikibooks</button>
+    </div>
+    @if (recipes.Count == 0 && !Busy) { <p class="mt-3">No recipe references in this view.</p> }
+    @foreach (var recipe in recipes)
+    {
+        <div class="admin-row" @key="recipe.Id">
+            <div>
+                <strong>@recipe.Name</strong>
+                <div class="catalog-meta">@recipe.CuisineCode · @(recipe.Published ? "Published" : "Needs review")</div>
+                <a href="@recipe.SourceUrl" target="_blank" rel="noopener noreferrer">Open recipe source</a>
+            </div>
+            <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => Edit(recipe)">Review</button>
+        </div>
+    }
+    @if (editing is { } current)
+    {
+        <form class="admin-actions mt-3" @onsubmit="SaveReviewAsync" @onsubmit:preventDefault>
+            <strong>@current.Name</strong>
+            <label>Diet type
+                <select class="form-select" required @bind="diet">
+                    <option value="">Select a diet</option>
+                    @foreach (var item in DietOptions) { <option value="@item.Code">@item.Value</option> }
+                </select>
+            </label>
+            <label><input type="checkbox" class="form-check-input" @bind="published" /> Published</label>
+            <button class="btn btn-primary" disabled="@(Busy || diet.Length == 0)">Save review</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => editing = null">Cancel</button>
+        </form>
+    }
+    @if (currentPage > 1 || recipes.Count == 50)
+    {
+        <nav class="admin-actions" aria-label="Recipe pages">
+            <button type="button" class="btn btn-outline-secondary" disabled="@(Busy || currentPage <= 1)" @onclick="() => PageAsync(currentPage - 1)">Previous</button>
+            <span>Page @currentPage</span>
+            <button type="button" class="btn btn-outline-secondary" disabled="@(Busy || recipes.Count < 50)" @onclick="() => PageAsync(currentPage + 1)">Next</button>
+        </nav>
+    }
+</section>
+
+@code {
+    private const string Route = "api/v1/admin/recipes";
+    private List<RecipeOption> recipes = [];
+    private List<MasterOptionResponse> master = [];
+    private RecipeOption? editing;
+    private string cuisine = "", diet = "";
+    private int currentPage = 1;
+    private bool published;
+
+    private IEnumerable<MasterOptionResponse> CuisineOptions => Options("cuisine");
+    private IEnumerable<MasterOptionResponse> DietOptions => Options("diet-type");
+    private IEnumerable<MasterOptionResponse> Options(string category) =>
+        master.Where(item => item.Category == category && item.IsActive && item.Code is not ("no-preference" or "other"));
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        master = await GetAsync<List<MasterOptionResponse>>("api/v1/master-options") ?? [];
+        await LoadAsync(1);
+    });
+
+    private Task ChangeCuisineAsync(ChangeEventArgs args)
+    {
+        cuisine = args.Value?.ToString() ?? "";
+        editing = null;
+        return PageAsync(1);
+    }
+
+    private Task PageAsync(int page) => RunAsync(() => LoadAsync(page));
+    private async Task LoadAsync(int page)
+    {
+        recipes = await GetAsync<List<RecipeOption>>($"{Route}?page={page}&cuisine={Uri.EscapeDataString(cuisine)}") ?? [];
+        currentPage = page;
+    }
+
+    private Task ImportAsync() => RunAsync(async () =>
+    {
+        var result = await SendAsync<RecipeImportResult>(HttpMethod.Post, $"{Route}/imports/wikibooks/{Uri.EscapeDataString(cuisine)}");
+        await LoadAsync(1);
+        Notice = result is { Added: 0, Existing: 0 } ? "Wikibooks returned no recipes for this cuisine." :
+            $"{result?.Added ?? 0} added for review. {result?.Existing ?? 0} already in the master.";
+    });
+
+    private void Edit(RecipeOption recipe)
+    {
+        editing = recipe;
+        diet = recipe.DietCode ?? "";
+        published = recipe.Published;
+    }
+
+    private Task SaveReviewAsync() => RunAsync(async () =>
+    {
+        if (editing is null) return;
+        await SendAsync(HttpMethod.Put, $"{Route}/{editing.Id}/review", new ReviewRecipe(diet, published));
+        editing = null;
+        await LoadAsync(currentPage);
+        Notice = "Recipe review saved.";
+    });
+}

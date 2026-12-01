@@ -1,20 +1,20 @@
 @using FitnessPlatform.Contracts.Exercises
 
-@if (ImageSource is not null || GifSource is not null || VideoSource is not null)
+@if (ShowPlaceholders || ImageSource is not null || GifSource is not null || VideoSource is not null)
 {
-    <section class="exercise-media" aria-label="Exercise visual guide">
+    <section class="exercise-media @(ShowPlaceholders ? "exercise-media-preview" : "")" aria-label="Exercise visual guide">
         <div class="admin-actions" aria-label="Guide format">
-            @if (ImageSource is not null)
+            @if (ShowPlaceholders || ImageSource is not null)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Image</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(ImageSource is null)" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Image</button>
             }
-            @if (GifSource is not null)
+            @if (ShowPlaceholders || GifSource is not null)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "gif")" @onclick='() => selected = "gif"'>GIF</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(GifSource is null)" aria-pressed="@(Active == "gif")" @onclick='() => selected = "gif"'>GIF</button>
             }
-            @if (VideoSource is not null)
+            @if (ShowPlaceholders || VideoSource is not null)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@(Active == "video")" @onclick='() => selected = "video"'>Video</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(VideoSource is null)" aria-pressed="@(Active == "video")" @onclick='() => selected = "video"'>Video</button>
             }
         </div>
         @if (Active == "video" && VideoSource is { } video)
@@ -34,6 +34,10 @@
         {
             <img src="@image" alt="@($"{Exercise.Name} demonstration")" loading="lazy" referrerpolicy="no-referrer" />
         }
+        else if (ShowPlaceholders && GifSource is null && VideoSource is null)
+        {
+            <div class="exercise-media-placeholder">Demonstration unavailable</div>
+        }
         else
         {
             <p class="mb-0">Choose a guide format to view the demonstration.</p>
@@ -47,13 +51,14 @@ else
 
 @code {
     [Parameter, EditorRequired] public ExerciseResponse Exercise { get; set; } = null!;
+    [Parameter] public bool ShowPlaceholders { get; set; }
     private string? selected;
     private string? ImageSource => MediaUrl(Exercise.ImageUrl);
     private string? GifSource => MediaUrl(Exercise.GifUrl);
     private string? VideoSource => MediaUrl(Exercise.VideoUrl);
     private string? Active => selected ?? (ImageSource is not null ? "image" : null);
 
-    private static string? MediaUrl(string? value) =>
+    internal static string? MediaUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
             ? uri.AbsoluteUri : null;
 }

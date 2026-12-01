@@ -4,7 +4,8 @@
 @inject IJSRuntime Js
 
 <section class="member-panel" aria-labelledby="nearby-gyms-title">
-    <h3 id="nearby-gyms-title">Nearby gyms</h3>
+    <h2 id="nearby-gyms-title">Nearby gyms</h2>
+    <p class="catalog-meta">@(string.IsNullOrWhiteSpace(savedGym) ? "No preferred gym saved." : $"Preferred gym: {savedGym}")</p>
     <p class="catalog-meta">Search sends the address or location you choose to Google Places.</p>
     @if (error is not null) { <p role="alert" class="alert alert-warning">@error</p> }
     @if (notice is not null) { <p role="status" class="text-success">@notice</p> }
@@ -32,17 +33,65 @@
         <label>Gym name <input class="form-control" maxlength="150" @bind="gymName" /></label>
         <button class="btn btn-outline-primary" disabled="@busy">Save gym name</button>
     </form>
+    @if (!string.IsNullOrWhiteSpace(savedGym) && equipmentLoaded)
+    {
+        <section class="mt-4" aria-labelledby="gym-equipment-title">
+            <h3 id="gym-equipment-title">Equipment at @savedGym</h3>
+            <p>Check the equipment you know is available. Leave anything uncertain unchecked.</p>
+            <form @onsubmit="SaveEquipmentAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@busy">
+                    <div class="catalog-grid">
+                        @foreach (var option in equipmentOptions)
+                        {
+                            <label class="form-check" @key="option">
+                                <input class="form-check-input" type="checkbox" checked="@confirmedEquipment.Contains(option)"
+                                       @onchange="args => SetEquipment(option, args.Value is true)" />
+                                @option
+                            </label>
+                        }
+                    </div>
+                    <button class="btn btn-primary mt-2">Save equipment checklist</button>
+                </fieldset>
+            </form>
+        </section>
+    }
 </section>
 
 @code {
-    private string? address, gymName, error, notice;
+    private string? address, gymName, savedGym, error, notice;
     private List<NearbyGym>? results;
-    private bool busy;
+    private bool busy, equipmentLoaded;
+    private string[] equipmentOptions = [];
+    private readonly HashSet<string> confirmedEquipment = new(StringComparer.OrdinalIgnoreCase);
 
-    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    protected override Task OnInitializedAsync() => RunAsync(LoadEquipmentAsync);
+
+    private async Task LoadEquipmentAsync()
     {
-        var intake = await Api.SendAsync<MemberPlanningIntake>(HttpMethod.Get, "api/member/planning-intake");
-        gymName = intake?.GymName;
+        equipmentLoaded = false;
+        var equipment = await Api.SendAsync<GymEquipmentResponse>(HttpMethod.Get, "api/member/gyms/equipment");
+        savedGym = gymName = equipment?.GymName;
+        confirmedEquipment.Clear();
+        if (equipment is null) return;
+
+        confirmedEquipment.UnionWith(equipment.AvailableEquipment);
+        equipmentOptions = equipment.EquipmentOptions.Concat(equipment.AvailableEquipment)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToArray();
+        equipmentLoaded = true;
+    }
+
+    private void SetEquipment(string option, bool available)
+    {
+        if (available) confirmedEquipment.Add(option);
+        else confirmedEquipment.Remove(option);
+    }
+
+    private Task SaveEquipmentAsync() => RunAsync(async () =>
+    {
+        if (savedGym is not { Length: > 0 } name) return;
+        await Api.SendAsync<JsonObject>(HttpMethod.Put, "api/member/gyms/equipment",
+            new SaveGymEquipmentRequest(name, confirmedEquipment.ToList()));
+        notice = "Equipment checklist saved.";
     });
 
     private Task SearchAsync(bool useLocation) => RunAsync(async () =>
@@ -61,8 +110,8 @@
     private Task SaveAsync(string? name) => RunAsync(async () =>
     {
         await Api.SendAsync<JsonObject>(HttpMethod.Put, "api/member/gyms/preferred", new SaveGymRequest(name));
-        gymName = name;
-        notice = "Gym preference saved.";
+        await LoadEquipmentAsync();
+        notice = string.IsNullOrWhiteSpace(savedGym) ? "Gym preference cleared." : "Gym preference saved.";
     });
 
     private async Task RunAsync(Func<Task> action)

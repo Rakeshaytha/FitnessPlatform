@@ -1,5 +1,6 @@
 @page "/exercises"
 @using System.Net
+@using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 
@@ -17,52 +18,98 @@
     }
     else
     {
+        <p>Choose a muscle group to find exercises for that part of the body.</p>
         <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
             <fieldset class="catalog-grid" disabled="@busy">
                 <label>Search <input class="form-control" type="search" @bind="search" /></label>
+                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
                 <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
                 <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
                 <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
+                <label class="form-check"><input class="form-check-input" type="checkbox" @bind="favouritesOnly" /> My favourites only</label>
                 <div class="catalog-actions"><button class="btn btn-primary" type="submit">Search</button></div>
             </fieldset>
         </form>
 
-        @if (selected is { } detail)
-        {
-            <section class="catalog-card member-panel catalog-selected" aria-label="Exercise details">
-                <div class="catalog-row">
-                    <h2>@detail.Name</h2>
-                    <button class="btn btn-outline-secondary" type="button" @onclick="() => selected = null">Close details</button>
-                </div>
-                <p>@detail.Description</p>
-                <h3>Visual guide</h3>
-                <ExerciseMediaGuide @key="detail.Id" Exercise="detail" />
-                <h3>Instructions</h3>
-                <ExerciseInstructionContent Value="@detail.Instructions" />
-            </section>
-        }
-
         @if (results is { } exercises)
         {
             @if (exercises.Count == 0) { <p role="status">No exercises match these filters.</p> }
-            @foreach (var exercise in exercises)
+            else
             {
-                <article class="catalog-card member-panel catalog-row" @key="exercise.Id">
-                    <div>
-                        <h2>@exercise.Name</h2>
-                        <p class="catalog-meta">@exercise.MuscleGroup · @exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
-                    </div>
-                    <button class="btn btn-outline-primary" type="button" disabled="@busy"
-                            aria-label="@($"View details for {exercise.Name}")" @onclick="() => OpenAsync(exercise.Id)">View details</button>
-                </article>
+                <div class="exercise-library-results" aria-label="Exercise results">
+                    @foreach (var exercise in exercises.OrderBy(item => item.MuscleGroup, StringComparer.OrdinalIgnoreCase))
+                    {
+                        <article class="member-panel exercise-library-card" @key="exercise.Id">
+                            <header class="exercise-library-card-header">
+                                @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is { } thumbnail)
+                                {
+                                    <img class="exercise-library-thumbnail" src="@thumbnail" alt="@($"{exercise.Name} demonstration")"
+                                         width="96" height="72" loading="lazy" referrerpolicy="no-referrer" />
+                                }
+                                else
+                                {
+                                    <div class="exercise-library-thumbnail exercise-library-thumbnail-empty">No image</div>
+                                }
+                                <div class="exercise-library-card-title">
+                                    <span class="exercise-library-category">@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "Other exercises" : exercise.MuscleGroup)</span>
+                                    <h2>@exercise.Name</h2>
+                                    <p class="catalog-meta">@exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
+                                </div>
+                                <button class="btn exercise-library-favourite @(exercise.IsFavourite ? "btn-primary" : "btn-outline-primary")"
+                                        type="button" disabled="@busy" aria-pressed="@exercise.IsFavourite"
+                                        aria-label="@($"Favourite {exercise.Name}")"
+                                        title="@(exercise.IsFavourite ? "Remove from favourites" : "Add to favourites")" @onclick="() => ToggleFavouriteAsync(exercise)">
+                                    <span aria-hidden="true">@(exercise.IsFavourite ? "★" : "☆")</span>
+                                </button>
+                            </header>
+                            <LibraryExerciseLog ExerciseId="exercise.Id" ExerciseName="@exercise.Name" />
+                            @if (exercise.ExerciseType is not null)
+                            {
+                                <p class="catalog-meta">@exercise.ExerciseType @if (exercise.ExerciseSubcategory is not null) { <span>· @exercise.ExerciseSubcategory</span> }</p>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(exercise.Description))
+                            {
+                                <section class="exercise-content-card exercise-content-overview">
+                                    <h3>Description</h3>
+                                    <p>@exercise.Description</p>
+                                </section>
+                            }
+                            @if (exercise.PrimaryMuscles is not null || exercise.SecondaryMuscles is not null || exercise.MovementPattern is not null)
+                            {
+                                <details class="exercise-content-card exercise-content-training">
+                                    <summary>Training details</summary>
+                                    @if (exercise.PrimaryMuscles is not null) { <p><strong>Primary muscles</strong> · @exercise.PrimaryMuscles.Replace('_', ' ')</p> }
+                                    @if (exercise.SecondaryMuscles is not null) { <p><strong>Secondary muscles</strong> · @exercise.SecondaryMuscles.Replace('_', ' ')</p> }
+                                    @if (exercise.MovementPattern is not null) { <p><strong>Movement</strong> · @exercise.MovementPattern.Replace('_', ' ')</p> }
+                                </details>
+                            }
+                            @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is not null ||
+                                ExerciseMediaGuide.MediaUrl(exercise.GifUrl) is not null ||
+                                ExerciseMediaGuide.MediaUrl(exercise.VideoUrl) is not null)
+                            {
+                                <details class="exercise-content-card exercise-content-guide">
+                                    <summary>Visual guide</summary>
+                                    <ExerciseMediaGuide Exercise="exercise" />
+                                </details>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(exercise.Instructions))
+                            {
+                                <details class="exercise-content-card exercise-content-instructions">
+                                    <summary>Exercise instructions</summary>
+                                    <div class="exercise-content-body"><ExerciseInstructionContent Value="@exercise.Instructions" /></div>
+                                </details>
+                            }
+                        </article>
+                    }
+                </div>
             }
-            @if (page > 1 || exercises.Count == PageSize)
+            @if (page > 1 || exercises.Count > 0)
             {
                 <nav class="catalog-actions" aria-label="Exercise results pages">
                     <button class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => ChangePageAsync(page - 1)">Previous</button>
                     <span>Page @(page)</span>
-                    <button class="btn btn-outline-secondary" disabled="@(busy || exercises.Count < PageSize)" @onclick="() => ChangePageAsync(page + 1)">Next</button>
+                    <button class="btn btn-outline-secondary" disabled="@(busy || !hasNext)" @onclick="() => ChangePageAsync(page + 1)">Next</button>
                 </nav>
             }
         }
@@ -72,13 +119,12 @@
 @code {
     private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private const int PageSize = 20;
-    private bool ready, signedIn, busy;
+    private bool ready, signedIn, busy, favouritesOnly, hasNext;
     private int page = 1;
     private string? error, search;
-    private string muscle = "", equipment = "", difficulty = "", location = "";
+    private string muscle = "", exerciseType = "", equipment = "", difficulty = "", location = "";
     private string appliedQuery = "";
     private List<ExerciseResponse>? results;
-    private ExerciseResponse? selected;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -98,23 +144,39 @@
     }
 
     private Task SearchAsync() => RunAsync(() => LoadAsync(1, string.Concat(
-        Filter("search", search), Filter("muscleGroup", muscle), Filter("equipment", equipment),
-        Filter("difficultyLevel", difficulty), Filter("trainingLocation", location))));
+        Filter("search", search), Filter("muscleGroup", muscle), Filter("exerciseType", exerciseType), Filter("equipment", equipment),
+        Filter("difficultyLevel", difficulty), Filter("trainingLocation", location),
+        favouritesOnly ? "&favouritesOnly=true" : "")));
 
-    private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery));
+    private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 
-    private async Task LoadAsync(int target, string query)
+    private async Task LoadAsync(int target, string query, bool paging = false)
     {
-        results = await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
-            $"api/exercise-library?page={target}&pageSize={PageSize}{query}");
+        var loaded = await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
+            $"api/exercise-library?page={target}&pageSize={PageSize}{query}") ?? [];
+        if (paging && target > page && loaded.Count == 0)
+        {
+            hasNext = false;
+            return;
+        }
+
+        results = loaded;
+        hasNext = loaded.Count == PageSize;
         page = target;
         appliedQuery = query;
-        selected = null;
     }
 
-    private Task OpenAsync(Guid id) => RunAsync(async () =>
+    private Task ToggleFavouriteAsync(ExerciseResponse exercise) => RunAsync(async () =>
     {
-        selected = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get, $"api/exercise-library/{id}");
+        var method = exercise.IsFavourite ? HttpMethod.Delete : HttpMethod.Put;
+        await Api.SendAsync<JsonObject>(method, $"api/exercise-library/{exercise.Id}/favourite");
+        exercise.IsFavourite = !exercise.IsFavourite;
+
+        if (!exercise.IsFavourite && appliedQuery.Contains("&favouritesOnly=true", StringComparison.Ordinal))
+        {
+            var target = results?.Count == 1 && page > 1 ? page - 1 : page;
+            await LoadAsync(target, appliedQuery);
+        }
     });
 
     private async Task RunAsync(Func<Task> action)
@@ -127,7 +189,6 @@
         {
             signedIn = false;
             results = null;
-            selected = null;
             await Api.SignOutAsync();
             error = "Your sign-in expired.";
         }

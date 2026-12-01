@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace FitnessPlatform.Contracts.Onboarding;
@@ -15,9 +15,9 @@ public class UserOnboardingResponse
 
     public DateOnly? DateOfBirth { get; set; }
 
-    public decimal HeightCm { get; set; }
+    public decimal? HeightCm { get; set; }
 
-    public decimal WeightKg { get; set; }
+    public decimal? WeightKg { get; set; }
 
     public string CountryCode { get; set; } = string.Empty;
 

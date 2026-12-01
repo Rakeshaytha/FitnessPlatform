@@ -1,0 +1,288 @@
+using FitnessPlatform.Contracts.Exercises;
+using FitnessPlatform.Contracts.Profiles;
+using FitnessPlatform.Domain.Entities;
+using FitnessPlatform.Contracts.WorkoutPlans;
+
+namespace FitnessPlatform.Application.Exercises;
+
+public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
+{
+    private IQueryable<Exercise> AvailableExercises =>
+        store.ReadExercises.Where(exercise => exercise.IsActive && exercise.ReviewStatus == "Approved");
+
+    public async Task<bool> AreAvailableAsync(IReadOnlyCollection<Guid> exerciseIds, CancellationToken cancellationToken)
+    {
+        var distinctIds = exerciseIds.Distinct().ToArray();
+        return await store.CountAsync(AvailableExercises.Where(exercise => distinctIds.Contains(exercise.Id)), cancellationToken)
+            == distinctIds.Length;
+    }
+
+    public async Task<ExerciseAvailability> GetAvailabilityAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var exercise = await store.FirstAsync(store.ReadExercises.Where(exercise => exercise.Id == id)
+            .Select(exercise => new { exercise.IsActive, exercise.ReviewStatus }), cancellationToken);
+        if (exercise is null) return ExerciseAvailability.Missing;
+        return exercise.IsActive && exercise.ReviewStatus == "Approved"
+            ? ExerciseAvailability.Available : ExerciseAvailability.Unavailable;
+    }
+
+    public async Task<List<PlanningExercise>> RecommendAsync(string experienceLevel, string trainingLocation, CancellationToken cancellationToken,
+        IReadOnlyCollection<string>? equipment = null)
+    {
+        var candidates = AvailableExercises.Where(exercise => exercise.DifficultyLevel == experienceLevel &&
+                (trainingLocation == "Mixed" || exercise.TrainingLocation == trainingLocation))
+            .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id);
+        if (equipment is null)
+            return await store.ListAsync(candidates.Take(12).Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)), cancellationToken);
+
+        var options = await store.ListAsync(candidates.Select(exercise => new { exercise.Id, exercise.Name, exercise.Equipment }), cancellationToken);
+        var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return options.Where(exercise => ExerciseEquipment.Fits(exercise.Equipment, confirmed)).Take(12)
+            .Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)).ToList();
+    }
+
+    public async Task<string[]> EquipmentOptionsAsync(CancellationToken ct)
+    {
+        var values = await store.ListAsync(store.ReadExercises.Where(exercise => exercise.IsActive)
+            .Select(exercise => exercise.Equipment).Distinct(), ct);
+        return values.SelectMany(ExerciseEquipment.Items).Where(ExerciseEquipment.IsRequired)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<List<GymExerciseOption>?> FindEquipmentAlternativesAsync(Guid exerciseId,
+        IReadOnlyCollection<string> equipment, CancellationToken ct)
+    {
+        var original = await store.FirstAsync(AvailableExercises.Where(exercise => exercise.Id == exerciseId)
+            .Select(exercise => new { exercise.MuscleGroup, exercise.DifficultyLevel, exercise.TrainingLocation }), ct);
+        if (original is null) return null;
+        if (string.IsNullOrWhiteSpace(original.MuscleGroup)) return [];
+
+        var options = await store.ListAsync(AvailableExercises.Where(exercise => exercise.Id != exerciseId &&
+                exercise.MuscleGroup == original.MuscleGroup && exercise.DifficultyLevel == original.DifficultyLevel &&
+                (exercise.TrainingLocation == "Gym" || exercise.TrainingLocation == "Mixed" ||
+                 exercise.TrainingLocation == original.TrainingLocation))
+            .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id)
+            .Select(exercise => new GymExerciseOption(exercise.Id, exercise.Name, exercise.Equipment)), ct);
+        var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return options.Where(option => ExerciseEquipment.Fits(option.Equipment, confirmed)).Take(12).ToList();
+    }
+
+    public Task<ExerciseFilterOptions> FilterOptionsAsync(CancellationToken cancellationToken) =>
+        ExerciseFilterOptionsQuery.LoadAsync(store, AvailableExercises, cancellationToken);
+
+    public async Task<ExerciseCatalogResult> SearchAsync(
+        string? search,
+        string? muscleGroup,
+        string? exerciseType,
+        string? equipment,
+        string? difficultyLevel,
+        string? trainingLocation,
+        bool? favouritesOnly,
+        bool? favouritesFirst,
+        Guid? userId,
+        int? page,
+        int? pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = AvailableExercises;
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var searchText = search.Trim();
+
+            query = query.Where(x =>
+                x.Name.Contains(searchText) ||
+                x.Code.Contains(searchText));
+        }
+
+        if (!string.IsNullOrWhiteSpace(muscleGroup))
+        {
+            var muscleGroupText = muscleGroup.Trim();
+
+            query = query.Where(x =>
+                x.MuscleGroup == muscleGroupText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(equipment))
+        {
+            var equipmentText = equipment.Trim();
+
+            query = query.Where(x =>
+                x.Equipment == equipmentText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(difficultyLevel))
+        {
+            var difficultyLevelText = difficultyLevel.Trim();
+
+            query = query.Where(x =>
+                x.DifficultyLevel == difficultyLevelText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(trainingLocation))
+        {
+            var trainingLocationText = trainingLocation.Trim();
+
+            query = query.Where(x =>
+                x.TrainingLocation == trainingLocationText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(exerciseType))
+        {
+            var type = exerciseType.Trim();
+            query = query.Where(exercise => exercise.ExerciseType == type);
+        }
+
+        var favourites = store.Favourites.Where(item => item.UserId == userId);
+        if (favouritesOnly == true)
+        {
+            query = query.Where(exercise => favourites.Any(item => item.ExerciseId == exercise.Id));
+        }
+
+        IQueryable<Exercise> orderedQuery =
+            query
+                .OrderByDescending(x => favouritesFirst == true && favourites.Any(item => item.ExerciseId == x.Id))
+                .ThenBy(x => x.Name)
+                .ThenBy(x => x.Id);
+
+        if (page.HasValue || pageSize.HasValue)
+        {
+            var currentPage = page ?? 1;
+            var currentPageSize = pageSize ?? 20;
+
+            if (currentPage < 1)
+            {
+                return ExerciseCatalogResult.BadRequest(
+                    "Page must be greater than or equal to 1.");
+            }
+
+            if (currentPageSize < 1 || currentPageSize > 100)
+            {
+                return ExerciseCatalogResult.BadRequest(
+                    "Page size must be between 1 and 100.");
+            }
+
+            var skip = ((long)currentPage - 1) * currentPageSize;
+
+            if (skip > int.MaxValue)
+            {
+                return ExerciseCatalogResult.BadRequest(
+                    "Requested page exceeds the supported range.");
+            }
+
+            orderedQuery = orderedQuery
+                .Skip((int)skip)
+                .Take(currentPageSize);
+        }
+
+        var exercises = await store.ListAsync(orderedQuery
+            .Select(x => new ExerciseResponse
+            {
+                Id = x.Id,
+                Code = x.Code,
+                Name = x.Name,
+                Description = x.Description,
+                MuscleGroup = x.MuscleGroup,
+                ExerciseType = x.ExerciseType,
+                ExerciseSubcategory = x.ExerciseSubcategory,
+                PrimaryMuscles = x.PrimaryMuscles,
+                SecondaryMuscles = x.SecondaryMuscles,
+                MovementPattern = x.MovementPattern,
+                DefaultSets = x.DefaultSets,
+                DefaultReps = x.DefaultReps,
+                DefaultDurationMinutes = x.DefaultDurationMinutes,
+                DefaultRestSeconds = x.DefaultRestSeconds,
+                MetValue = x.MetValue,
+                Equipment = x.Equipment,
+                DifficultyLevel = x.DifficultyLevel,
+                TrainingLocation = x.TrainingLocation,
+                Instructions = x.Instructions,
+                VideoUrl = x.VideoUrl,
+                ImageUrl = x.ImageUrl,
+                GifUrl = x.GifUrl,
+                IsFavourite = favourites.Any(item => item.ExerciseId == x.Id),
+                IsActive = x.IsActive,
+                ReviewStatus = x.ReviewStatus
+            }), cancellationToken);
+
+        return ExerciseCatalogResult.Ok(exercises);
+    }
+
+    public async Task<ExerciseCatalogResult> GetAsync(
+        Guid id,
+        Guid? userId,
+        CancellationToken cancellationToken)
+    {
+        var favourites = store.Favourites.Where(item => item.UserId == userId);
+
+        var exercise = await store.FirstAsync(AvailableExercises.Where(x => x.Id == id)
+            .Select(x => new ExerciseResponse
+            {
+                Id = x.Id,
+                Code = x.Code,
+                Name = x.Name,
+                Description = x.Description,
+                MuscleGroup = x.MuscleGroup,
+                ExerciseType = x.ExerciseType,
+                ExerciseSubcategory = x.ExerciseSubcategory,
+                PrimaryMuscles = x.PrimaryMuscles,
+                SecondaryMuscles = x.SecondaryMuscles,
+                MovementPattern = x.MovementPattern,
+                DefaultSets = x.DefaultSets,
+                DefaultReps = x.DefaultReps,
+                DefaultDurationMinutes = x.DefaultDurationMinutes,
+                DefaultRestSeconds = x.DefaultRestSeconds,
+                MetValue = x.MetValue,
+                Equipment = x.Equipment,
+                DifficultyLevel = x.DifficultyLevel,
+                TrainingLocation = x.TrainingLocation,
+                Instructions = x.Instructions,
+                VideoUrl = x.VideoUrl,
+                ImageUrl = x.ImageUrl,
+                GifUrl = x.GifUrl,
+                IsFavourite = favourites.Any(item => item.ExerciseId == x.Id),
+                IsActive = x.IsActive,
+                ReviewStatus = x.ReviewStatus
+            }), cancellationToken);
+
+        if (exercise is null)
+        {
+            return ExerciseCatalogResult.NotFound();
+        }
+
+        return ExerciseCatalogResult.Ok(exercise);
+    }
+
+    public async Task<ExerciseCatalogResult> AddFavouriteAsync(Guid id, Guid? memberId, CancellationToken cancellationToken)
+    {
+        if (memberId is not Guid userId) return ExerciseCatalogResult.Unauthorized();
+
+        if (!await store.AnyAsync(AvailableExercises, exercise => exercise.Id == id, cancellationToken))
+        {
+            return ExerciseCatalogResult.NotFound();
+        }
+
+        if (!await store.AnyAsync(store.Favourites, item => item.UserId == userId && item.ExerciseId == id, cancellationToken))
+        {
+            store.AddFavourite(new ExerciseFavourite { UserId = userId, ExerciseId = id });
+            await store.SaveChangesAsync(cancellationToken);
+        }
+
+        return ExerciseCatalogResult.NoContent();
+    }
+
+    public async Task<ExerciseCatalogResult> RemoveFavouriteAsync(Guid id, Guid? memberId, CancellationToken cancellationToken)
+    {
+        if (memberId is not Guid userId) return ExerciseCatalogResult.Unauthorized();
+
+        await store.RemoveFavouriteAsync(userId, id, cancellationToken);
+        return ExerciseCatalogResult.NoContent();
+    }
+}
+
+public enum ExerciseAvailability
+{
+    Missing,
+    Unavailable,
+    Available
+}

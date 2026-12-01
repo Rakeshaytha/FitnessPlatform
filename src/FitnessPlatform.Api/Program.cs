@@ -1,3 +1,11 @@
+using FitnessPlatform.Application.Recipes;
+using FitnessPlatform.Contracts.Recipes;
+using FitnessPlatform.Infrastructure.Recipes;
+using FitnessPlatform.Application.WorkoutSessions;
+using FitnessPlatform.Application.DietPlanning;
+using FitnessPlatform.Application.Nutrition;
+using FitnessPlatform.Application.WorkoutPlans;
+using FitnessPlatform.Application.Exercises;
 using System.Threading.RateLimiting;
 using FitnessPlatform.Api.Endpoints;
 using FitnessPlatform.Infrastructure.Identity;
@@ -9,6 +17,35 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScoped<AccountEmail>();
+builder.Services.AddScoped<IExerciseCatalogStore, ExerciseCatalogStore>();
+builder.Services.AddScoped<ExerciseCatalogAdminService>();
+builder.Services.AddScoped<ExerciseCatalogLibraryService>();
+builder.Services.AddScoped<IMemberTrainingPlanStore, MemberTrainingPlanStore>();
+builder.Services.AddScoped<MemberTrainingPlanService>();
+builder.Services.AddScoped<IDietPlanStore, DietPlanStore>();
+builder.Services.AddScoped<DietPlanningService>();
+builder.Services.AddScoped<IRecipeStore, RecipeStore>();
+builder.Services.AddScoped<RecipeCatalog>();
+builder.Services.AddHttpClient<IMasterDataSource<ImportRecipe>, WikibooksRecipeSource>(client =>
+{
+    client.BaseAddress = new Uri("https://en.wikibooks.org/");
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("RepPathRecipeCatalog/1.0");
+});
+builder.Services.AddScoped<INutritionStore, NutritionStore>();
+builder.Services.AddScoped<NutritionService>();
+builder.Services.AddScoped<ITrainerStore, PlanningDirectory>();
+builder.Services.AddScoped<TrainerCatalog>();
+builder.Services.AddScoped<IPlanningDirectory>(services => services.GetRequiredService<TrainerCatalog>());
+builder.Services.AddScoped<MemberPlanRecommendationService>();
+builder.Services.AddScoped<IAdminTrainingStore, AdminTrainingStore>();
+builder.Services.AddScoped<AdminTrainingService>();
+builder.Services.AddScoped<AdminTrainingEditor>();
+builder.Services.AddScoped<IWorkoutSessionChangeStore, WorkoutSessionChangeStore>();
+builder.Services.AddScoped<WorkoutSessionChanges>();
+builder.Services.AddScoped<DirectExerciseLogging>();
+builder.Services.AddScoped<WorkoutSessionReports>();
 
 // Register OpenAPI
 builder.Services.AddOpenApi();
@@ -226,6 +263,9 @@ app.MapProfileEndpoints();
 app.MapMemberPlanningIntake();
 app.MapNearbyGyms();
 app.MapPlanningCatalog();
+app.MapNutrition();
+app.MapRecipes();
+app.MapMasterOptions();
 app.MapFitnessGoalEndpoints();
 app.MapUserFitnessGoalEndpoints();
 app.MapWorkoutPreferenceEndpoints();

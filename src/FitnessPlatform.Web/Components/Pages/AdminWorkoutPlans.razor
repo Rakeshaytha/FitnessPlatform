@@ -1,3 +1,4 @@
+@using FitnessPlatform.Contracts
 @inherits AdminPanel
 @using FitnessPlatform.Contracts.Administration
 @using FitnessPlatform.Contracts.Exercises
@@ -48,7 +49,7 @@
             </label>
             <label>Experience level
                 <select class="form-select" required @bind="edit.ExperienceLevel">
-                    @foreach (var value in IncludeSaved(ExperienceLevels, edit.ExperienceLevel))
+                    @foreach (var value in MasterOptionChoices.For(masterOptions, "experience-level", edit.ExperienceLevel))
                     {
                         <option value="@value">@value</option>
                     }
@@ -56,7 +57,7 @@
             </label>
             <label>Training location
                 <select class="form-select" required @bind="edit.TrainingLocation">
-                    @foreach (var value in IncludeSaved(TrainingLocations, edit.TrainingLocation))
+                    @foreach (var value in MasterOptionChoices.For(masterOptions, "training-location", edit.TrainingLocation))
                     {
                         <option value="@value">@value</option>
                     }
@@ -239,22 +240,10 @@
                 @if (exerciseDayId == day.Id && exerciseDraft is { } exerciseEditor)
                 {
                     <div class="admin-card admin-editor">
-                        <form class="admin-actions mb-3" @onsubmit="SearchExercisesAsync" @onsubmit:preventDefault>
-                            <label>Search by name or code <input class="form-control" type="search" @bind="exerciseSearch" /></label>
-                            <button class="btn btn-outline-secondary" disabled="@Busy">Search exercises</button>
-                        </form>
                         <form @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
                             <fieldset class="admin-fields" disabled="@Busy">
-                                <label>Approved exercise
-                                    <select class="form-select" required @bind="exerciseEditor.ExerciseId">
-                                        <option value="@Guid.Empty">Select an exercise</option>
-                                        @if (exerciseEditor.ExerciseId != Guid.Empty && !exerciseChoices.Any(x => x.Id == exerciseEditor.ExerciseId))
-                                        {
-                                            <option value="@exerciseEditor.ExerciseId">@exerciseName</option>
-                                        }
-                                        @foreach (var choice in exerciseChoices) { <option value="@choice.Id">@choice.Name</option> }
-                                    </select>
-                                </label>
+                                <ApprovedExercisePicker @key="exerciseEditor" SelectedName="@exerciseName"
+                                    SelectionChanged="id => exerciseEditor.ExerciseId = id ?? Guid.Empty" />
                                 <label>Order <input class="form-control" type="number" min="1" @bind="exerciseEditor.ExerciseOrder" /></label>
                                 <label>Sets <input class="form-control" type="number" min="1" @bind="exerciseEditor.Sets" /></label>
                                 <label>Reps <input class="form-control" type="number" min="1" @bind="exerciseEditor.Reps" /></label>
@@ -343,6 +332,7 @@
 }
 
 @code {
+    private List<MasterOptionResponse> masterOptions = [];
     private RenderFragment DayEditor => @<div>
         @if (dayDraft is { } dayEditor)
         {
@@ -358,23 +348,10 @@
                         {
                             <section class="wide admin-card admin-exercise-panel" aria-label="Exercises required for the training day">
                                 <h3>Exercises (required)</h3>
-                                <details class="mb-2"><summary>Search the approved catalog</summary><div class="admin-actions mt-2">
-                                    <label>Search by name or code <input class="form-control" type="search" @bind="initialExerciseSearch" @bind:event="oninput" /></label>
-                                    <button class="btn btn-outline-secondary" type="button" @onclick="SearchInitialExercisesAsync">Search</button>
-                                </div>
-                                </details>
                                 @foreach (var row in initialExercises)
                                 {
                                     <div class="admin-card admin-fields" @key="row">
-                                        <label>Approved exercise
-                                            <select class="form-select" required @bind="row.ExerciseId">
-                                                <option value="">Select an exercise</option>
-                                                @foreach (var option in initialExerciseChoices)
-                                                {
-                                                    <option value="@option.Id">@option.Name</option>
-                                                }
-                                            </select>
-                                        </label>
+                                        <ApprovedExercisePicker SelectionChanged="id => row.ExerciseId = id" />
                                         <label>Sets <input class="form-control" type="number" min="1" max="20" required @bind="row.Sets" /></label>
                                         <label>Reps <input class="form-control" type="number" min="0" max="500" required @bind="row.Reps" /></label>
                                         <label>Rest (seconds) <input class="form-control" type="number" min="0" max="3600" required @bind="row.RestSeconds" /></label>
@@ -395,17 +372,11 @@
     </div>;
 
     [Parameter] public bool PendingOnly { get; set; }
-    private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
-    private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
     private List<FitnessGoalResponse> goals = [];
 
-    private static IEnumerable<string> IncludeSaved(string[] options, string saved) =>
-        string.IsNullOrWhiteSpace(saved) || options.Contains(saved, StringComparer.Ordinal)
-            ? options
-            : options.Append(saved);
 
     private const string Route = "api/admin/workout-plans";
-    private string search = "", query = "", exerciseSearch = "", exerciseName = "";
+    private string search = "", query = "", exerciseName = "";
     private AdminCatalogPage<AdminWorkoutPlanListItem>? results;
     private WorkoutPlanDetailResponse? plan;
     private List<PlanVersion> versions = [];
@@ -444,8 +415,6 @@
     private UpdateWorkoutPlanRequest? planDraft;
     private UpdateWorkoutPlanDayRequest? dayDraft;
     private UpdateWorkoutPlanExerciseRequest? exerciseDraft;
-    private string initialExerciseSearch = "";
-    private List<ExerciseResponse> initialExerciseChoices = [];
     private List<InitialExerciseDraft> initialExercises = [];
 
     private bool CanSaveDay =>
@@ -475,7 +444,6 @@
     }
 
     private Guid? dayEditId, exerciseEditId, exerciseDayId;
-    private List<ExerciseResponse> exerciseChoices = [];
     private PlanVersion? CurrentVersion => versions.FirstOrDefault(x => x.Id == plan?.Id);
     private bool IsLatest => CurrentVersion?.IsLatestVersion == true;
     private bool CanAddDay => CanEdit || (IsLatest && plan is { IsActive: false, Days.Count: 0, ReviewStatus: "Draft" or "Rejected" });
@@ -483,6 +451,7 @@
 
     protected override Task OnInitializedAsync() => RunAsync(async () =>
     {
+        masterOptions = await GetAsync<List<MasterOptionResponse>>("api/v1/master-options") ?? [];
         await LoadListAsync(1);
         goals = await GetAsync<List<FitnessGoalResponse>>("api/fitness-goals?activeOnly=true") ?? [];
     });
@@ -604,27 +573,11 @@
         {
             DayNumber = available
         };
-        initialExerciseSearch = "";
-        initialExerciseChoices = [];
         initialExercises = [new InitialExerciseDraft()];
-        await FetchInitialExercisesAsync();
+        await Task.CompletedTask;
     });
 
     private void AddInitialExercise() => initialExercises.Add(new InitialExerciseDraft());
-
-    private Task SearchInitialExercisesAsync() => RunAsync(FetchInitialExercisesAsync);
-
-    private async Task FetchInitialExercisesAsync()
-    {
-        var result = await GetAsync<PagedExerciseResponse>(
-            "api/exercises?reviewStatus=Approved&activeOnly=true&pageSize=100" + SearchQuery(initialExerciseSearch));
-        initialExerciseChoices = (result?.Items ?? [])
-            .Concat(initialExerciseChoices.Where(choice => initialExercises.Any(row => row.ExerciseId == choice.Id)))
-            .DistinctBy(choice => choice.Id)
-            .OrderBy(choice => choice.Name)
-            .ToList();
-    }
-
 
     private void EditDay(WorkoutPlanDayDetailResponse day)
     {
@@ -696,8 +649,7 @@
         {
             exerciseDayId = day.Id;
             exerciseEditId = existing?.Id;
-            exerciseName = existing?.ExerciseName ?? "Selected exercise";
-            exerciseSearch = "";
+            exerciseName = existing?.ExerciseName ?? "";
             exerciseDraft = new UpdateWorkoutPlanExerciseRequest
             {
                 ExerciseId = existing?.ExerciseId ?? Guid.Empty,
@@ -705,15 +657,8 @@
                 Sets = existing?.Sets ?? 3, Reps = existing?.Reps ?? 10, RestSeconds = existing?.RestSeconds ?? 60,
                 DurationSeconds = existing?.DurationSeconds, Notes = existing?.Notes ?? ""
             };
-            await FetchExercisesAsync();
+            await Task.CompletedTask;
         });
-    private Task SearchExercisesAsync() => RunAsync(FetchExercisesAsync);
-    private async Task FetchExercisesAsync()
-    {
-        var options = await GetAsync<PagedExerciseResponse>(
-            "api/exercises?reviewStatus=Approved&activeOnly=true&pageSize=100" + SearchQuery(exerciseSearch));
-        exerciseChoices = options?.Items ?? [];
-    }
     private Task SaveExerciseAsync() => RunAsync(async () =>
     {
         if (plan is not { } current || exerciseDayId is not Guid dayId || exerciseDraft is null) return;

@@ -1,0 +1,26 @@
+.member-plan-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1rem;
+}
+
+.member-plan-steps li {
+    border-radius: .55rem;
+    background: #edf2f8;
+    color: #243b55;
+    padding: .55rem .75rem;
+}
+
+.member-plan-steps li[data-complete="true"] {
+    background: #e0f2e9;
+    color: #20513d;
+}
+
+.member-plan-steps li[aria-current="step"] {
+    background: #215b98;
+    color: #fff;
+    font-weight: 700;
+}

@@ -15,7 +15,7 @@ public class WorkoutSessionExercise
     public Guid WorkoutSessionId { get; set; }
 
     // Original workout plan exercise reference
-    public Guid WorkoutPlanExerciseId { get; set; }
+    public Guid? WorkoutPlanExerciseId { get; set; }
 
     // Exercise master reference
     public Guid ExerciseId { get; set; }
@@ -69,7 +69,7 @@ public class WorkoutSessionExercise
     // Navigation properties
     public WorkoutSession WorkoutSession { get; set; } = null!;
 
-    public WorkoutPlanExercise WorkoutPlanExercise { get; set; } = null!;
+    public WorkoutPlanExercise? WorkoutPlanExercise { get; set; }
 
     public Exercise Exercise { get; set; } = null!;
 

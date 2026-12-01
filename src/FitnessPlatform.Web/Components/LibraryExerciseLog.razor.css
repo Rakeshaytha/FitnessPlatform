@@ -1,0 +1,15 @@
+.library-exercise-log {
+    margin-block: .75rem;
+}
+
+.exercise-log-set {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    align-items: end;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+.exercise-log-set > strong {
+    grid-column: 1 / -1;
+}

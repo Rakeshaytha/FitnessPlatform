@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using FitnessPlatform.Api.Filters;
 using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,7 @@ internal static class MemberPlanningIntakeEndpoints
             return intake is null ? Results.NotFound(new { Error = "Create your member profile first." }) : Results.Ok(intake);
         });
 
-        group.MapPut("/", async (MemberPlanningIntake input, HttpContext http,
+        group.MapPut("/", async (MemberPlanningIntake input, bool? preserveGym, HttpContext http,
             FitnessPlatformDbContext db, CancellationToken ct) =>
         {
             if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
@@ -36,11 +37,17 @@ internal static class MemberPlanningIntakeEndpoints
 
             profile.PlanningAllergies = Normalize(input.Allergies);
             profile.PlanningInjuries = Normalize(input.Injuries);
-            profile.PreferredGymName = Normalize(input.GymName);
+            if (preserveGym != true)
+            {
+                var gym = Normalize(input.GymName);
+                if (!string.Equals(profile.PreferredGymName, gym, StringComparison.OrdinalIgnoreCase))
+                    profile.PreferredGymEquipment = null;
+                profile.PreferredGymName = gym;
+            }
             await db.SaveChangesAsync(ct);
             return Results.Ok(new MemberPlanningIntake(profile.PlanningAllergies, profile.PlanningInjuries,
                 profile.PreferredGymName));
-        });
+        }).AddEndpointFilter<SerializableTransactionFilter>();
     }
 
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

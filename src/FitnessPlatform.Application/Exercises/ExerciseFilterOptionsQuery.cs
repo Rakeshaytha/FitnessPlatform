@@ -1,30 +1,32 @@
 using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Domain.Entities;
-using Microsoft.EntityFrameworkCore;
 
-namespace FitnessPlatform.Api.Endpoints;
+namespace FitnessPlatform.Application.Exercises;
 
 internal static class ExerciseFilterOptionsQuery
 {
     public static async Task<ExerciseFilterOptions> LoadAsync(
-        IQueryable<Exercise> exercises, CancellationToken cancellationToken)
+        IExerciseCatalogStore store, IQueryable<Exercise> exercises, CancellationToken cancellationToken)
     {
-        var categories = await exercises
+        var categories = await store.ListAsync(exercises
             .Select(exercise => new
             {
                 exercise.MuscleGroup,
                 exercise.Equipment,
                 exercise.DifficultyLevel,
-                exercise.TrainingLocation
+                exercise.TrainingLocation,
+                exercise.ExerciseType
             })
-            .Distinct()
-            .ToListAsync(cancellationToken);
+            .Distinct(), cancellationToken);
 
         return new(
             DistinctValues(categories.Select(exercise => exercise.MuscleGroup)),
             DistinctValues(categories.Select(exercise => exercise.Equipment)),
             DistinctValues(categories.Select(exercise => exercise.DifficultyLevel)),
-            DistinctValues(categories.Select(exercise => exercise.TrainingLocation)));
+            DistinctValues(categories.Select(exercise => exercise.TrainingLocation)))
+        {
+            ExerciseTypes = DistinctValues(categories.Select(exercise => exercise.ExerciseType).OfType<string>())
+        };
     }
 
     private static string[] DistinctValues(IEnumerable<string> values) =>

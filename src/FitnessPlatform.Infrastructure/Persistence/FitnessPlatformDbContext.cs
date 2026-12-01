@@ -30,6 +30,8 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
 
     public DbSet<Exercise> Exercises { get; set; }
 
+    public DbSet<ExerciseFavourite> ExerciseFavourites => Set<ExerciseFavourite>();
+
     public DbSet<WorkoutPlan> WorkoutPlans => Set<WorkoutPlan>();
 
     public DbSet<MemberWorkoutPlanAssignment> MemberWorkoutPlanAssignments => Set<MemberWorkoutPlanAssignment>();
@@ -51,6 +53,94 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<MasterOption>(entity =>
+        {
+            entity.ToTable("MasterOptions");
+            entity.HasKey(item => new { item.Category, item.Code });
+            entity.Property(item => item.Category).HasMaxLength(40);
+            entity.Property(item => item.Code).HasMaxLength(80);
+            entity.Property(item => item.Value).HasMaxLength(50);
+            entity.HasIndex(item => new { item.Category, item.Value }).IsUnique();
+            entity.HasData(
+            new MasterOption { Category = "diet-type", Code = "no-preference", Value = "No preference", SortOrder = 1 },
+            new MasterOption { Category = "diet-type", Code = "omnivore", Value = "Omnivore", SortOrder = 2 },
+            new MasterOption { Category = "diet-type", Code = "vegetarian", Value = "Vegetarian", SortOrder = 3 },
+            new MasterOption { Category = "diet-type", Code = "vegan", Value = "Vegan", SortOrder = 4 },
+            new MasterOption { Category = "diet-type", Code = "pescatarian", Value = "Pescatarian", SortOrder = 5 },
+            new MasterOption { Category = "diet-type", Code = "flexitarian", Value = "Flexitarian", SortOrder = 6 },
+            new MasterOption { Category = "diet-type", Code = "other", Value = "Other", SortOrder = 7 },
+            new MasterOption { Category = "cuisine", Code = "no-preference", Value = "No preference", SortOrder = 1 },
+            new MasterOption { Category = "cuisine", Code = "african", Value = "African", SortOrder = 2 },
+            new MasterOption { Category = "cuisine", Code = "american", Value = "American", SortOrder = 3 },
+            new MasterOption { Category = "cuisine", Code = "caribbean", Value = "Caribbean", SortOrder = 4 },
+            new MasterOption { Category = "cuisine", Code = "chinese", Value = "Chinese", SortOrder = 5 },
+            new MasterOption { Category = "cuisine", Code = "emirati", Value = "Emirati", SortOrder = 6 },
+            new MasterOption { Category = "cuisine", Code = "french", Value = "French", SortOrder = 7 },
+            new MasterOption { Category = "cuisine", Code = "indian", Value = "Indian", SortOrder = 8 },
+            new MasterOption { Category = "cuisine", Code = "italian", Value = "Italian", SortOrder = 9 },
+            new MasterOption { Category = "cuisine", Code = "japanese", Value = "Japanese", SortOrder = 10 },
+            new MasterOption { Category = "cuisine", Code = "korean", Value = "Korean", SortOrder = 11 },
+            new MasterOption { Category = "cuisine", Code = "latin-american", Value = "Latin American", SortOrder = 12 },
+            new MasterOption { Category = "cuisine", Code = "mediterranean", Value = "Mediterranean", SortOrder = 13 },
+            new MasterOption { Category = "cuisine", Code = "mexican", Value = "Mexican", SortOrder = 14 },
+            new MasterOption { Category = "cuisine", Code = "middle-eastern", Value = "Middle Eastern", SortOrder = 15 },
+            new MasterOption { Category = "cuisine", Code = "pakistani", Value = "Pakistani", SortOrder = 16 },
+            new MasterOption { Category = "cuisine", Code = "southeast-asian", Value = "Southeast Asian", SortOrder = 17 },
+            new MasterOption { Category = "cuisine", Code = "thai", Value = "Thai", SortOrder = 18 },
+            new MasterOption { Category = "cuisine", Code = "turkish", Value = "Turkish", SortOrder = 19 },
+            new MasterOption { Category = "cuisine", Code = "vietnamese", Value = "Vietnamese", SortOrder = 20 },
+            new MasterOption { Category = "cuisine", Code = "other", Value = "Other", SortOrder = 21 },
+            new MasterOption { Category = "training-location", Code = "gym", Value = "Gym", SortOrder = 1 },
+            new MasterOption { Category = "training-location", Code = "home", Value = "Home", SortOrder = 2 },
+            new MasterOption { Category = "training-location", Code = "outdoor", Value = "Outdoor", SortOrder = 3 },
+            new MasterOption { Category = "training-location", Code = "mixed", Value = "Mixed", SortOrder = 4 },
+            new MasterOption { Category = "experience-level", Code = "beginner", Value = "Beginner", SortOrder = 1 },
+            new MasterOption { Category = "experience-level", Code = "intermediate", Value = "Intermediate", SortOrder = 2 },
+            new MasterOption { Category = "experience-level", Code = "advanced", Value = "Advanced", SortOrder = 3 });
+        });
+
+        modelBuilder.Entity<ExerciseFavourite>(entity =>
+        {
+            entity.ToTable("ExerciseFavourites");
+            entity.HasKey(item => new { item.UserId, item.ExerciseId });
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UserId);
+            entity.HasOne<Exercise>().WithMany().HasForeignKey(item => item.ExerciseId);
+        });
+
+        modelBuilder.Entity<NutritionIngredient>(entity =>
+        {
+            entity.ToTable("NutritionIngredients");
+            entity.Property(item => item.Code).HasMaxLength(50);
+            entity.HasIndex(item => item.Code).IsUnique();
+            entity.Property(item => item.Name).HasMaxLength(150);
+            entity.Property(item => item.EnergyKcal).HasPrecision(7, 2);
+            entity.Property(item => item.ProteinGrams).HasPrecision(6, 2);
+            entity.Property(item => item.CarbohydrateGrams).HasPrecision(6, 2);
+            entity.Property(item => item.FatGrams).HasPrecision(6, 2);
+            entity.Property(item => item.AllergenInformation).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<MealTemplateIngredient>(entity =>
+        {
+            entity.ToTable("MealTemplateIngredients");
+            entity.HasKey(item => new { item.MealTemplateId, item.NutritionIngredientId });
+            entity.HasOne<MealTemplate>().WithMany().HasForeignKey(item => item.MealTemplateId);
+            entity.HasOne(item => item.Ingredient).WithMany().HasForeignKey(item => item.NutritionIngredientId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(item => item.Grams).HasPrecision(9, 2);
+        });
+
+        modelBuilder.Entity<Recipe>(item =>
+        {
+            item.ToTable("Recipes");
+            item.Property(recipe => recipe.Name).HasMaxLength(180);
+            item.Property(recipe => recipe.CuisineCode).HasMaxLength(50);
+            item.Property(recipe => recipe.DietCode).HasMaxLength(50);
+            item.Property(recipe => recipe.Source).HasMaxLength(50);
+            item.Property(recipe => recipe.ExternalId).HasMaxLength(180);
+            item.Property(recipe => recipe.SourceUrl).HasMaxLength(1000);
+            item.HasIndex(recipe => new { recipe.Source, recipe.ExternalId }).IsUnique();
+            item.HasIndex(recipe => new { recipe.CuisineCode, recipe.Published, recipe.DietCode });
+        });
         modelBuilder.Entity<MealTemplate>(item =>
         {
             item.ToTable("MealTemplates");
@@ -93,6 +183,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(x => x.PlanningAllergies).HasMaxLength(1000);
             entity.Property(x => x.PlanningInjuries).HasMaxLength(1000);
             entity.Property(x => x.PreferredGymName).HasMaxLength(150);
+            entity.Property(x => x.PreferredGymEquipment).HasMaxLength(4000);
 
             entity.Property(x => x.CountryCode)
                 .HasMaxLength(2);
@@ -210,6 +301,13 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(x => x.VideoUrl)
                 .HasMaxLength(1000);
 
+            entity.Property(x => x.ExerciseType).HasMaxLength(100);
+            entity.Property(x => x.ExerciseSubcategory).HasMaxLength(100);
+            entity.Property(x => x.PrimaryMuscles).HasMaxLength(250);
+            entity.Property(x => x.SecondaryMuscles).HasMaxLength(250);
+            entity.Property(x => x.MovementPattern).HasMaxLength(100);
+            entity.Property(x => x.DefaultReps).HasMaxLength(50);
+            entity.Property(x => x.MetValue).HasPrecision(5, 2);
             entity.Property(x => x.ImageUrl).HasMaxLength(1000);
 
             entity.Property(x => x.GifUrl)
@@ -606,11 +704,16 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
 
                 table.HasCheckConstraint(
                     "CK_WorkoutSessions_PlanVersion",
-                    "[WorkoutPlanVersionNumber] > 0");
+                    "([WorkoutPlanId] IS NULL AND [WorkoutPlanVersionNumber] = 0) OR ([WorkoutPlanId] IS NOT NULL AND [WorkoutPlanVersionNumber] > 0)");
 
                 table.HasCheckConstraint(
                     "CK_WorkoutSessions_DayNumber",
-                    "[WorkoutDayNumber] > 0");
+                    "([WorkoutPlanDayId] IS NULL AND [WorkoutDayNumber] = 0) OR ([WorkoutPlanDayId] IS NOT NULL AND [WorkoutDayNumber] > 0)");
+
+                table.HasCheckConstraint(
+                    "CK_WorkoutSessions_PlanSource",
+                    "([WorkoutPlanId] IS NULL AND [WorkoutPlanDayId] IS NULL AND [MemberWorkoutPlanAssignmentId] IS NULL AND [Status] = 'Completed') OR " +
+                    "([WorkoutPlanId] IS NOT NULL AND [WorkoutPlanDayId] IS NOT NULL AND [MemberWorkoutPlanAssignmentId] IS NOT NULL)");
 
                 table.HasCheckConstraint(
                     "CK_WorkoutSessions_TotalPausedSeconds",

@@ -1,3 +1,4 @@
+@using FitnessPlatform.Contracts
 @using System.Net
 @using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Profiles
@@ -8,7 +9,7 @@
 @inject MemberWorkoutApi Api
 
 <section class="setup profile-preferences" aria-label="Member information and preferences">
-    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if (error is not null && state is null) { <p class="alert alert-danger" role="alert">@error</p> }
     <p class="text-success setup-status" role="status">@notice</p>
 
     @if (!ready)
@@ -21,17 +22,14 @@
     }
     else if (state is { } current)
     {
-        var steps = new (string Title, string Key, bool Saved)[]
-        {
-            ("Fitness goals", "fitness-goals", current.FitnessGoals.Count > 0),
-            ("Workout preferences", "workout-preferences", current.WorkoutPreferences is not null),
-            ("Dietary preferences", "dietary-preferences", current.DietaryPreferences is not null)
-        };
+        var steps = Steps(current);
+        var activeStep = Array.FindIndex(steps, step => step.Key == selectedGroup);
+        var nextStep = steps.FirstOrDefault(step => !step.Saved);
         var savedCount = steps.Count(step => step.Saved);
         var completionPercent = (int)Math.Round(savedCount * 100.0 / steps.Length);
         <section class="member-panel setup-checklist" aria-labelledby="setup-progress-title">
             <div class="admin-row">
-                <h3 id="setup-progress-title">@(current.IsOnboardingComplete ? "Setup complete" : "Setup progress")</h3>
+                <h3 id="setup-progress-title" tabindex="-1" @ref="progressHeading">@(current.IsOnboardingComplete ? "Setup complete" : "Setup progress")</h3>
                 @if (current.IsOnboardingComplete)
                 {
                     <a class="btn btn-primary" href="workout">Continue to workout</a>
@@ -40,7 +38,12 @@
             <p>Your personal details are saved.</p>
             @if (!current.IsOnboardingComplete)
             {
-                <p>Complete setup by saving each remaining section below. Save your preferences even if the displayed defaults suit you.</p>
+                <p>Personal details and planning information are saved separately. Setup reaches 100% after you save all three preferences below.</p>
+                @if (nextStep.Key is not null)
+                {
+                    <button type="button" class="btn btn-primary mb-3" disabled="@busy"
+                            @onclick="() => ShowStep(nextStep.Key)">Continue to @nextStep.Title</button>
+                }
             }
             <figure class="setup-progress">
                 <div class="setup-progress-pie" style="@($"--completion: {completionPercent}%;")" aria-hidden="true"></div>
@@ -53,7 +56,7 @@
                 @foreach (var step in steps)
                 {
                     <li>
-                        <button type="button" class="setup-group-choice" aria-pressed="@(selectedGroup == step.Key)" @onclick="() => selectedGroup = step.Key">@step.Title</button>
+                        <button type="button" class="setup-group-choice" aria-pressed="@(selectedGroup == step.Key)" disabled="@busy" @onclick="() => ShowStep(step.Key)">@step.Title</button>
                         <span class="member-status" data-status="@(step.Saved ? "Completed" : "Pending")">@(step.Saved ? "Saved" : "To do")</span>
                     </li>
                 }
@@ -62,11 +65,12 @@
 
         @ChildContent
         <h2 class="member-subpage-title">Member Preferences</h2>
-        <MemberPlanningIntakePanel GymMode="@(string.Equals(current.WorkoutPreferences?.TrainingLocation, "Gym", StringComparison.OrdinalIgnoreCase))" />
+        <p>Step @(activeStep + 1) of @steps.Length</p>
+        @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
         @if (selectedGroup == "fitness-goals")
         {
         <section id="fitness-goals" class="setup-card member-panel member-setup-panel">
-            <h2>Fitness goals</h2>
+            <h2 tabindex="-1" @ref="stepHeading">Fitness goals</h2>
             @if (goals.Count == 0)
             {
                 <p>No fitness goals are currently available.</p>
@@ -86,7 +90,7 @@
                                 </label>
                             }
                         </div>
-                        <button class="btn btn-outline-primary" type="submit" disabled="@(selectedGoals.Count == 0)">Save goals</button>
+                        <button class="btn btn-outline-primary" type="submit" disabled="@(selectedGoals.Count == 0)">@(current.FitnessGoals.Count > 0 ? "Save goals" : "Save goals and continue")</button>
                     </fieldset>
                 </form>
             }
@@ -96,12 +100,16 @@
         @if (selectedGroup == "workout-preferences")
         {
         <section id="workout-preferences" class="setup-card member-panel member-setup-panel">
-            <h2>Workout preferences</h2>
+            <h2 tabindex="-1" @ref="stepHeading">Workout preferences</h2>
+            @if (current.WorkoutPreferences is null)
+            {
+                <p>Save these preferences to complete this step, even if the defaults suit you.</p>
+            }
             <form @onsubmit="SaveWorkoutAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
                     <label>Training location
                         <select class="form-select" required @bind="workout.TrainingLocation">
-                            @foreach (var option in IncludeSaved(TrainingLocations, workout.TrainingLocation))
+                            @foreach (var option in MasterOptionChoices.For(masterOptions, "training-location", workout.TrainingLocation))
                             {
                                 <option value="@option">@option</option>
                             }
@@ -109,7 +117,7 @@
                     </label>
                     <label>Experience level
                         <select class="form-select" required @bind="workout.ExperienceLevel">
-                            @foreach (var option in IncludeSaved(ExperienceLevels, workout.ExperienceLevel))
+                            @foreach (var option in MasterOptionChoices.For(masterOptions, "experience-level", workout.ExperienceLevel))
                             {
                                 <option value="@option">@option</option>
                             }
@@ -131,7 +139,7 @@
                             }
                         </select>
                     </label>
-                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">Save workout preferences</button></div>
+                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">@(current.WorkoutPreferences is not null ? "Save workout preferences" : "Save workout preferences and continue")</button></div>
                 </fieldset>
             </form>
         </section>
@@ -140,13 +148,13 @@
         @if (selectedGroup == "dietary-preferences")
         {
         <section id="dietary-preferences" class="setup-card member-panel member-setup-panel">
-            <h2>Dietary preferences</h2>
+            <h2 tabindex="-1" @ref="stepHeading">Dietary preferences</h2>
             <form @onsubmit="SaveDietAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
                     <label>Diet type
                         <select class="form-select" required @bind="diet.DietType">
                             <option value="">Select a diet type</option>
-                            @foreach (var option in IncludeSaved(DietTypes, diet.DietType))
+                            @foreach (var option in MasterOptionChoices.For(masterOptions, "diet-type", diet.DietType))
                             {
                                 <option value="@option">@option</option>
                             }
@@ -155,7 +163,7 @@
                     <label>Preferred cuisine
                         <select class="form-select" required @bind="diet.PreferredCuisine">
                             <option value="">Select a cuisine</option>
-                            @foreach (var option in IncludeSaved(Cuisines, diet.PreferredCuisine))
+                            @foreach (var option in MasterOptionChoices.For(masterOptions, "cuisine", diet.PreferredCuisine))
                             {
                                 <option value="@option">@option</option>
                             }
@@ -163,11 +171,12 @@
                     </label>
                     <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesEggs" /> Include eggs</label>
                     <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesMeat" /> Include meat</label>
-                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">Save dietary preferences</button></div>
+                    <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">@(current.DietaryPreferences is not null ? "Save dietary preferences" : "Save dietary preferences and finish")</button></div>
                 </fieldset>
             </form>
         </section>
         }
+        <MemberPlanningIntakePanel />
     }
     else if (missingProfile)
     {
@@ -182,23 +191,20 @@
 </section>
 
 @code {
+    private List<MasterOptionResponse> masterOptions = [];
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private string selectedGroup = "fitness-goals";
-    private static readonly string[] TrainingLocations = ["Gym", "Home", "Outdoor", "Mixed"];
-    private static readonly string[] ExperienceLevels = ["Beginner", "Intermediate", "Advanced"];
-    private static readonly string[] DietTypes =
-        ["No preference", "Omnivore", "Vegetarian", "Vegan", "Pescatarian", "Flexitarian", "Other"];
-    private static readonly string[] Cuisines =
-    [
-        "No preference", "African", "American", "Caribbean", "Chinese", "Emirati", "French", "Indian",
-        "Italian", "Japanese", "Korean", "Latin American", "Mediterranean", "Mexican", "Middle Eastern",
-        "Pakistani", "Southeast Asian", "Thai", "Turkish", "Vietnamese", "Other"
-    ];
+    private static (string Title, string Key, bool Saved)[] Steps(UserOnboardingResponse current) =>
+        [
+            ("Fitness goals", "fitness-goals", current.FitnessGoals.Count > 0),
+            ("Workout preferences", "workout-preferences", current.WorkoutPreferences is not null),
+            ("Dietary preferences", "dietary-preferences", current.DietaryPreferences is not null)
+        ];
 
-    private static IEnumerable<string> IncludeSaved(string[] options, string saved) =>
-        string.IsNullOrWhiteSpace(saved) || options.Contains(saved, StringComparer.Ordinal)
-            ? options
-            : options.Append(saved);
+    private ElementReference stepHeading;
+    private ElementReference progressHeading;
+    private bool focusStep;
+    private bool focusProgress;
+    private string selectedGroup = "fitness-goals";
 
     private bool ready;
     private bool signedIn;
@@ -215,10 +221,18 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-        await LoadAsync();
-        ready = true;
-        StateHasChanged();
+        if (firstRender)
+        {
+            await LoadAsync();
+            ready = true;
+            StateHasChanged();
+        }
+        else if (focusStep || focusProgress)
+        {
+            var heading = focusProgress ? progressHeading : stepHeading;
+            focusStep = focusProgress = false;
+            await heading.FocusAsync();
+        }
     }
 
     private Task LoadAsync() => RunAsync(async () =>
@@ -232,7 +246,9 @@
 
         var status = Api.SendAsync<UserOnboardingResponse>(HttpMethod.Get, ProfileRoute(profile.Id) + "/onboarding");
         var catalog = Api.SendAsync<List<FitnessGoalResponse>>(HttpMethod.Get, "api/fitness-goals?activeOnly=true");
-        await Task.WhenAll(status, catalog);
+        var options = Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options");
+        await Task.WhenAll(status, catalog, options);
+        masterOptions = await options ?? [];
         var snapshot = await status;
         if (snapshot is null)
         {
@@ -259,7 +275,14 @@
             };
         }
         state = snapshot;
+        selectedGroup = Steps(snapshot).FirstOrDefault(step => !step.Saved).Key ?? "fitness-goals";
     });
+
+    private void ShowStep(string key)
+    {
+        selectedGroup = key;
+        focusStep = true;
+    }
 
     private void SetGoal(int id, bool selected)
     {
@@ -280,8 +303,27 @@
 
         var path = ProfileRoute(current.ProfileId);
         await Api.SendAsync<JsonObject>(HttpMethod.Put, $"{path}/{section}", request);
+        var updated = await Api.SendAsync<UserOnboardingResponse>(HttpMethod.Get, path + "/onboarding");
+        if (updated is null || !Steps(updated).First(step => step.Key == section).Saved)
+        {
+            error = "Setup progress could not confirm this save. Try saving this step again.";
+            return;
+        }
+
+        state = updated;
         notice = success;
-        state = await Api.SendAsync<UserOnboardingResponse>(HttpMethod.Get, path + "/onboarding") ?? current;
+
+        if (current.IsOnboardingComplete) return;
+
+        var next = Steps(updated).FirstOrDefault(step => !step.Saved);
+        if (next.Key is not null)
+        {
+            ShowStep(next.Key);
+        }
+        else if (state.IsOnboardingComplete)
+        {
+            focusProgress = true;
+        }
     });
 
     private async Task RunAsync(Func<Task> action)

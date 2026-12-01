@@ -1,0 +1,13 @@
+{
+  "source": "sample-trainers",
+  "items": [
+    {
+      "externalId": "strength",
+      "value": {
+        "name": "Demo Trainer - Strength",
+        "specialties": "Strength training and beginner workout planning",
+        "profileUrl": "https://example.com/"
+      }
+    }
+  ]
+}

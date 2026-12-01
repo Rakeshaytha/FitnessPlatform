@@ -1,10 +1,10 @@
+using FitnessPlatform.Application.WorkoutPlans;
 using FitnessPlatform.Contracts.Administration;
 using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Domain.Entities;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using System.Data;
 using FitnessPlatform.Contracts.WorkoutPlans;
 using FitnessPlatform.Api.Filters;
 namespace FitnessPlatform.Api.Endpoints;
@@ -64,7 +64,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
 
         // 5. Return member-facing assignment information.
         // 5. Return strongly typed member-facing assignment information.
-        return Results.Ok(MapMemberAssignmentResponse(assignment));
+        return Results.Ok(MemberTrainingPlanMapper.MapMemberAssignmentResponse(assignment));
     }
 
     // ============================================================
@@ -129,7 +129,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
             .ToListAsync(cancellationToken);
 
         // 5. Map the complete workout plan response.
-        var response = MapMemberWorkoutPlanDetailResponse(
+        var response = MemberTrainingPlanMapper.MapMemberWorkoutPlanDetailResponse(
             assignment,
             workoutDays);
 
@@ -214,65 +214,9 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     // Retrieve the complete workout plan assignment history.
     // ============================================================
 
-    private static async Task<IResult> GetAdminAssignmentHistoryAsync(
-        Guid profileId,
-        FitnessPlatformDbContext db,
-        CancellationToken cancellationToken)
-    {
-        // 1. Validate member profile ID.
-        if (profileId == Guid.Empty)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "A valid member profile ID is required."
-            });
-        }
-
-        // 2. Verify that the member profile exists.
-        var profileExists = await db.UserProfiles
-            .AsNoTracking()
-            .AnyAsync(
-                x => x.Id == profileId,
-                cancellationToken);
-
-        if (!profileExists)
-        {
-            return Results.NotFound(new
-            {
-                Error = "Member profile not found."
-            });
-        }
-
-        // 3. Retrieve all assignments with their exact plan versions.
-        var assignments = await db.MemberWorkoutPlanAssignments
-            .AsNoTracking()
-            .Include(x => x.WorkoutPlan)
-            .Where(x => x.UserProfileId == profileId)
-            .OrderByDescending(x => x.AssignedAtUtc)
-            .ThenByDescending(x => x.Id)
-            .ToListAsync(cancellationToken);
-
-        // 4. Map assignments to response contracts.
-        var assignmentResponses = assignments
-            .Select(MapAssignmentResponse)
-            .ToList();
-
-        // 5. Identify the currently active assignment.
-        var activeAssignment = assignmentResponses
-            .SingleOrDefault(x => x.Status == "Active");
-
-        // 6. Prepare the complete history response.
-        var response = new MemberWorkoutPlanAssignmentHistoryResponse
-        {
-            UserProfileId = profileId,
-            TotalAssignments = assignmentResponses.Count,
-            ActiveAssignment = activeAssignment,
-            Assignments = assignmentResponses
-        };
-
-        // 7. Return assignment history.
-        return Results.Ok(response);
-    }
+    private static async Task<IResult> GetAdminAssignmentHistoryAsync(Guid profileId, AdminTrainingService training,
+        CancellationToken cancellationToken) =>
+        (await training.GetAssignmentHistoryAsync(profileId, cancellationToken)).ToHttpResult();
 
     // ============================================================
     // Step 10.30.6.4.2
@@ -352,7 +296,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
         }
 
         // 6. Map workout day and ordered exercise details.
-        var response = MapWorkoutDayDetailResponse(workoutDay);
+        var response = MemberTrainingPlanMapper.MapWorkoutDayDetailResponse(workoutDay);
 
         // 7. Return the requested workout day.
         return Results.Ok(response);
@@ -446,7 +390,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
 
         // 7. Map exercise details.
         var response = exercises
-            .Select(MapWorkoutExerciseDetailResponse)
+            .Select(MemberTrainingPlanMapper.MapWorkoutExerciseDetailResponse)
             .ToList();
 
         // 8. Return ordered exercises.
@@ -558,7 +502,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
         }
 
         // 8. Map exercise details.
-        var response = MapWorkoutExerciseDetailResponse(exercise);
+        var response = MemberTrainingPlanMapper.MapWorkoutExerciseDetailResponse(exercise);
 
         // 9. Return the requested configured exercise.
         return Results.Ok(response);
@@ -569,56 +513,9 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     // Retrieve the active workout plan assignment for a member.
     // ============================================================
 
-    private static async Task<IResult> GetAdminActiveAssignmentAsync(
-        Guid profileId,
-        FitnessPlatformDbContext db,
-        CancellationToken cancellationToken)
-    {
-        // 1. Validate member profile ID.
-        if (profileId == Guid.Empty)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "A valid member profile ID is required."
-            });
-        }
-
-        // 2. Verify that the member profile exists.
-        var profileExists = await db.UserProfiles
-            .AsNoTracking()
-            .AnyAsync(
-                x => x.Id == profileId,
-                cancellationToken);
-
-        if (!profileExists)
-        {
-            return Results.NotFound(new
-            {
-                Error = "Member profile not found."
-            });
-        }
-
-        // 3. Retrieve the active assignment and its exact plan version.
-        var assignment = await db.MemberWorkoutPlanAssignments
-            .AsNoTracking()
-            .Include(x => x.WorkoutPlan)
-            .SingleOrDefaultAsync(
-                x => x.UserProfileId == profileId
-                    && x.Status == "Active",
-                cancellationToken);
-
-        // 4. Verify that an active assignment exists.
-        if (assignment == null)
-        {
-            return Results.NotFound(new
-            {
-                Error = "No active workout plan assignment found for this member."
-            });
-        }
-
-        // 5. Return the assignment details.
-        return Results.Ok(MapAssignmentResponse(assignment));
-    }
+    private static async Task<IResult> GetAdminActiveAssignmentAsync(Guid profileId, AdminTrainingService training,
+        CancellationToken cancellationToken) =>
+        (await training.GetActiveAssignmentAsync(profileId, cancellationToken)).ToHttpResult();
     public static void MapMemberWorkoutPlanAssignmentEndpoints(
         this WebApplication app)
     {
@@ -839,215 +736,15 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     }
 
 
-    private static async Task<IResult> AssignWorkoutPlanAsync(
-    Guid profileId,
-    AssignWorkoutPlanRequest request,
-    FitnessPlatformDbContext db,
-    HttpContext httpContext,
-    CancellationToken cancellationToken)
+    private static async Task<IResult> AssignWorkoutPlanAsync(Guid profileId, AssignWorkoutPlanRequest request,
+        AdminTrainingService training, HttpContext httpContext, CancellationToken cancellationToken)
     {
-        // Step 1: Retrieve authenticated administrator ID.
-        var adminUserId = GetAuthenticatedUserId(httpContext);
-
-        if (!adminUserId.HasValue)
-        {
-            return Results.Unauthorized();
-        }
-
-        // Step 2: Validate member profile ID.
-        if (profileId == Guid.Empty)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "A valid member profile ID is required."
-            });
-        }
-
-        // Step 3: Validate workout plan ID.
-        if (request.WorkoutPlanId == Guid.Empty)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "A valid workout plan ID is required."
-            });
-        }
-
-        // Step 4: Validate assignment start date.
-        if (request.StartDate == default)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "A valid assignment start date is required."
-            });
-        }
-
-        // Step 5: Validate assignment date range.
-        if (request.EndDate.HasValue &&
-            request.EndDate.Value < request.StartDate)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "End date cannot be earlier than start date."
-            });
-        }
-
-        // Step 6: Normalize and validate notes.
-        var notes = string.IsNullOrWhiteSpace(request.Notes)
-            ? null
-            : request.Notes.Trim();
-
-        if (notes != null && notes.Length > 1000)
-        {
-            return Results.BadRequest(new
-            {
-                Error = "Assignment notes cannot exceed 1000 characters."
-            });
-        }
-
         try
         {
-            // Step 7: Start serializable transaction.
-            await using var transaction =
-                await db.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable,
-                    cancellationToken);
-
-
-
-            // Step 8: Verify that the member profile exists.
-            var profileExists = await db.UserProfiles
-                .AnyAsync(
-                    x => x.Id == profileId,
-                    cancellationToken);
-
-            if (!profileExists)
-            {
-                return Results.NotFound(new
-                {
-                    Error = "Member profile not found."
-                });
-            }
-
-            // Step 9: Retrieve requested workout plan.
-            var workoutPlan = await db.WorkoutPlans
-                .FirstOrDefaultAsync(
-                    x => x.Id == request.WorkoutPlanId,
-                    cancellationToken);
-
-            if (workoutPlan is null || workoutPlan.OwnerProfileId is not null)
-            {
-                return Results.NotFound(new
-                {
-                    Error = "Workout plan not found."
-                });
-            }
-
-            // Step 10: Verify workout plan approval.
-            if (workoutPlan.ReviewStatus != "Approved")
-            {
-                return Results.Conflict(new
-                {
-                    Error = "Only approved workout plans can be assigned."
-                });
-            }
-
-            // Step 11: Verify workout plan activation.
-            if (!workoutPlan.IsActive)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "Inactive workout plans cannot be assigned."
-                });
-            }
-
-            // Step 12: Verify latest workout plan version.
-            if (!workoutPlan.IsLatestVersion)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "Historical workout plan versions cannot be assigned."
-                });
-            }
-
-            // Step 13: Retrieve existing active assignment.
-            var existingAssignment =
-                await db.MemberWorkoutPlanAssignments
-                    .FirstOrDefaultAsync(
-                        x => x.UserProfileId == profileId &&
-                             x.Status == "Active",
-                        cancellationToken);
-
-            // Step 14: Prevent duplicate active assignments.
-            if (existingAssignment != null &&
-                existingAssignment.WorkoutPlanId == workoutPlan.Id)
-            {
-                return Results.Conflict(new
-                {
-                    Error = "This workout plan is already assigned to the member."
-                });
-            }
-
-            var now = DateTime.UtcNow;
-
-            // Step 15: Deactivate the previous assignment.
-            if (existingAssignment != null)
-            {
-                existingAssignment.Status = "Inactive";
-
-                existingAssignment.DeactivatedAtUtc = now;
-
-                existingAssignment.UpdatedAtUtc = now;
-
-                // Save deactivation first to satisfy
-                // the unique filtered active assignment index.
-                await db.SaveChangesAsync(cancellationToken);
-            }
-
-            // Step 16: Create the new assignment.
-            var assignment = new MemberWorkoutPlanAssignment
-            {
-                Id = Guid.NewGuid(),
-
-                UserProfileId = profileId,
-
-                WorkoutPlanId = workoutPlan.Id,
-
-                WorkoutPlan = workoutPlan,
-
-                Status = "Active",
-
-                StartDate = request.StartDate,
-
-                EndDate = request.EndDate,
-
-                AssignedAtUtc = now,
-
-                AssignedByUserId = adminUserId.Value,
-
-                Notes = notes,
-
-                DeactivatedAtUtc = null,
-
-                CreatedAtUtc = now,
-
-                UpdatedAtUtc = now
-            };
-
-            // Step 17: Save the new assignment.
-            db.MemberWorkoutPlanAssignments.Add(assignment);
-
-            await db.SaveChangesAsync(cancellationToken);
-
-            // Step 18: Commit the complete operation.
-            await transaction.CommitAsync(cancellationToken);
-
-            // Step 19: Return the assignment response.
-            return Results.Json(
-                MapAssignmentResponse(assignment),
-                statusCode: StatusCodes.Status201Created);
+            return (await training.AssignAsync(GetAuthenticatedUserId(httpContext), profileId, request, cancellationToken))
+                .ToHttpResult();
         }
-        catch (Exception exception)
-    when (SqlConcurrencyExceptionHelper.IsConcurrencyConflict(exception))
+        catch (Exception exception) when (SqlConcurrencyExceptionHelper.IsConcurrencyConflict(exception))
         {
             return Results.Conflict(new
             {
@@ -1062,167 +759,6 @@ public static class MemberWorkoutPlanAssignmentEndpoints
     // Map complete member workout plan details.
     // ============================================================
 
-    internal static MemberWorkoutPlanDetailResponse
-        MapMemberWorkoutPlanDetailResponse(
-            MemberWorkoutPlanAssignment assignment,
-            IEnumerable<WorkoutPlanDay> workoutDays)
-    {
-        return new MemberWorkoutPlanDetailResponse
-        {
-            Assignment = MapMemberAssignmentResponse(assignment),
-            NutritionGoal = assignment.WorkoutPlan.NutritionGoal,
-            MealPlanName = assignment.WorkoutPlan.MealPlanName,
-            MealSchedule = assignment.WorkoutPlan.MealSchedule,
-            DietType = assignment.WorkoutPlan.DietType,
-            Cuisine = assignment.WorkoutPlan.Cuisine,
-
-            Days = workoutDays
-                .OrderBy(x => x.DayNumber)
-                .ThenBy(x => x.Id)
-                .Select(MapWorkoutDayDetailResponse)
-                .ToList()
-        };
-    }
-
-    // ============================================================
-    // Step 10.30.6.3.3.2
-    // Map workout day details and ordered exercises.
-    // ============================================================
-
-    internal static WorkoutPlanDayDetailResponse
-        MapWorkoutDayDetailResponse(
-            WorkoutPlanDay day)
-    {
-        return new WorkoutPlanDayDetailResponse
-        {
-            Id = day.Id,
-            WorkoutPlanId = day.WorkoutPlanId,
-            DayNumber = day.DayNumber,
-            Name = day.Name,
-            Description = day.Description,
-            IsRestDay = day.IsRestDay,
-            EstimatedDurationMinutes = day.EstimatedDurationMinutes,
-
-            Exercises = day.Exercises
-                .OrderBy(x => x.ExerciseOrder)
-                .ThenBy(x => x.Id)
-                .Select(MapWorkoutExerciseDetailResponse)
-                .ToList()
-        };
-    }
-
-    // ============================================================
-    // Step 10.30.6.3.3.1
-    // Map workout exercise details.
-    // ============================================================
-
-    private static WorkoutPlanExerciseDetailResponse
-        MapWorkoutExerciseDetailResponse(
-            WorkoutPlanExercise exercise)
-    {
-        return new WorkoutPlanExerciseDetailResponse
-        {
-            Id = exercise.Id,
-            WorkoutPlanDayId = exercise.WorkoutPlanDayId,
-            ExerciseId = exercise.ExerciseId,
-            ExerciseCode = exercise.Exercise.Code,
-            ExerciseName = exercise.Exercise.Name,
-            ExerciseOrder = exercise.ExerciseOrder,
-            Sets = exercise.Sets,
-            Reps = exercise.Reps,
-            RestSeconds = exercise.RestSeconds,
-            DurationSeconds = exercise.DurationSeconds,
-            Notes = exercise.Notes
-        };
-    }
-
-    // ============================================================
-    // Step 10.30.6.2
-    // Map assignment details to a member-facing response.
-    // ============================================================
-
-    private static MemberActiveWorkoutPlanResponse
-        MapMemberAssignmentResponse(
-            MemberWorkoutPlanAssignment assignment)
-    {
-        return new MemberActiveWorkoutPlanResponse
-        {
-            Id = assignment.Id,
-            UserProfileId = assignment.UserProfileId,
-            WorkoutPlanId = assignment.WorkoutPlanId,
-            WorkoutPlanName = assignment.WorkoutPlan.Name,
-            Description = assignment.WorkoutPlan.Description,
-            GoalCode = assignment.WorkoutPlan.GoalCode,
-            ExperienceLevel = assignment.WorkoutPlan.ExperienceLevel,
-            TrainingLocation = assignment.WorkoutPlan.TrainingLocation,
-            DaysPerWeek = assignment.WorkoutPlan.DaysPerWeek,
-            DurationWeeks = assignment.WorkoutPlan.DurationWeeks,
-            VersionNumber = assignment.WorkoutPlan.VersionNumber,
-            VersionGroupId = assignment.WorkoutPlan.VersionGroupId,
-            IsLatestVersion = assignment.WorkoutPlan.IsLatestVersion,
-            Status = assignment.Status,
-            StartDate = assignment.StartDate,
-            EndDate = assignment.EndDate,
-            AssignedAtUtc = assignment.AssignedAtUtc
-        };
-    }
-
-    private static MemberWorkoutPlanAssignmentResponse
-        MapAssignmentResponse(
-            MemberWorkoutPlanAssignment assignment)
-    {
-        return new MemberWorkoutPlanAssignmentResponse
-        {
-            Id = assignment.Id,
-
-            UserProfileId = assignment.UserProfileId,
-
-            WorkoutPlanId = assignment.WorkoutPlanId,
-
-            WorkoutPlanName = assignment.WorkoutPlan.Name,
-
-            GoalCode = assignment.WorkoutPlan.GoalCode,
-
-            ExperienceLevel =
-                assignment.WorkoutPlan.ExperienceLevel,
-
-            TrainingLocation =
-                assignment.WorkoutPlan.TrainingLocation,
-
-            DaysPerWeek =
-                assignment.WorkoutPlan.DaysPerWeek,
-
-            DurationWeeks =
-                assignment.WorkoutPlan.DurationWeeks,
-
-            VersionNumber =
-                assignment.WorkoutPlan.VersionNumber,
-
-            VersionGroupId =
-                assignment.WorkoutPlan.VersionGroupId,
-
-            IsLatestVersion =
-                assignment.WorkoutPlan.IsLatestVersion,
-
-            Status = assignment.Status,
-
-            StartDate = assignment.StartDate,
-
-            EndDate = assignment.EndDate,
-
-            AssignedAtUtc = assignment.AssignedAtUtc,
-
-            AssignedByUserId = assignment.AssignedByUserId,
-
-            Notes = assignment.Notes,
-
-            DeactivatedAtUtc = assignment.DeactivatedAtUtc,
-
-            CreatedAtUtc = assignment.CreatedAtUtc,
-
-            UpdatedAtUtc = assignment.UpdatedAtUtc
-        };
-    }
     private static async Task<IResult> GetMemberAssignmentHistoryAsync(
     FitnessPlatformDbContext db,
     HttpContext httpContext,
@@ -1262,7 +798,7 @@ public static class MemberWorkoutPlanAssignmentEndpoints
 
         // Step 4: Map member-facing responses.
         var assignmentResponses = assignments
-            .Select(MapMemberAssignmentResponse)
+            .Select(MemberTrainingPlanMapper.MapMemberAssignmentResponse)
             .ToList();
 
         // Step 5: Identify active assignment.

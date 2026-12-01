@@ -1,0 +1,203 @@
+@using FitnessPlatform.Contracts.WorkoutPlans
+@using Microsoft.VisualBasic.FileIO
+@inject MemberWorkoutApi Api
+
+<section class="custom-plan-section custom-plan-diet">
+    <h3>Diet plan <small>(optional)</small></h3>
+    <label>Nutrition goal <input class="form-control" maxlength="80" @bind="Draft.NutritionGoal" /></label>
+    <p class="catalog-meta mt-2">Suggested templates use your saved diet and cuisine. Add recipes you want included to find closer matches.</p>
+    @if (message is not null) { <p role="status">@message</p> }
+    @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
+
+    <div class="catalog-actions mb-2">
+        <button type="button" class="btn btn-outline-primary" disabled="@loading" @onclick="FindTemplatesAsync">Suggest meal plans</button>
+        <a href="meal-schedule-template.csv" download>Download schedule template</a>
+    </div>
+    @if (suggestions is { } data)
+    {
+        @if (data.MealReviewNeeded)
+        {
+            <p>Review your allergy information in <a href="profile">My profile</a> before using meal suggestions.</p>
+        }
+        else if (data.Meals.Count == 0)
+        {
+            <p>No published templates match your saved preferences and recipe selections.</p>
+        }
+        else
+        {
+            <label class="d-block mb-2">Suggested meal plans
+                <select class="form-select" value="@preview?.Id" @onchange="PreviewTemplate">
+                    <option value="">Choose a template</option>
+                    @foreach (var meal in data.Meals)
+                    {
+                        <option value="@meal.Id">@meal.Name · @meal.Cuisine</option>
+                    }
+                </select>
+            </label>
+        }
+    }
+    @if (preview is { } option)
+    {
+        <div class="member-panel mb-2">
+            <p class="planning-meal-schedule">@option.Schedule</p>
+            <div class="catalog-actions">
+                <button type="button" class="btn btn-outline-primary" @onclick="() => SelectTemplateAsync(option)">Use template</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => CopyTemplateAsync(option)">Copy to editable schedule</button>
+            </div>
+        </div>
+    }
+
+    @if (SelectedTemplate is { } selected)
+    {
+        <p>Selected template <strong>@selected.Name</strong>
+            <button type="button" class="btn btn-link btn-sm" @onclick="() => SelectTemplateAsync(null)">Remove template</button>
+        </p>
+    }
+    else
+    {
+        <details open>
+            <summary>Build or upload your own meal schedule</summary>
+            <label class="d-block mt-2">Upload a completed CSV template
+                <InputFile class="form-control" accept=".csv" OnChange="UploadAsync" />
+            </label>
+            <p class="catalog-meta">Fill in the recipes you want to include. Uploading replaces the current schedule.</p>
+            <div class="meal-slot-fields">
+                <label>Day
+                    <select class="form-select" @bind="day">
+                        @foreach (var value in MealScheduleEntry.Days) { <option>@value</option> }
+                    </select>
+                </label>
+                <label>Meal
+                    <select class="form-select" @bind="mealSlot">
+                        @foreach (var value in MealScheduleEntry.Meals) { <option>@value</option> }
+                    </select>
+                </label>
+            </div>
+            <label class="d-block mb-2">Recipe from your cuisine and diet
+                <select class="form-select" @bind="recipe">
+                    <option value="">Choose a recipe</option>
+                    @foreach (var value in RecipeOptions) { <option>@value</option> }
+                </select>
+            </label>
+            <PublishedRecipePicker OnSelected="AddPublishedRecipeAsync" Disabled="@loading" />
+            <label class="d-block mb-2">Or enter your own recipe
+                <input class="form-control" maxlength="200" @bind="customRecipe" />
+            </label>
+            <button type="button" class="btn btn-outline-primary mb-2" disabled="@loading" @onclick="AddMealAsync">Add to schedule</button>
+            <label class="d-block">Meal schedule
+                <textarea class="form-control" maxlength="4000" rows="10" @bind="Draft.CustomMealSchedule" @bind:event="oninput"></textarea>
+            </label>
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public CreateWorkoutPlanRequest Draft { get; set; } = null!;
+    [Parameter] public MealTemplateOption? SelectedTemplate { get; set; }
+    [Parameter] public EventCallback<MealTemplateOption?> SelectedTemplateChanged { get; set; }
+
+    private MemberPlanSuggestions? suggestions;
+    private MealTemplateOption? preview;
+    private IReadOnlyList<MealTemplateOption> recipeSource = [];
+    private IReadOnlyList<FitnessPlatform.Contracts.Recipes.RecipeOption> masterRecipes = [];
+    private string day = "Monday", mealSlot = "Breakfast", recipe = "", customRecipe = "";
+    private string? error, message;
+    private bool loading;
+
+    private IEnumerable<string> RecipeOptions => recipeSource.SelectMany(template => MealScheduleEntry.ReadSchedule(template.Schedule))
+        .Where(entry => entry.Meal == mealSlot || entry.Recipe == recipe)
+        .Select(entry => entry.Recipe).Concat(masterRecipes.Select(item => item.Name)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value);
+
+    protected override async Task OnInitializedAsync() => await LoadAsync([]);
+
+    private Task FindTemplatesAsync() => LoadAsync(MealScheduleEntry.ReadSchedule(Draft.CustomMealSchedule ?? "")
+        .Select(entry => entry.Recipe).Append(string.IsNullOrWhiteSpace(customRecipe) ? recipe : customRecipe)
+        .Select(name => name.Trim()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(28).ToList());
+
+    private async Task LoadAsync(IReadOnlyList<string> recipes)
+    {
+        if (loading) return;
+        loading = true;
+        error = message = null;
+        preview = null;
+        try
+        {
+            const string route = "api/member/planning-suggestions";
+            suggestions = recipes.Count == 0
+                ? await Api.SendAsync<MemberPlanSuggestions>(HttpMethod.Get, route)
+                : await Api.SendAsync<MemberPlanSuggestions>(HttpMethod.Post, route + "/meals", new MealSuggestionRequest(recipes));
+            if (recipes.Count == 0) recipeSource = suggestions?.Meals ?? [];
+            masterRecipes = suggestions?.Recipes ?? [];
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        { error = "Meal suggestions could not be loaded. Try again."; }
+        finally { loading = false; }
+    }
+
+    private void PreviewTemplate(ChangeEventArgs args) => preview = Guid.TryParse(args.Value?.ToString(), out var id)
+        ? suggestions?.Meals.FirstOrDefault(item => item.Id == id) : null;
+
+    private Task SelectTemplateAsync(MealTemplateOption? option) => SelectedTemplateChanged.InvokeAsync(option);
+
+    private async Task CopyTemplateAsync(MealTemplateOption option)
+    {
+        Draft.CustomMealSchedule = option.Schedule;
+        await SelectTemplateAsync(null);
+        message = "Template copied to your editable schedule.";
+    }
+
+    private Task AddPublishedRecipeAsync(string name) => AddRecipeAsync(name);
+
+    private Task AddMealAsync() => AddRecipeAsync(string.IsNullOrWhiteSpace(customRecipe) ? recipe : customRecipe);
+
+    private async Task AddRecipeAsync(string value)
+    {
+        error = message = null;
+        var name = value.Trim();
+        if (name.Length == 0) { error = "Choose a recipe or enter your own."; return; }
+        var entry = new MealScheduleEntry(day, mealSlot, name).ToString();
+        var existing = Draft.CustomMealSchedule?.TrimEnd();
+        var schedule = string.IsNullOrEmpty(existing) ? entry : existing + "\n" + entry;
+        if (schedule.Length > 4000) { error = "The schedule can contain up to 4,000 characters."; return; }
+        Draft.CustomMealSchedule = schedule;
+        customRecipe = recipe = "";
+        await FindTemplatesAsync();
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs args)
+    {
+        error = message = null;
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(16 * 1024));
+            using var parser = new TextFieldParser(new StringReader(await reader.ReadToEndAsync())) { HasFieldsEnclosedInQuotes = true };
+            parser.SetDelimiters(",");
+            var header = parser.ReadFields();
+            if (header is null || !header.SequenceEqual(new[] { "Day", "Meal", "Recipe" }, StringComparer.OrdinalIgnoreCase))
+                throw new FormatException();
+
+            var entries = new List<MealScheduleEntry>();
+            var rowCount = 0;
+            while (!parser.EndOfData && parser.ReadFields() is { } row)
+            {
+                if (row.Length != 3 || ++rowCount > 28) throw new FormatException();
+                var parsedDay = MealScheduleEntry.Days.FirstOrDefault(value => value.Equals(row[0], StringComparison.OrdinalIgnoreCase));
+                var parsedMeal = MealScheduleEntry.Meals.FirstOrDefault(value => value.Equals(row[1], StringComparison.OrdinalIgnoreCase));
+                var name = row[2].Trim();
+                if (parsedDay is null || parsedMeal is null || name.Length > 200 || name.Any(char.IsControl))
+                    throw new FormatException();
+                if (name.Length > 0) entries.Add(new(parsedDay, parsedMeal, name));
+            }
+
+            var schedule = string.Join("\n", entries);
+            if (entries.Count == 0 || schedule.Length > 4000) throw new FormatException();
+            Draft.CustomMealSchedule = schedule;
+            await FindTemplatesAsync();
+            message = $"Imported {entries.Count} meal entries.";
+        }
+        catch (IOException) { error = "The CSV could not be read. Upload a file under 16 KB."; }
+        catch (Exception problem) when (problem is FormatException or MalformedLineException)
+        { error = "Use the downloaded CSV format with up to 28 rows and 4,000 characters in the completed schedule."; }
+    }
+}

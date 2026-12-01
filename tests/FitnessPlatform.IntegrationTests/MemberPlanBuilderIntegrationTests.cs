@@ -6,6 +6,8 @@ using FitnessPlatform.Contracts.DietaryPreferences;
 using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Contracts.WorkoutPlans;
 using FitnessPlatform.IntegrationTests.WorkoutSessions;
+using FitnessPlatform.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FitnessPlatform.IntegrationTests;
 
@@ -32,6 +34,14 @@ public sealed class MemberPlanBuilderIntegrationTests
         var active = await member.GetFromJsonAsync<MemberWorkoutPlanDetailResponse>(root + "/active/details");
         Assert.NotNull(active);
         var exercise = active.Days.SelectMany(day => day.Exercises).First().ExerciseId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FitnessPlatformDbContext>();
+            var typedExercise = await db.Exercises.FindAsync(exercise);
+            typedExercise!.ExerciseType = "Strength & Hypertrophy";
+            await db.SaveChangesAsync();
+        }
+
         var templateUri = $"/api/admin/workout-plans/{active.Assignment.WorkoutPlanId}";
         var template = await admin.GetFromJsonAsync<WorkoutPlanDetailResponse>(templateUri);
         Assert.NotNull(template);
@@ -53,6 +63,10 @@ public sealed class MemberPlanBuilderIntegrationTests
         Assert.True(plan.IsPersonal && plan.MatchesFoodPreferences);
         Assert.Equal("Indian", plan.Cuisine);
         Assert.Equal("Support training", plan.NutritionGoal);
+
+        var privateTemplate = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+            $"{root}/catalog?search={search}&templatesOnly=true");
+        Assert.Empty(privateTemplate!.Items);
 
         var theirs = await other.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>($"{root}/catalog?search={search}");
         Assert.Empty(theirs!.Items);
@@ -89,6 +103,20 @@ public sealed class MemberPlanBuilderIntegrationTests
         var templates = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
             $"{root}/catalog?search={Uri.EscapeDataString(template.Name)}");
         Assert.Contains(templates!.Items, option => option.Id == template.Id && !option.IsPersonal);
+        var trainingLocation = Uri.EscapeDataString(active.Assignment.TrainingLocation);
+        var locationMatches = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+            $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&trainingLocation={trainingLocation}");
+        Assert.Contains(locationMatches!.Items, option => option.Id == template.Id);
+        var muscleMismatch = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+            $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&trainingLocation={trainingLocation}&muscleGroup=no-match");
+        Assert.Empty(muscleMismatch!.Items);
+        var matchingType = Uri.EscapeDataString("Strength & Hypertrophy");
+        var typeMatches = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+            $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&exerciseType={matchingType}");
+        Assert.Contains(typeMatches!.Items, option => option.Id == template.Id);
+        var typeMismatch = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+            $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&exerciseType=Cardio");
+        Assert.Empty(typeMismatch!.Items);
         using var reselected = await member.PostAsJsonAsync($"{root}/{template.Id}/select", date);
         Assert.Equal(HttpStatusCode.NoContent, reselected.StatusCode);
     }

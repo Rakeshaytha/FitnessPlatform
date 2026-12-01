@@ -10,7 +10,7 @@ public sealed class WorkoutSessionExerciseResponse
 
     public Guid WorkoutSessionId { get; set; }
 
-    public Guid WorkoutPlanExerciseId { get; set; }
+    public Guid? WorkoutPlanExerciseId { get; set; }
 
     public Guid ExerciseId { get; set; }
 

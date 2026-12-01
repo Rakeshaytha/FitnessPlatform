@@ -1,0 +1,27 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts
+@using System.Text.Json
+
+<div class="mb-3">
+    <label>Import JSON batch <InputFile class="form-control" OnChange="ImportAsync" accept=".json,application/json" disabled="@Busy" /></label>
+    <a href="@Template" download class="ms-2">Download sample JSON</a>
+    @if (Error is not null) { <p role="alert">@Error</p> }
+    @if (Notice is not null) { <p role="status">@Notice</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Route { get; set; } = "";
+    [Parameter, EditorRequired] public string Template { get; set; } = "";
+    [Parameter] public EventCallback Imported { get; set; }
+
+    private Task ImportAsync(InputFileChangeEventArgs args) => RunAsync(async () =>
+    {
+        if (args.File.Size > 256 * 1024) { Notice = "Choose a JSON file no larger than 256 KB."; return; }
+        await using var stream = args.File.OpenReadStream(256 * 1024);
+        using var batch = await JsonDocument.ParseAsync(stream);
+        var result = await SendAsync<MasterImportResult>(HttpMethod.Post, Route, batch.RootElement);
+        if (result is null) return;
+        Notice = $"{result.Added} added for review. {result.Existing} already in the master.";
+        await Imported.InvokeAsync();
+    });
+}

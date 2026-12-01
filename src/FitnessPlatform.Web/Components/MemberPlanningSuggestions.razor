@@ -2,11 +2,30 @@
 @inject MemberWorkoutApi Api
 
 <section class="member-panel" aria-labelledby="plan-suggestions-title">
-    <h3 id="plan-suggestions-title">Plan suggestions</h3>
+    <h3 id="plan-suggestions-title">@(TrainersOnly ? "Find a trainer" : "Plan suggestions")</h3>
     @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
     else if (suggestions is { } data)
     {
+        @if (!TrainersOnly && data.GymName is not null)
+        {
+            <p class="catalog-meta">Equipment checklist: @data.GymName</p>
+        }
         <div class="member-planning-columns">
+            @if (!TrainersOnly)
+            {
+            @if (data.Templates.Count > 0)
+            {
+                <section aria-label="Training template suggestions">
+                    <h4>Workout templates</h4>
+                    @foreach (var template in data.Templates)
+                    {
+                        <p>
+                            <a href="@($"workout/plans?search={Uri.EscapeDataString(template.Name)}")" target="_blank" rel="noopener noreferrer">@template.Name</a>
+                            <span class="d-block catalog-meta">@template.DaysPerWeek days per week · @template.DurationWeeks weeks</span>
+                        </p>
+                    }
+                </section>
+            }
             <section aria-label="Exercise suggestions">
                 <h4>Exercises</h4>
                 @if (data.ExerciseReviewNeeded)
@@ -32,6 +51,8 @@
                     </ul>
                 }
             </section>
+            @if (!HideMeals)
+            {
             <section aria-label="Meal plan suggestions">
                 <h4>Diet plan</h4>
                 @if (data.MealReviewNeeded)
@@ -59,24 +80,33 @@
                     }
                 }
             </section>
+            }
+            }
             <section aria-label="Available trainers">
+                @if (TrainersOnly) { <p>Choose a trainer to open their profile and ask for help creating a training plan.</p> }
                 <h4>Available trainers</h4>
                 @if (data.Trainers.Count == 0) { <p>No trainers are currently listed as available.</p> }
                 @foreach (var trainer in data.Trainers)
                 {
-                    <p><a href="@trainer.ProfileUrl" target="_blank" rel="noopener noreferrer">@trainer.Name</a><br />@trainer.Specialties</p>
+                    <article class="catalog-row member-builder-choice" @key="trainer.Id">
+                        <div><h5>@trainer.Name</h5><p>@trainer.Specialties</p></div>
+                        <a class="btn btn-outline-primary" href="@trainer.ProfileUrl" target="_blank" rel="noopener noreferrer">View trainer profile</a>
+                    </article>
                 }
             </section>
         </div>
-        @if (string.Equals(data.TrainingLocation, "Gym", StringComparison.OrdinalIgnoreCase))
+        @if (!TrainersOnly && (string.Equals(data.TrainingLocation, "Gym", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(data.TrainingLocation, "Mixed", StringComparison.OrdinalIgnoreCase)))
         {
-            <NearbyGymsPanel />
+            <a class="btn btn-outline-primary" href="profile/gyms" target="_blank" rel="noopener noreferrer">Find or update your gym (opens in a new tab)</a>
         }
     }
     else { <p role="status">Loading suggestions…</p> }
 </section>
 
 @code {
+    [Parameter] public bool TrainersOnly { get; set; }
+    [Parameter] public bool HideMeals { get; set; }
     [Parameter] public EventCallback<MealTemplateOption> OnMealSelected { get; set; }
     [Parameter] public EventCallback<PlanningExercise> OnExerciseSelected { get; set; }
     private MemberPlanSuggestions? suggestions;

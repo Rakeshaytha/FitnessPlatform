@@ -13,6 +13,8 @@ public class SaveExerciseRequest
 
     public string Description { get; set; } = string.Empty;
 
+    public string? ExerciseType { get; set; }
+
     public string MuscleGroup { get; set; } = string.Empty;
 
     public string Equipment { get; set; } = string.Empty;

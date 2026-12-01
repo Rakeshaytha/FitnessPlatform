@@ -15,13 +15,13 @@ public class WorkoutSession
     public Guid UserProfileId { get; set; }
 
     // Assignment from which the session was started
-    public Guid MemberWorkoutPlanAssignmentId { get; set; }
+    public Guid? MemberWorkoutPlanAssignmentId { get; set; }
 
     // References the exact workout plan version
-    public Guid WorkoutPlanId { get; set; }
+    public Guid? WorkoutPlanId { get; set; }
 
     // References the selected workout day
-    public Guid WorkoutPlanDayId { get; set; }
+    public Guid? WorkoutPlanDayId { get; set; }
 
     // Historical workout plan snapshot
     public string WorkoutPlanName { get; set; } = string.Empty;
@@ -72,12 +72,11 @@ public class WorkoutSession
     // Navigation properties
     public UserProfile UserProfile { get; set; } = null!;
 
-    public MemberWorkoutPlanAssignment MemberWorkoutPlanAssignment
-    { get; set; } = null!;
+    public MemberWorkoutPlanAssignment? MemberWorkoutPlanAssignment { get; set; }
 
-    public WorkoutPlan WorkoutPlan { get; set; } = null!;
+    public WorkoutPlan? WorkoutPlan { get; set; }
 
-    public WorkoutPlanDay WorkoutPlanDay { get; set; } = null!;
+    public WorkoutPlanDay? WorkoutPlanDay { get; set; }
 
     // Exercises belonging to this workout session
     public ICollection<WorkoutSessionExercise> Exercises { get; set; } =

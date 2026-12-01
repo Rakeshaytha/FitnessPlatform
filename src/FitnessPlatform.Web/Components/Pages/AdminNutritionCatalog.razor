@@ -1,0 +1,165 @@
+@inherits AdminPanel
+@using FitnessPlatform.Contracts.Nutrition
+@using FitnessPlatform.Contracts.WorkoutPlans
+
+<section class="admin-card">
+    <h3>Nutrition master</h3>
+    <p>Review imported values per 100 g before marking an ingredient active.</p>
+    <AdminMasterImport Route="api/v1/admin/nutrition/ingredients/imports" Template="nutrition-import-sample.json" Imported="() => PageAsync(1)" />
+    @if (Error is not null) { <p role="alert" class="alert alert-danger">@Error</p> }
+    @if (Notice is not null) { <p role="status">@Notice</p> }
+    <form class="admin-actions" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <label>Find ingredients <input class="form-control" type="search" @bind="search" /></label>
+        <button class="btn btn-outline-primary" disabled="@Busy">Search</button>
+        <button type="button" class="btn btn-outline-primary" disabled="@Busy" @onclick="StartNew">New ingredient</button>
+    </form>
+    @foreach (var ingredient in ingredients)
+    {
+        <div class="admin-row" @key="ingredient.Id">
+            <span>@ingredient.Name · @ingredient.Code @if (!ingredient.IsActive) { <span>· Inactive</span> }</span>
+            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" @onclick="() => Edit(ingredient)">Edit</button>
+        </div>
+    }
+    @if (page > 1 || ingredients.Count == 50)
+    {
+        <nav class="admin-actions mt-2" aria-label="Ingredient pages">
+            <button type="button" class="btn btn-outline-secondary" disabled="@(Busy || page == 1)" @onclick="() => PageAsync(page - 1)">Previous</button>
+            <span>Page @(page)</span>
+            <button type="button" class="btn btn-outline-secondary" disabled="@(Busy || ingredients.Count < 50)" @onclick="() => PageAsync(page + 1)">Next</button>
+        </nav>
+    }
+    @if (editing)
+    {
+        <form class="mt-3" @onsubmit="SaveIngredientAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@Busy" class="admin-fields">
+                <legend>Ingredient values per 100 g</legend>
+                <label>Code <input class="form-control" readonly value="@(code)" /></label>
+                <label>Name <input class="form-control" required maxlength="150" @bind="name" /></label>
+                <label>Energy (kcal) <input class="form-control" type="number" min="0" max="1000" step=".01" @bind="energy" /></label>
+                <label>Protein (g) <input class="form-control" type="number" min="0" max="100" step=".01" @bind="protein" /></label>
+                <label>Carbohydrates (g) <input class="form-control" type="number" min="0" max="100" step=".01" @bind="carbohydrates" /></label>
+                <label>Fat (g) <input class="form-control" type="number" min="0" max="100" step=".01" @bind="fat" /></label>
+                <label class="wide">Allergen information <textarea class="form-control" maxlength="1000" rows="2" @bind="allergens"></textarea></label>
+                <label class="form-check"><input class="form-check-input" type="checkbox" @bind="active" /> Active</label>
+                <div class="admin-actions wide">
+                    <button class="btn btn-primary">Save ingredient</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => editing = false">Cancel</button>
+                </div>
+            </fieldset>
+        </form>
+    }
+    @if (Meals.Count > 0)
+    {
+        <h4 class="mt-3">Meal ingredients</h4>
+        <label>Meal template
+            <select class="form-select" disabled="@Busy" @onchange="SelectMealAsync">
+                <option value="">Select a meal template</option>
+                @foreach (var meal in Meals) { <option value="@meal.Id" selected="@(meal.Id == mealId)">@meal.Name</option> }
+            </select>
+        </label>
+        @if (mealNutrition is { } totals)
+        {
+            <p class="catalog-meta mt-2">Energy: @Show(totals.EnergyKcal) kcal · Protein: @Show(totals.ProteinGrams) g · Carbohydrates: @Show(totals.CarbohydrateGrams) g · Fat: @Show(totals.FatGrams) g</p>
+            <form @onsubmit="SaveMealAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@Busy">
+                    @foreach (var portion in portions)
+                    {
+                        <div class="admin-actions mt-2" @key="portion">
+                            <label>Ingredient
+                                <select class="form-select" @bind="portion.IngredientId">
+                                    @if (!ingredients.Any(item => item.Id == portion.IngredientId))
+                                    {
+                                        <option value="@portion.IngredientId">@(portion.IngredientId == Guid.Empty ? "Select an ingredient" : "Saved ingredient")</option>
+                                    }
+                                    @foreach (var item in ingredients.Where(item => item.IsActive || item.Id == portion.IngredientId))
+                                    {
+                                        <option value="@item.Id">@item.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Quantity (g) <input class="form-control" type="number" required min=".01" max="100000" step=".01" @bind="portion.Grams" /></label>
+                            <button type="button" class="btn btn-outline-danger" @onclick="() => portions.Remove(portion)">Remove</button>
+                        </div>
+                    }
+                    <div class="admin-actions mt-2">
+                        <button type="button" class="btn btn-outline-primary" disabled="@(portions.Count >= 100)" @onclick="() => portions.Add(new())">Add ingredient</button>
+                        <button class="btn btn-primary">Save meal ingredients</button>
+                    </div>
+                </fieldset>
+            </form>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<MealTemplateOption> Meals { get; set; } = [];
+    private const string Route = "api/v1/admin/nutrition";
+    private List<NutritionIngredientOption> ingredients = [];
+    private List<PortionDraft> portions = [];
+    private MealNutritionResponse? mealNutrition;
+    private Guid mealId;
+    private string code = "", name = "", search = "", appliedSearch = "";
+    private string? allergens;
+    private int page = 1;
+    private decimal? energy, protein, carbohydrates, fat;
+    private bool active, editing;
+
+    protected override Task OnInitializedAsync() => PageAsync(1);
+    private Task SearchAsync()
+    {
+        appliedSearch = search;
+        return PageAsync(1);
+    }
+    private Task PageAsync(int target) => RunAsync(() => LoadIngredientsAsync(target));
+    private async Task LoadIngredientsAsync(int target)
+    {
+        ingredients = await GetAsync<List<NutritionIngredientOption>>($"{Route}/ingredients?page={target}{SearchQuery(appliedSearch)}") ?? [];
+        page = target;
+    }
+    private static string Show(decimal? number) => number?.ToString("0.##") ?? "Unknown";
+    private void StartNew()
+    {
+        (code, name, allergens) = (Guid.NewGuid().ToString("N").Insert(0, "NUT-").ToUpperInvariant(), "", null);
+        energy = protein = carbohydrates = fat = null;
+        active = editing = true;
+    }
+    private void Edit(NutritionIngredientOption item)
+    {
+        (code, name, allergens) = (item.Code, item.Name, item.AllergenInformation);
+        (energy, protein, carbohydrates, fat) = (item.EnergyKcal, item.ProteinGrams, item.CarbohydrateGrams, item.FatGrams);
+        active = item.IsActive;
+        editing = true;
+    }
+    private Task SaveIngredientAsync() => RunAsync(async () =>
+    {
+        await SendAsync(HttpMethod.Put, $"{Route}/ingredients/{Uri.EscapeDataString(code.Trim())}",
+            new SaveNutritionIngredientRequest(name, energy, protein, carbohydrates, fat, allergens, active));
+        editing = false;
+        await LoadIngredientsAsync(page);
+        Notice = "Ingredient saved.";
+    });
+    private Task SelectMealAsync(ChangeEventArgs args) => RunAsync(async () =>
+    {
+        mealNutrition = null;
+        mealId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : Guid.Empty;
+        if (mealId != Guid.Empty) await LoadMealAsync();
+    });
+    private async Task LoadMealAsync()
+    {
+        mealNutrition = await GetAsync<MealNutritionResponse>($"{Route}/meals/{mealId}/ingredients");
+        portions = mealNutrition?.Ingredients.Select(item => new PortionDraft { IngredientId = item.IngredientId, Grams = item.Grams }).ToList() ?? [];
+    }
+    private Task SaveMealAsync() => RunAsync(async () =>
+    {
+        if (mealId == Guid.Empty) return;
+        await SendAsync(HttpMethod.Put, $"{Route}/meals/{mealId}/ingredients",
+            new SaveMealIngredientsRequest(portions.Select(item => new MealIngredientPortion(item.IngredientId, item.Grams)).ToList()));
+        await LoadMealAsync();
+        Notice = "Meal ingredients saved.";
+    });
+    private sealed class PortionDraft
+    {
+        public Guid IngredientId { get; set; }
+        public decimal Grams { get; set; } = 100;
+    }
+}

@@ -178,7 +178,7 @@ public sealed class
 
             "MasterExerciseId" => target.ExerciseId,
 
-            "PlanExerciseId" => target.WorkoutPlanExerciseId,
+            "PlanExerciseId" => target.WorkoutPlanExerciseId!.Value,
 
             _ => target.Id
         };

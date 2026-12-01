@@ -1,0 +1,79 @@
+@page "/verify-email"
+@using System.Text.Json.Nodes
+@using FitnessPlatform.Contracts.Authentication
+@inject MemberWorkoutApi Api
+
+<PageTitle>Verify email | RepPath Beta</PageTitle>
+<HeadContent><meta name="referrer" content="no-referrer" /></HeadContent>
+
+<section class="member-workspace">
+    <h1 class="member-page-title">Verify your email</h1>
+    <div class="member-panel recovery-card">
+        @if (error is not null)
+        {
+            <p class="alert alert-danger" role="alert">@error</p>
+        }
+        @if (message is not null)
+        {
+            <p role="status">@message</p>
+        }
+        @if (!verified && VerificationId != Guid.Empty && !string.IsNullOrWhiteSpace(Token))
+        {
+            <button type="button" class="btn btn-primary" @onclick="VerifyAsync" disabled="@busy">Verify email</button>
+        }
+        @if (!verified)
+        {
+            <form class="mt-3" @onsubmit="ResendAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@busy">
+                    <label for="verification-email">Email</label>
+                    <input id="verification-email" class="form-control" type="email" autocomplete="email"
+                           required maxlength="254" @bind="email" />
+                    <button class="btn btn-outline-primary mt-2" type="submit">Send a new link</button>
+                </fieldset>
+            </form>
+        }
+        <p class="mt-3 mb-0"><a href="workout">Member sign-in</a></p>
+    </div>
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "userId")] public string? UserId { get; set; }
+    [SupplyParameterFromQuery] public string? Token { get; set; }
+
+    private Guid VerificationId => Guid.TryParse(UserId, out var id) ? id : Guid.Empty;
+    private string email = "";
+    private string? error, message;
+    private bool busy, verified;
+
+    private Task VerifyAsync() => SubmitAsync("verify-email", new VerifyEmailRequest(VerificationId, Token), true);
+    private Task ResendAsync() => SubmitAsync("resend-verification", new ForgotPasswordRequest(email), false);
+
+    private async Task SubmitAsync(string route, object request, bool confirming)
+    {
+        if (busy) return;
+
+        busy = true;
+        error = message = null;
+        try
+        {
+            await Api.SendAsync<JsonObject>(HttpMethod.Post, $"api/auth/{route}", request, authenticate: false);
+            verified = confirming;
+            message = confirming
+                ? "Email verified. You can now sign in."
+                : "If your account needs verification, check your inbox for a new link.";
+        }
+        catch (WorkoutApiException problem)
+        {
+            error = problem.Status == System.Net.HttpStatusCode.TooManyRequests
+                ? "Too many attempts. Try again later." : problem.Message;
+        }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
+        {
+            error = "Email verification is temporarily unavailable. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

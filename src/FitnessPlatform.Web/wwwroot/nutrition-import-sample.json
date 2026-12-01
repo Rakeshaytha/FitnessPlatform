@@ -1,0 +1,16 @@
+{
+  "source": "sample-nutrition",
+  "items": [
+    {
+      "externalId": "rolled-oats",
+      "value": {
+        "name": "Sample rolled oats",
+        "energyKcal": 379,
+        "proteinGrams": 13.15,
+        "carbohydrateGrams": 67.7,
+        "fatGrams": 6.52,
+        "allergenInformation": null
+      }
+    }
+  ]
+}

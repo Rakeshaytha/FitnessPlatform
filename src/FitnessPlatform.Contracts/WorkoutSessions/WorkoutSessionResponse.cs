@@ -10,11 +10,11 @@ public sealed class WorkoutSessionResponse
 
     public Guid UserProfileId { get; set; }
 
-    public Guid MemberWorkoutPlanAssignmentId { get; set; }
+    public Guid? MemberWorkoutPlanAssignmentId { get; set; }
 
-    public Guid WorkoutPlanId { get; set; }
+    public Guid? WorkoutPlanId { get; set; }
 
-    public Guid WorkoutPlanDayId { get; set; }
+    public Guid? WorkoutPlanDayId { get; set; }
 
     public string WorkoutPlanName { get; set; } = string.Empty;
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -9,8 +9,8 @@ public static class UserProfileValidator
     public static string? Validate(
         string? firstName,
         string? lastName,
-        decimal heightCm,
-        decimal weightKg,
+        decimal? heightCm,
+        decimal? weightKg,
         string? countryCode)
     {
         if (string.IsNullOrWhiteSpace(firstName) ||

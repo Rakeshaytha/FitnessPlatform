@@ -12,5 +12,6 @@ public sealed class RegisterResponse
 
     public string Role { get; set; } = string.Empty;
 
+    public bool RequiresEmailVerification { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

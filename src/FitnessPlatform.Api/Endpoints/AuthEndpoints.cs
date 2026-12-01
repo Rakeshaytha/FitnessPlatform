@@ -17,11 +17,12 @@ public static class AuthEndpoints
             .WithTags("Authentication");
 
         group.MapPasswordRecovery();
+        group.MapEmailVerification();
 
         group.MapPost("/login", async (
             LoginRequest request,
             UserManager<ApplicationUser> userManager,
-            IConfiguration configuration) =>
+            IConfiguration configuration, AccountEmail mail) =>
         {
             if (string.IsNullOrWhiteSpace(request.Email) ||
                 string.IsNullOrWhiteSpace(request.Password))
@@ -64,6 +65,12 @@ public static class AuthEndpoints
             await userManager.ResetAccessFailedCountAsync(user);
 
             var roles = await userManager.GetRolesAsync(user);
+
+            if (mail.VerificationRequired && roles.Contains("Member") && !user.EmailConfirmed)
+            {
+                return Results.Json(new { Error = "Verify your email before signing in. Request a new link if needed." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
 
             var jwtKey = configuration["Jwt:Key"]
                 ?? throw new InvalidOperationException(
@@ -148,7 +155,7 @@ public static class AuthEndpoints
         group.MapPost("/register", async (
     RegisterRequest request,
     UserManager<ApplicationUser> userManager,
-    RoleManager<IdentityRole<Guid>> roleManager) =>
+    RoleManager<IdentityRole<Guid>> roleManager, AccountEmail mail, CancellationToken cancellationToken) =>
         {
             var email = request.Email?.Trim();
 
@@ -223,6 +230,11 @@ public static class AuthEndpoints
                     "Member role assignment failed.");
             }
 
+            if (mail.VerificationRequired)
+            {
+                await EmailVerificationEndpoints.SendAsync(email, userManager, mail, cancellationToken);
+            }
+
             return Results.Created(
                 $"/api/auth/users/{user.Id}",
                 new RegisterResponse
@@ -230,6 +242,7 @@ public static class AuthEndpoints
                     UserId = user.Id,
                     Email = user.Email ?? string.Empty,
                     Role = "Member",
+                    RequiresEmailVerification = mail.VerificationRequired,
                     CreatedAtUtc = user.CreatedAtUtc
                 });
         })

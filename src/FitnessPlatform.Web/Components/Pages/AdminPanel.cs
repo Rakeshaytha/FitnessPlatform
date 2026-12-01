@@ -17,8 +17,17 @@ public abstract class AdminPanel : ComponentBase
     protected string? Error { get; private set; }
     protected string? Notice { get; set; }
 
-    protected Task<T?> GetAsync<T>(string path, bool allowMissing = false) where T : class =>
-        Api.SendAsync<T>(HttpMethod.Get, path, allowMissing: allowMissing);
+    protected async Task<T?> GetAsync<T>(string path, bool allowMissing = false) where T : class
+    {
+        try
+        {
+            return await Api.SendAsync<T>(HttpMethod.Get, path, allowMissing: allowMissing);
+        }
+        catch (TaskCanceledException problem) when (problem.InnerException is TimeoutException)
+        {
+            return await Api.SendAsync<T>(HttpMethod.Get, path, allowMissing: allowMissing);
+        }
+    }
 
     protected Task<T?> SendAsync<T>(HttpMethod method, string path, object? body = null) where T : class =>
         Api.SendAsync<T>(method, path, body);
@@ -39,6 +48,10 @@ public abstract class AdminPanel : ComponentBase
             Navigation.NavigateTo("admin", forceLoad: true, replace: true);
         }
         catch (WorkoutApiException problem) { Error = problem.Message; }
+        catch (TaskCanceledException problem) when (problem.InnerException is TimeoutException)
+        {
+            Error = "The administration server took too long to respond. Try again.";
+        }
         catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException or System.Text.Json.JsonException)
         {
             Error = "The request could not be completed. Try again.";

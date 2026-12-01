@@ -1,0 +1,71 @@
+@page "/profile/gyms"
+@rendermode InteractiveServer
+@using System.Net
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>Gyms | RepPath Beta</PageTitle>
+
+<section class="member-workspace">
+    <h1 class="member-page-title">My profile</h1>
+    <MemberSectionNav Current="gyms" Profile="true" />
+    @if (error is not null)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+        <button type="button" class="btn btn-outline-primary" @onclick="LoadAsync">Try again</button>
+    }
+    else if (!ready)
+    {
+        <p role="status">Loading your gym preferences…</p>
+    }
+    else if (!signedIn)
+    {
+        <p><a href="workout">Sign in</a> to find and save a gym.</p>
+    }
+    else if (!hasProfile)
+    {
+        <p><a href="profile">Create your member profile</a> to find and save a gym.</p>
+    }
+    else
+    {
+        <NearbyGymsPanel />
+    }
+</section>
+
+@code {
+    private bool ready, signedIn, hasProfile;
+    private string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        ready = false;
+        error = null;
+        try
+        {
+            signedIn = await Api.RestoreAsync();
+            if (signedIn)
+            {
+                hasProfile = await Api.SendAsync<UserProfileResponse>(
+                    HttpMethod.Get, "api/profiles/me", allowMissing: true) is not null;
+            }
+        }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            await Api.SignOutAsync();
+            signedIn = false;
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        {
+            error = "The gym page could not be loaded. Try again.";
+        }
+        finally { ready = true; }
+    }
+}

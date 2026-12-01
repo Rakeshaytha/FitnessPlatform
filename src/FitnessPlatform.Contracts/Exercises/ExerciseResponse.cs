@@ -22,6 +22,26 @@ public class ExerciseResponse
 
     public string TrainingLocation { get; set; } = string.Empty;
 
+    public string? ExerciseType { get; set; }
+
+    public string? ExerciseSubcategory { get; set; }
+
+    public string? PrimaryMuscles { get; set; }
+
+    public string? SecondaryMuscles { get; set; }
+
+    public string? MovementPattern { get; set; }
+
+    public int? DefaultSets { get; set; }
+
+    public string? DefaultReps { get; set; }
+
+    public int? DefaultDurationMinutes { get; set; }
+
+    public int? DefaultRestSeconds { get; set; }
+
+    public decimal? MetValue { get; set; }
+
     public string Instructions { get; set; } = string.Empty;
 
     public string? VideoUrl { get; set; }
@@ -29,6 +49,8 @@ public class ExerciseResponse
     public string? GifUrl { get; set; }
 
     public string? ImageUrl { get; set; }
+
+    public bool IsFavourite { get; set; }
 
     public bool IsActive { get; set; }
 

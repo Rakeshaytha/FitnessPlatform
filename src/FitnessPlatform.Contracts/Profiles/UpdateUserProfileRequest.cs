@@ -9,9 +9,9 @@ public sealed class UpdateUserProfileRequest
 
     public DateOnly? DateOfBirth { get; set; }
 
-    public decimal HeightCm { get; set; }
+    public decimal? HeightCm { get; set; }
 
-    public decimal WeightKg { get; set; }
+    public decimal? WeightKg { get; set; }
 
     public string? ImageUrl { get; set; }
 

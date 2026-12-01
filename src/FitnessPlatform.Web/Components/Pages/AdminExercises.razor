@@ -5,6 +5,18 @@
 @if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
 <p class="text-success admin-notice" role="status">@Notice</p>
 
+<nav class="admin-actions mb-3" aria-label="Exercise types">
+    <button type="button" class="@TypeTabClass(null)" aria-pressed="@(exerciseType is null)"
+            disabled="@Busy" @onclick="() => SelectTypeAsync(null)">All types</button>
+    @foreach (var type in filterOptions.ExerciseTypes)
+    {
+        <button @key="type" type="button" class="@TypeTabClass(type)" aria-pressed="@(exerciseType == type)"
+                disabled="@Busy" @onclick="() => SelectTypeAsync(type)">@type</button>
+    }
+    <button type="button" class="@TypeTabClass(string.Empty)" aria-pressed="@(exerciseType == string.Empty)"
+            disabled="@Busy" @onclick="() => SelectTypeAsync(string.Empty)">Uncategorized</button>
+</nav>
+
 <form class="admin-card" @onsubmit="SearchAsync" @onsubmit:preventDefault>
     <fieldset class="admin-fields" disabled="@Busy">
         <label>Search <input class="form-control" type="search" @bind="search" /></label>
@@ -45,6 +57,7 @@
         <fieldset class="admin-fields" disabled="@Busy">
                 <label>Code<input class="form-control" readonly value="@(selectedId.HasValue ? edit.Code : "Generated on save")" /></label>
                 <label>Name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
+                <label>Exercise type <input class="form-control" maxlength="100" @bind="edit.ExerciseType" /></label>
                 <ExerciseCategorySelect Label="Muscle group" Required="true" Options="@filterOptions.MuscleGroups" StandardOptions="@MuscleGroups" @bind-Value="edit.MuscleGroup" />
                 <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
@@ -73,7 +86,7 @@
         </nav>
         @if (audit is null)
         {
-        <p>@item.Code · @item.MuscleGroup · @item.Equipment · @item.DifficultyLevel · @item.TrainingLocation</p>
+        <p>@item.Code · @(item.ExerciseType ?? "Uncategorized") · @item.MuscleGroup · @item.Equipment · @item.DifficultyLevel · @item.TrainingLocation</p>
         <h4>Description</h4>
         <p>@item.Description</p>
         @if (item.IsActive && item.ReviewStatus == "In Review")
@@ -176,6 +189,7 @@
     private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private const string Route = "api/exercises";
     private string search = "", reviewStatus = "", muscle = "", equipment = "", difficulty = "", location = "", query = "";
+    private string? exerciseType;
     private string availability = "";
     private PagedExerciseResponse? results;
     private ExerciseResponse? selected;
@@ -196,9 +210,19 @@
         filterOptionsLoaded = true;
     }
 
+    private string TypeTabClass(string? type) =>
+        exerciseType == type ? "btn btn-primary" : "btn btn-outline-primary";
+
+    private Task SelectTypeAsync(string? type)
+    {
+        exerciseType = type;
+        return SearchAsync();
+    }
+
     private Task SearchAsync() => RunAsync(async () =>
     {
         query = SearchQuery(search) + Filter("reviewStatus", reviewStatus) + Filter("muscleGroup", muscle) +
+            (exerciseType == string.Empty ? "&uncategorizedOnly=true" : Filter("exerciseType", exerciseType ?? "")) +
             Filter("equipment", equipment) + Filter("difficultyLevel", difficulty) + Filter("trainingLocation", location) +
             (!PendingOnly && availability == "active" ? "&activeOnly=true" : "");
         await LoadAsync(1);
@@ -225,7 +249,7 @@
         selectedId = item.Id;
         draft = new SaveExerciseRequest
         {
-            Code = item.Code, Name = item.Name, Description = item.Description, MuscleGroup = item.MuscleGroup,
+            Code = item.Code, Name = item.Name, Description = item.Description, ExerciseType = item.ExerciseType, MuscleGroup = item.MuscleGroup,
             Equipment = item.Equipment, DifficultyLevel = item.DifficultyLevel, TrainingLocation = item.TrainingLocation,
             Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
         };

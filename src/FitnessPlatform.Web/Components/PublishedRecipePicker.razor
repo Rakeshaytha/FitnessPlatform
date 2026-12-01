@@ -1,0 +1,87 @@
+@using FitnessPlatform.Contracts
+@using FitnessPlatform.Contracts.Recipes
+@inject MemberWorkoutApi Api
+
+<div class="mb-3">
+    <button type="button" class="btn btn-outline-primary" disabled="@(Disabled || busy)" @onclick="ToggleAsync">
+        @(open ? "Close recipe catalog" : "Browse published recipes")
+    </button>
+    @if (open)
+    {
+        <div class="member-panel mt-2">
+            <p>Choose a recipe for the day and meal selected above. Check ingredients and allergens at the source before adding it.</p>
+            <label>Cuisine
+                <select class="form-select" value="@cuisine" disabled="@busy" @onchange="ChangeCuisineAsync">
+                    <option value="">All cuisines</option>
+                    @foreach (var item in cuisines) { <option value="@item.Code">@item.Value</option> }
+                </select>
+            </label>
+            @if (error is not null) { <p role="alert">@error</p> }
+            else if (busy) { <p role="status">Loading recipes…</p> }
+            else if (recipes.Count == 0) { <p>No published recipes for this cuisine.</p> }
+            @foreach (var item in recipes)
+            {
+                <div class="catalog-row" @key="item.Id">
+                    <div>
+                        <strong>@item.Name</strong>
+                        <span class="d-block catalog-meta">@item.CuisineCode · @item.DietCode</span>
+                        <a href="@item.SourceUrl" target="_blank" rel="noopener noreferrer">View recipe</a>
+                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(Disabled || busy)"
+                            @onclick="() => OnSelected.InvokeAsync(item.Name)">Add to schedule</button>
+                </div>
+            }
+            @if (currentPage > 1 || recipes.Count == 50)
+            {
+                <nav class="catalog-actions" aria-label="Recipe pages">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || currentPage == 1)" @onclick="() => LoadAsync(currentPage - 1)">Previous</button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || recipes.Count < 50)" @onclick="() => LoadAsync(currentPage + 1)">Next</button>
+                </nav>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<string> OnSelected { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private List<RecipeOption> recipes = [];
+    private List<MasterOptionResponse> cuisines = [];
+    private bool open, busy;
+    private int currentPage = 1;
+    private string cuisine = "";
+    private string? error;
+
+    private async Task ToggleAsync()
+    {
+        open = !open;
+        if (open) await LoadAsync(currentPage);
+    }
+
+    private Task ChangeCuisineAsync(ChangeEventArgs args)
+    {
+        cuisine = args.Value?.ToString() ?? "";
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            if (cuisines.Count == 0)
+                cuisines = (await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [])
+                    .Where(item => item.Category == "cuisine" && item.Code is not ("no-preference" or "other")).ToList();
+            recipes = await Api.SendAsync<List<RecipeOption>>(HttpMethod.Get,
+                $"api/v1/recipes?cuisine={Uri.EscapeDataString(cuisine)}&page={page}") ?? [];
+            currentPage = page;
+        }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        {
+            recipes = [];
+            error = "Published recipes could not be loaded. Close and reopen the catalog to try again.";
+        }
+        finally { busy = false; }
+    }
+}

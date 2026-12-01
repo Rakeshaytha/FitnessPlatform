@@ -1,3 +1,5 @@
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts
 @using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Administration
 @using FitnessPlatform.Contracts.Exercises
@@ -6,10 +8,10 @@
 
 <section class="member-panel member-plan-builder" aria-labelledby="plan-builder-title">
     <div class="catalog-row">
-        <h2 id="plan-builder-title">Choose or create a plan</h2>
+        <h2 id="plan-builder-title">@(draft is not null ? "Create your own training plan" : showCustom ? "My custom plans" : "Approved training templates")</h2>
         @if (draft is null)
         {
-            <button type="button" class="btn btn-primary" disabled="@busy" @onclick="OpenBuilderAsync">Add new workout plan</button>
+            <button type="button" class="btn btn-primary" disabled="@busy" @onclick="OpenBuilderAsync">Create my own training plan</button>
         }
     </div>
     @if (error is not null) { <p role="alert" class="alert alert-danger">@error</p> }
@@ -17,101 +19,230 @@
 
     @if (draft is { } edit)
     {
-        <MemberPlanningSuggestions OnExerciseSelected="AddSuggestedExercise" OnMealSelected="SelectMeal" />
-        <div class="member-plan-builder-tools">
-            <label>Find an approved exercise
-                <input class="form-control" type="search" @bind="exerciseSearch" />
-            </label>
-            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="SearchExercisesAsync">Search exercises</button>
-        </div>
-        <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
-            <fieldset disabled="@busy">
-                <div class="admin-fields">
-                    <label>Plan name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
-                    <label>Duration (weeks)<input class="form-control" type="number" required min="1" max="52" @bind="edit.DurationWeeks" /></label>
-                    <label>Nutrition goal (optional)<input class="form-control" maxlength="80" @bind="edit.NutritionGoal" /></label>
-                    <label class="wide">Description (optional)<textarea class="form-control" rows="2" maxlength="2000" @bind="edit.Description"></textarea></label>
-                </div>
-                <p class="catalog-meta mt-2">Your saved diet and cuisine preferences are linked to your custom plan.</p>
-                @if (selectedMeal is { } meal)
-                {
-                    <p><strong>Diet plan</strong> · @meal.Name
-                        <button type="button" class="btn btn-link btn-sm" @onclick="() => selectedMeal = null">Remove</button>
-                    </p>
-                }
-                else
-                {
-                    <details class="mb-2">
-                        <summary>Write your own diet plan</summary>
-                        <label class="d-block">Meal schedule
-                            <textarea class="form-control" maxlength="4000" rows="4" @bind="edit.CustomMealSchedule"></textarea>
-                        </label>
-                    </details>
-                }
-                @foreach (var day in days)
-                {
-                    <section class="member-panel member-builder-day" @key="day">
-                        <div class="catalog-row">
-                            <h3>Day @(days.IndexOf(day) + 1)</h3>
-                            <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(days.Count == 1)" @onclick="() => days.Remove(day)">Remove day</button>
+        <ol class="member-plan-steps" aria-label="Custom workout plan steps">
+            @foreach (var step in Enum.GetValues<BuilderStep>())
+            {
+                <li aria-current="@(step == currentStep ? "step" : null)" data-complete="@(step < currentStep ? "true" : null)">
+                    <span>@((int)step + 1).</span> @StepName(step)
+                </li>
+            }
+        </ol>
+        <div class="@(currentStep == BuilderStep.Training ? "custom-plan-layout" : null)">
+            <form @onsubmit="ContinueAsync" @onsubmit:preventDefault>
+                <h3 class="visually-hidden" tabindex="-1" @ref="stepHeading">@StepName(currentStep)</h3>
+                <fieldset disabled="@busy">
+                    @if (currentStep == BuilderStep.Details)
+                    {
+                    <section class="custom-plan-section custom-plan-details">
+                        <h3>Plan details</h3>
+                        <div class="admin-fields">
+                            <label>Plan name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
+                            <label>Duration (weeks)<input class="form-control" type="number" required min="1" max="52" @bind="edit.DurationWeeks" /></label>
+                            <label class="wide">Description (optional)<textarea class="form-control" rows="2" maxlength="2000" @bind="edit.Description"></textarea></label>
                         </div>
-                        <label>Day name<input class="form-control" required maxlength="150" @bind="day.Name" /></label>
-                        @foreach (var exercise in day.Exercises!)
-                        {
-                            <div class="admin-fields mt-2" @key="exercise">
-                                <label>Exercise
-                                    <select class="form-select" required @bind="exercise.ExerciseId">
-                                        <option value="@Guid.Empty">Choose an exercise</option>
-                                        @foreach (var option in exercises) { <option value="@option.Id">@option.Name</option> }
-                                    </select>
-                                </label>
-                                <label>Sets<input class="form-control" required type="number" min="1" max="20" @bind="exercise.Sets" /></label>
-                                <label>Reps<input class="form-control" required type="number" min="0" max="500" @bind="exercise.Reps" /></label>
-                                <label>Duration (seconds, optional)<input class="form-control" type="number" min="1" max="14400" @bind="exercise.DurationSeconds" /></label>
-                                <button type="button" class="btn btn-outline-danger btn-sm align-self-end" disabled="@(day.Exercises.Count == 1)" @onclick="() => day.Exercises.Remove(exercise)">Remove exercise</button>
-                            </div>
-                        }
-                        <button type="button" class="btn btn-outline-primary mt-2" disabled="@(day.Exercises!.Count >= 50)" @onclick="() => AddExercise(day)">Add exercise</button>
                     </section>
-                }
-                <div class="catalog-actions">
-                    <button type="button" class="btn btn-outline-primary" disabled="@(days.Count >= 7)" @onclick="AddDay">Add day</button>
-                    <button type="submit" class="btn btn-primary">Save custom plan</button>
-                    <button type="button" class="btn btn-outline-secondary" @onclick="() => draft = null">Cancel</button>
-                </div>
-            </fieldset>
-        </form>
+                    }
+                    @if (currentStep == BuilderStep.Training)
+                    {
+                    <section class="custom-plan-section custom-plan-training">
+                        <h3>Training days</h3>
+                        <div class="member-plan-builder-tools">
+                            <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
+                            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="exerciseMuscle" />
+                            <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="exerciseLocation" />
+                            <label>Find an exercise
+                                <input class="form-control" type="search" @bind="exerciseSearch" />
+                            </label>
+                            <label class="form-check"><input class="form-check-input" type="checkbox" @bind="exerciseFavouritesOnly" /> My favourites only</label>
+                            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="SearchExercisesAsync">Search exercises</button>
+                            <a href="exercises" target="_blank" rel="noopener noreferrer">Manage favourites (opens in a new tab)</a>
+                        </div>
+                        @if (exerciseOptionsCount == 0)
+                        {
+                            <p role="status">No exercises match these filters.</p>
+                        }
+                        @foreach (var day in days)
+                        {
+                            <section class="member-panel member-builder-day" @key="day">
+                                <div class="catalog-row">
+                                    <h3>Day @(days.IndexOf(day) + 1)</h3>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(days.Count == 1)" @onclick="() => days.Remove(day)">Remove day</button>
+                                </div>
+                                <label>Day name<input class="form-control" required maxlength="150" @bind="day.Name" /></label>
+                                @foreach (var exercise in day.Exercises!)
+                                {
+                                    <div class="custom-plan-exercise-fields" @key="exercise">
+                                        <label>Exercise
+                                            <select class="form-select" required @bind="exercise.ExerciseId">
+                                                <option value="@Guid.Empty">Choose an exercise</option>
+                                                @foreach (var option in exercises) { <option value="@option.Id">@(option.IsFavourite ? $"★ {option.Name}" : option.Name)</option> }
+                                            </select>
+                                        </label>
+                                        <label>Sets<input class="form-control" required type="number" min="1" max="20" @bind="exercise.Sets" /></label>
+                                        <label>Reps<input class="form-control" required type="number" min="0" max="500" @bind="exercise.Reps" /></label>
+                                        <label>Duration (seconds)<input class="form-control" type="number" min="1" max="14400" @bind="exercise.DurationSeconds" /></label>
+                                        <button type="button" class="btn btn-outline-danger btn-sm align-self-end" disabled="@(day.Exercises.Count == 1)" @onclick="() => day.Exercises.Remove(exercise)">Remove exercise</button>
+                                    </div>
+                                    @if (exercise.ExerciseId != Guid.Empty)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary mt-2" disabled="@busy"
+                                                @onclick="() => FindGymAlternativesAsync(exercise)">Find gym alternatives</button>
+                                    }
+                                    @if (ReferenceEquals(alternativeRow, exercise) && exercise.ExerciseId == alternativeSource && gymAlternatives is { } matches)
+                                    {
+                                        <section class="training-template-description mt-2">
+                                            <h4>@(matches.GymName is null ? "Gym alternatives" : $"Alternatives for {matches.GymName}")</h4>
+                                            @if (matches.Notice is { } message) { <p>@message <a href="profile/gyms" target="_blank" rel="noopener noreferrer">My gyms</a></p> }
+                                            else if (matches.Exercises.Count == 0) { <p>No alternatives match your confirmed equipment.</p> }
+                                            @foreach (var option in matches.Exercises)
+                                            {
+                                                <div class="catalog-row">
+                                                    <span>@option.Name · @option.Equipment</span>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary"
+                                                            disabled="@(busy || day.Exercises!.Any(item => item.ExerciseId == option.Id))"
+                                                            @onclick="() => UseGymAlternative(exercise, option)">Use this exercise</button>
+                                                </div>
+                                            }
+                                        </section>
+                                    }
+                                }
+                                <button type="button" class="btn btn-outline-primary mt-2" disabled="@(day.Exercises!.Count >= 50)" @onclick="() => AddExercise(day)">Add exercise</button>
+                            </section>
+                        }
+                        <button type="button" class="btn btn-outline-primary" disabled="@(days.Count >= 7)" @onclick="AddDay">Add training day</button>
+                    </section>
+                    }
+                    @if (dietVisited)
+                    {
+                        <div hidden="@(currentStep != BuilderStep.Diet)">
+                            <MemberDietPlanEditor Draft="edit" @bind-SelectedTemplate="selectedMeal" />
+                        </div>
+                    }
+                    @if (currentStep == BuilderStep.Review)
+                    {
+                        <section class="custom-plan-section custom-plan-details">
+                            <h3>Review your plan</h3>
+                            <h4>@edit.Name</h4>
+                            <p>@edit.DurationWeeks @(edit.DurationWeeks == 1 ? "week" : "weeks") · @days.Count @(days.Count == 1 ? "training day" : "training days")</p>
+                            @if (!string.IsNullOrWhiteSpace(edit.Description)) { <p>@edit.Description</p> }
+                            @foreach (var day in days)
+                            {
+                                <details @key="day" class="mb-2">
+                                    <summary>@day.Name · @day.Exercises!.Count @(day.Exercises.Count == 1 ? "exercise" : "exercises")</summary>
+                                    <ul>
+                                        @foreach (var exercise in day.Exercises)
+                                        {
+                                            <li>@ExerciseName(exercise.ExerciseId) · @exercise.Sets sets
+                                                @if (exercise.Reps > 0) { <text> · @exercise.Reps reps</text> }
+                                                @if (exercise.DurationSeconds is int seconds) { <text> · @(seconds)s</text> }
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            }
+                            <div class="mt-3">
+                                <h4>Diet plan</h4>
+                                @if (!string.IsNullOrWhiteSpace(edit.NutritionGoal)) { <p>@edit.NutritionGoal</p> }
+                                @if (selectedMeal is { } meal) { <p>@meal.Name</p> }
+                                else if (!string.IsNullOrWhiteSpace(edit.CustomMealSchedule))
+                                {
+                                    <details><summary>View meal schedule</summary><p class="planning-meal-schedule">@edit.CustomMealSchedule</p></details>
+                                }
+                                else { <p>No meal schedule added.</p> }
+                            </div>
+                        </section>
+                    }
+                    <div class="catalog-actions">
+                        <button type="submit" class="btn btn-primary">@ContinueLabel</button>
+                        @if (currentStep != BuilderStep.Details)
+                        {
+                            <button type="button" class="btn btn-outline-secondary" @onclick="GoBack">Back</button>
+                        }
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CloseBuilderAsync">Cancel</button>
+                    </div>
+                </fieldset>
+            </form>
+            @if (currentStep == BuilderStep.Training)
+            {
+            <aside aria-label="Plan suggestions">
+                <details class="custom-plan-section custom-plan-guidance" open>
+                    <summary>Exercise and trainer suggestions</summary>
+                    <MemberPlanningSuggestions OnExerciseSelected="AddSuggestedExercise" HideMeals="true" />
+                </details>
+            </aside>
+            }
+        </div>
     }
     else
     {
         <form class="member-plan-builder-tools" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-            <label>Find plan<input class="form-control" type="search" @bind="search" /></label>
+            <SearchableCatalogPicker @key="planPickerRevision" TOption="MemberPlanOption" Label="Find plan"
+                Placeholder="Search plan names" EmptyMessage="No plans match this search."
+                SelectedName="@search" Name="item => item.Name" Lookup="FindPlansAsync" SelectionChanged="SelectCatalogPlanAsync" />
+            <label>Training location
+                <select class="form-select" @bind="planLocation">
+                    <option value="">All locations</option>
+                    @foreach (var location in MasterOptionChoices.For(masterOptions, "training-location", planLocation))
+                    {
+                        <option value="@location">@(location == "Mixed" ? "Hybrid (home and gym)" : location)</option>
+                    }
+                </select>
+            </label>
+            <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="planType" />
+            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="planMuscle" />
             <label><input type="checkbox" class="form-check-input" @bind="matchesDiet" /> Matches my food preferences</label>
             <button class="btn btn-outline-primary" disabled="@busy">Apply filters</button>
         </form>
         @if (catalog is { } result)
         {
-            @if (result.Items.Count == 0) { <p>No plans match these filters.</p> }
-            @foreach (var plan in result.Items)
+            @if (filteredPlan is null && result.Items.Count == 0) { <p>No plans match these filters.</p> }
+            @foreach (var plan in (filteredPlan is { } selectedPlan ? [selectedPlan] : result.Items))
             {
-                <article class="catalog-row member-builder-choice" @key="plan.Id">
-                    <div>
-                        <h3>@plan.Name</h3>
-                        <p class="catalog-meta">@(plan.IsPersonal ? "Private plan" : "Published template") · @plan.DaysPerWeek training days per week · @plan.DurationWeeks weeks</p>
-                        @if (!string.IsNullOrWhiteSpace(plan.Description)) { <p class="mb-1">@plan.Description</p> }
-                        @if (plan.NutritionGoal is not null) { <p class="mb-1"><strong>Nutrition goal</strong> · @plan.NutritionGoal</p> }
-                        @if (plan.DietType is not null || plan.Cuisine is not null)
+                <article class="training-template-card" @key="plan.Id">
+                    <header class="catalog-row">
+                        <div>
+                            <h3>@plan.Name</h3>
+                            <span class="member-status" data-status="@(plan.IsPersonal ? "Pending" : "Completed")">
+                                @(plan.IsPersonal ? "Private plan" : "Approved template")
+                            </span>
+                        </div>
+                        @if (plan.IsSaved)
                         {
-                            <p class="catalog-meta">@string.Join(" · ", new[] { plan.DietType, plan.Cuisine }.OfType<string>())</p>
+                            <span class="catalog-meta">In My workout plans</span>
                         }
-                        @if (plan.MatchesFoodPreferences) { <span class="member-status" data-status="Completed">Matches your food preferences</span> }
-                    </div>
-                    <button type="button" class="btn btn-outline-primary" disabled="@(busy || plan.IsSaved)" @onclick="() => PreviewAsync(plan)">
-                        @(plan.IsSaved ? "In My workout plans" : "Choose plan")
-                    </button>
+                        else
+                        {
+                            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => PreviewAsync(plan)">
+                                Choose plan
+                            </button>
+                        }
+                    </header>
+                    <dl class="training-template-stats">
+                        <div><dt>Training days</dt><dd>@plan.DaysPerWeek per week</dd></div>
+                        <div><dt>Plan duration</dt><dd>@plan.DurationWeeks @(plan.DurationWeeks == 1 ? "week" : "weeks")</dd></div>
+                    </dl>
+                    @if (!string.IsNullOrWhiteSpace(plan.Description))
+                    {
+                        <section class="training-template-description">
+                            <h4>Description</h4>
+                            <p>@plan.Description</p>
+                        </section>
+                    }
+                    @if (plan.NutritionGoal is not null || plan.DietType is not null || plan.Cuisine is not null || plan.MatchesFoodPreferences)
+                    {
+                        <section class="training-template-description">
+                            <h4>Nutrition</h4>
+                            @if (plan.NutritionGoal is not null) { <p>@plan.NutritionGoal</p> }
+                            @if (plan.DietType is not null || plan.Cuisine is not null)
+                            {
+                                <p class="catalog-meta">@string.Join(" · ", new[] { plan.DietType, plan.Cuisine }.OfType<string>())</p>
+                            }
+                            @if (plan.MatchesFoodPreferences) { <span class="member-status" data-status="Completed">Matches your food preferences</span> }
+                        </section>
+                    }
                 </article>
             }
-            @if (result.Page > 1 || result.HasNextPage)
+            @if (filteredPlan is null && (result.Page > 1 || result.HasNextPage))
             {
                 <nav class="catalog-actions mt-2" aria-label="Plan catalog pages">
                     <button type="button" class="btn btn-outline-secondary" disabled="@(busy || result.Page == 1)" @onclick="() => PageAsync(result.Page - 1)">Previous</button>
@@ -124,9 +255,10 @@
         {
             <form class="member-panel mt-3" @onsubmit="ActivateAsync" @onsubmit:preventDefault>
                 <h3>Choose @pending.Name</h3>
+                <h4>Training schedule</h4>
                 @foreach (var day in preview)
                 {
-                    <details class="mb-2">
+                    <details class="training-template-day mb-2">
                         <summary>Day @day.DayNumber · @day.Name</summary>
                         @if (day.IsRestDay) { <p>Rest day</p> }
                         else
@@ -140,8 +272,7 @@
                         }
                     </details>
                 }
-                <MemberPlanningSuggestions OnExerciseSelected="AddSuggestedExercise" OnMealSelected="SelectMeal" />
-        <div class="member-plan-builder-tools">
+                <div class="member-plan-builder-tools">
                     <label>Start date<input class="form-control" required type="date" @bind="startDate" /></label>
                     <button class="btn btn-primary" disabled="@busy">Save to My workout plans</button>
                     <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => chosen = null">Cancel</button>
@@ -152,15 +283,21 @@
 </section>
 
 @code {
+    [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public bool StartCustom { get; set; }
     [Parameter] public EventCallback PlanChanged { get; set; }
 
     private const string Route = "api/member/workout-plans";
     private string search = "", query = "", exerciseSearch = "";
-    private bool busy, matchesDiet;
+    private bool busy, matchesDiet, showCustom;
+    private string planLocation = "", planMuscle = "", planType = "", exerciseMuscle = "", exerciseLocation = "", exerciseType = "";
+    private List<MasterOptionResponse> masterOptions = [];
+    private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private string? error, notice;
     private DateOnly startDate = DateOnly.FromDateTime(DateTime.Today);
     private AdminCatalogPage<MemberPlanOption>? catalog;
-    private MemberPlanOption? chosen;
+    private MemberPlanOption? chosen, filteredPlan;
+    private int planPickerRevision;
     private List<WorkoutPlanDayDetailResponse> preview = [];
 
     private Task PreviewAsync(MemberPlanOption plan) => RunAsync(async () =>
@@ -168,46 +305,169 @@
         preview = await Api.SendAsync<List<WorkoutPlanDayDetailResponse>>(HttpMethod.Get, $"{Route}/{plan.Id}/preview") ?? [];
         chosen = plan;
     });
+    private enum BuilderStep { Details, Training, Diet, Review }
+
+    private BuilderStep currentStep;
+    private bool dietVisited, focusStep;
+    private ElementReference stepHeading;
     private CreateWorkoutPlanRequest? draft;
+
+    private string ContinueLabel => currentStep switch
+    {
+        BuilderStep.Details => "Continue to workout days",
+        BuilderStep.Training => "Continue to diet plan",
+        BuilderStep.Diet => "Continue to review",
+        _ => "Save custom plan"
+    };
+
+    private static string StepName(BuilderStep step) => step switch
+    {
+        BuilderStep.Details => "Plan details",
+        BuilderStep.Training => "Workout days",
+        BuilderStep.Diet => "Diet plan (optional)",
+        _ => "Review"
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusStep || draft is null) return;
+        focusStep = false;
+        await stepHeading.FocusAsync();
+    }
+
+    private void GoBack() => MoveTo(currentStep - 1);
+
+    private void MoveTo(BuilderStep step)
+    {
+        currentStep = step;
+        if (step == BuilderStep.Diet) dietVisited = true;
+        error = null;
+        focusStep = true;
+    }
+
+    private Task ContinueAsync()
+    {
+        if (draft is not { } edit || busy) return Task.CompletedTask;
+
+        switch (currentStep)
+        {
+            case BuilderStep.Details when string.IsNullOrWhiteSpace(edit.Name):
+                error = "Enter a plan name.";
+                break;
+            case BuilderStep.Training when days.Any(day => string.IsNullOrWhiteSpace(day.Name)
+                || day.Exercises!.Any(exercise => exercise.ExerciseId == Guid.Empty)):
+                error = "Name each day and choose an exercise for every row.";
+                break;
+            case BuilderStep.Training when days.Any(day => day.Exercises!.Select(exercise => exercise.ExerciseId).Distinct().Count() != day.Exercises!.Count):
+                error = "Choose a different exercise for each row on the same day.";
+                break;
+            case BuilderStep.Training when days.Any(day => day.Exercises!.Any(exercise => exercise.Reps == 0 && exercise.DurationSeconds is null)):
+                error = "Enter reps or a duration for every exercise.";
+                break;
+            case BuilderStep.Review:
+                return SaveAsync();
+            default:
+                MoveTo(currentStep + 1);
+                break;
+        }
+        return Task.CompletedTask;
+    }
+
+    private string ExerciseName(Guid id) => exercises.FirstOrDefault(exercise => exercise.Id == id)?.Name ?? "Selected exercise";
     private MealTemplateOption? selectedMeal;
     private readonly List<CreateWorkoutPlanDayRequest> days = [];
     private List<ExerciseResponse> exercises = [];
+    private bool exerciseFavouritesOnly;
+    private int exerciseOptionsCount;
+    private AddWorkoutPlanExerciseRequest? alternativeRow;
+    private Guid alternativeSource;
+    private GymExerciseAlternatives? gymAlternatives;
 
-    protected override Task OnInitializedAsync() => PageAsync(1);
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        masterOptions = await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [];
+        filterOptions = await Api.SendAsync<ExerciseFilterOptions>(HttpMethod.Get,
+            "api/exercise-library/filter-options") ?? new([], [], [], []);
+        if (StartCustom) await OpenBuilderCoreAsync();
+        else
+        {
+            search = InitialSearch?.Trim() ?? "";
+            query = $"&search={Uri.EscapeDataString(search)}";
+            await LoadAsync(1);
+        }
+    });
+
+    private Task CloseBuilderAsync()
+    {
+        draft = null;
+        return PageAsync(1);
+    }
+
+    private string CatalogFilters =>
+        $"&matchesDiet={matchesDiet.ToString().ToLowerInvariant()}&trainingLocation={Uri.EscapeDataString(planLocation)}" +
+        $"&muscleGroup={Uri.EscapeDataString(planMuscle)}&exerciseType={Uri.EscapeDataString(planType)}";
+
+    private async Task<IReadOnlyList<MemberPlanOption>> FindPlansAsync(string term) =>
+        (await Api.SendAsync<AdminCatalogPage<MemberPlanOption>>(HttpMethod.Get,
+            $"{Route}/catalog?templatesOnly={!showCustom}&personalOnly={showCustom}&page=1&search={Uri.EscapeDataString(term.Trim())}{CatalogFilters}"))?.Items ?? [];
+
+    private Task SelectCatalogPlanAsync(MemberPlanOption? plan)
+    {
+        filteredPlan = plan;
+        chosen = null;
+        if (search.Length == 0 || plan is not null) return Task.CompletedTask;
+        search = "";
+        query = CatalogFilters;
+        return PageAsync(1);
+    }
 
     private Task SearchAsync()
     {
-        query = $"&search={Uri.EscapeDataString(search.Trim())}&matchesDiet={matchesDiet.ToString().ToLowerInvariant()}";
-        chosen = null;
+        filteredPlan = chosen = null;
+        search = "";
+        planPickerRevision++;
+        query = CatalogFilters;
         return PageAsync(1);
     }
 
     private Task PageAsync(int page) => RunAsync(() => LoadAsync(page));
 
     private async Task LoadAsync(int page) =>
-        catalog = await Api.SendAsync<AdminCatalogPage<MemberPlanOption>>(HttpMethod.Get, $"{Route}/catalog?page={page}{query}");
+        catalog = await Api.SendAsync<AdminCatalogPage<MemberPlanOption>>(HttpMethod.Get, $"{Route}/catalog?templatesOnly={!showCustom}&personalOnly={showCustom}&page={page}{query}");
 
-    private Task OpenBuilderAsync() => RunAsync(async () =>
+    private Task OpenBuilderAsync() => RunAsync(OpenBuilderCoreAsync);
+
+    private async Task OpenBuilderCoreAsync()
     {
-        exerciseSearch = "";
+        exerciseSearch = exerciseMuscle = exerciseLocation = exerciseType = "";
+        exerciseFavouritesOnly = false;
         exercises = [];
         await FetchExercisesAsync();
         selectedMeal = null;
+        dietVisited = false;
+        alternativeRow = null;
+        gymAlternatives = null;
+        MoveTo(BuilderStep.Details);
+        showCustom = true;
         draft = new CreateWorkoutPlanRequest { DurationWeeks = 4 };
         chosen = null;
         days.Clear();
         AddDay();
-    });
+    }
 
     private Task SearchExercisesAsync() => RunAsync(FetchExercisesAsync);
 
     private async Task FetchExercisesAsync()
     {
         var found = await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
-            $"api/exercise-library?page=1&pageSize=100&search={Uri.EscapeDataString(exerciseSearch.Trim())}");
+            $"api/exercise-library?page=1&pageSize=100&search={Uri.EscapeDataString(exerciseSearch.Trim())}" +
+            $"&muscleGroup={Uri.EscapeDataString(exerciseMuscle)}&trainingLocation={Uri.EscapeDataString(exerciseLocation)}" +
+            $"&exerciseType={Uri.EscapeDataString(exerciseType)}&favouritesOnly={exerciseFavouritesOnly}&favouritesFirst=true");
+        exerciseOptionsCount = found?.Count ?? 0;
         var selected = days.SelectMany(day => day.Exercises!).Select(item => item.ExerciseId).ToHashSet();
         exercises = (found ?? []).Concat(exercises.Where(exercise => selected.Contains(exercise.Id)))
-            .DistinctBy(exercise => exercise.Id).OrderBy(exercise => exercise.Name).ToList();
+            .DistinctBy(exercise => exercise.Id).OrderByDescending(exercise => exercise.IsFavourite)
+            .ThenBy(exercise => exercise.Name).ToList();
     }
 
     private void AddDay()
@@ -217,9 +477,23 @@
         days.Add(day);
     }
 
-    private void SelectMeal(MealTemplateOption meal)
+    private Task FindGymAlternativesAsync(AddWorkoutPlanExerciseRequest exercise) => RunAsync(async () =>
     {
-        if (draft is not null && !busy) selectedMeal = meal;
+        alternativeRow = exercise;
+        alternativeSource = exercise.ExerciseId;
+        gymAlternatives = null;
+        gymAlternatives = await Api.SendAsync<GymExerciseAlternatives>(HttpMethod.Get,
+            $"api/member/gyms/alternatives/{alternativeSource}");
+    });
+
+    private void UseGymAlternative(AddWorkoutPlanExerciseRequest exercise, GymExerciseOption option)
+    {
+        if (!exercises.Any(item => item.Id == option.Id))
+            exercises.Add(new ExerciseResponse { Id = option.Id, Name = option.Name, Equipment = option.Equipment });
+
+        exercise.ExerciseId = option.Id;
+        alternativeRow = null;
+        gymAlternatives = null;
     }
 
     private void AddSuggestedExercise(PlanningExercise item)
@@ -261,10 +535,13 @@
         if (selectedMeal is not null) plan.CustomMealSchedule = null;
         await Api.SendAsync<JsonObject>(HttpMethod.Post, Route + "/custom", plan);
         draft = null;
-        search = query = "";
+        search = query = planLocation = planMuscle = planType = "";
+        filteredPlan = null;
+        planPickerRevision++;
         matchesDiet = false;
-        notice = "Custom plan saved. Choose it from the list when you’re ready to use it.";
+        notice = "Custom plan created. Choose it below to save it to My workout plans.";
         await LoadAsync(1);
+        await PlanChanged.InvokeAsync();
     });
 
     private Task ActivateAsync() => RunAsync(async () =>
@@ -272,6 +549,7 @@
         if (chosen is not { } plan) return;
         await Api.SendAsync<JsonObject>(HttpMethod.Post, $"{Route}/{plan.Id}/select", new SelectMemberPlanRequest(startDate));
         chosen = null;
+        if (filteredPlan?.Id == plan.Id) filteredPlan = plan with { IsSaved = true };
         await LoadAsync(catalog?.Page ?? 1);
         notice = "Plan saved. Select it on the Workout screen.";
         await PlanChanged.InvokeAsync();

@@ -61,7 +61,7 @@
                         <ValidationMessage For="() => editor.LastName" />
                     </div>
                     <div>
-                        <label for="profile-birth-date">Date of birth (optional)</label>
+                        <label for="profile-birth-date">Date of birth (required for workout planning)</label>
                         <InputDate id="profile-birth-date" class="form-control" max="@DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" @bind-Value="editor.DateOfBirth" />
                         <ValidationMessage For="() => editor.DateOfBirth" />
                     </div>
@@ -81,12 +81,12 @@
                         <ValidationMessage For="() => editor.CountryCode" />
                     </div>
                     <div>
-                        <label for="profile-height">Height (cm)</label>
+                        <label for="profile-height">Height (cm, optional)</label>
                         <InputNumber id="profile-height" class="form-control" min="0.01" max="300" step="0.01" @bind-Value="editor.HeightCm" />
                         <ValidationMessage For="() => editor.HeightCm" />
                     </div>
                     <div>
-                        <label for="profile-weight">Weight (kg)</label>
+                        <label for="profile-weight">Weight (kg, optional)</label>
                         <InputNumber id="profile-weight" class="form-control" min="0.01" max="500" step="0.01" @bind-Value="editor.WeightKg" />
                         <ValidationMessage For="() => editor.WeightKg" />
                     </div>
@@ -121,8 +121,8 @@
             <dl class="profile-details member-stat-grid">
                 <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
                 <div><dt>Country</dt><dd>@(Countries.FirstOrDefault(x => x.Code == current.CountryCode)?.Name ?? current.CountryCode)</dd></div>
-                <div><dt>Height</dt><dd>@current.HeightCm.ToString("0.##") cm</dd></div>
-                <div><dt>Weight</dt><dd>@current.WeightKg.ToString("0.##") kg</dd></div>
+                <div><dt>Height</dt><dd>@(current.HeightCm is decimal height ? $"{height:0.##} cm" : "Not provided")</dd></div>
+                <div><dt>Weight</dt><dd>@(current.WeightKg is decimal weight ? $"{weight:0.##} kg" : "Not provided")</dd></div>
             </dl>
         </section>
     }
@@ -193,7 +193,7 @@
 
     private Task SaveAsync() => RunAsync(async () =>
     {
-        if (draft is not { HeightCm: decimal height, WeightKg: decimal weight } editor) return;
+        if (draft is not { } editor) return;
         if (editor.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow))
         {
             error = "Date of birth cannot be in the future.";
@@ -207,12 +207,12 @@
             ? await Api.SendAsync<UserProfileResponse>(HttpMethod.Put, $"{Profiles}/{existing.Id}", new UpdateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = height, WeightKg = weight, ImageUrl = editor.ImageUrl ?? ""
+                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = editor.WeightKg, ImageUrl = editor.ImageUrl ?? ""
             })
             : await Api.SendAsync<UserProfileResponse>(HttpMethod.Post, Profiles, new CreateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = height, WeightKg = weight, ImageUrl = editor.ImageUrl ?? ""
+                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = editor.WeightKg, ImageUrl = editor.ImageUrl ?? ""
             });
 
         if (saved is null)
@@ -275,10 +275,10 @@
         [RegularExpression("[A-Za-z]{2}", ErrorMessage = "Choose a country from the list.")]
         public string CountryCode { get; set; } = "";
 
-        [Required(ErrorMessage = "Enter your height."), Range(typeof(decimal), "0.01", "300")]
+        [Range(typeof(decimal), "0.01", "300")]
         public decimal? HeightCm { get; set; }
 
-        [Required(ErrorMessage = "Enter your weight."), Range(typeof(decimal), "0.01", "500")]
+        [Range(typeof(decimal), "0.01", "500")]
         public decimal? WeightKg { get; set; }
     }
 }
