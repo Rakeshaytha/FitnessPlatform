@@ -1,5 +1,6 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
 @using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 @inject IJSRuntime Js
 
@@ -14,7 +15,7 @@
             <fieldset disabled="@busy">
                 <legend class="h5">Log @ExerciseName</legend>
                 <PreviousExerciseSet ExerciseId="ExerciseId" Settings="settings" />
-                <p>Enter reps or duration for each set. Weight is optional.</p>
+                <p>@(DurationFirst ? "Log the time you held the exercise." : "Log your reps. Add weight when you used it.")</p>
                 <label class="d-block"><input type="checkbox" class="form-check-input" @bind="autoRest" @bind:after="UpdateRestPreference" /> Automatic rest timer</label>
                 @if (restDeadline is { } deadline)
                 {
@@ -31,9 +32,26 @@
                 {
                     <div class="exercise-log-set" @key="row">
                         <strong>Set @(sets.IndexOf(row) + 1)</strong>
-                        <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                        @if (DurationFirst)
+                        {
+                            <label>Exercise duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        }
+                        else
+                        {
+                            <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                        }
                         <label>Weight (@settings.WeightUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="row.WeightKg" /></label>
-                        <label>Duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        <details open="@(DurationFirst ? row.Reps.HasValue : row.DurationSeconds.HasValue)">
+                            <summary>Extra measurement</summary>
+                            @if (DurationFirst)
+                            {
+                                <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                            }
+                            else
+                            {
+                                <label>Exercise duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                            }
+                        </details>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => UseLastAsync(row)">Use last set</button>
                         @if (sets.Count > 1)
                         {
@@ -59,6 +77,11 @@
 @code {
     [Parameter] public Guid ExerciseId { get; set; }
     [Parameter] public string ExerciseName { get; set; } = "";
+    [Parameter] public string? ExerciseType { get; set; }
+    [Parameter] public bool OpenOnLoad { get; set; }
+
+    protected override Task OnInitializedAsync() => OpenOnLoad ? Open() : Task.CompletedTask;
+    private bool DurationFirst => ExerciseLoggingDefaults.PrefersDuration(ExerciseName, ExerciseType);
     private readonly List<SetDraft> sets = [];
     private Guid entryId;
     private WorkoutSessionSummaryResponse? summary;

@@ -17,10 +17,10 @@ internal sealed class PersonalRecordsPage : MemberContentPage
     private readonly Border activityCard;
     private readonly Border exerciseCard;
     private WorkoutAnalyticsResponse? report;
-    private static readonly Color ActivityInk = Color.FromArgb("#174C76");
-    private static readonly Color ActivitySurface = Color.FromArgb("#EAF3FB");
-    private static readonly Color ProgressInk = Color.FromArgb("#176052");
-    private static readonly Color ProgressSurface = Color.FromArgb("#E6F4EF");
+    private static readonly Color ActivityInk = Color.FromArgb("#84321F");
+    private static readonly Color ActivitySurface = Color.FromArgb("#F8ECE3");
+    private static readonly Color ProgressInk = Color.FromArgb("#84321F");
+    private static readonly Color ProgressSurface = Color.FromArgb("#F8E4D9");
 
     private MemberAppSettings settings = new();
 
@@ -118,7 +118,7 @@ internal sealed class PersonalRecordsPage : MemberContentPage
         var accent = showBest ? ProgressInk : ActivityInk;
         var surface = showBest ? ProgressSurface : ActivitySurface;
         var plot = new WorkoutAnalyticsPlot(measurements, metric, Math.Max(1, peak), month ? "MMM yy" : "d MMM",
-            accent, showBest ? Color.FromArgb("#5AA798") : null, value => settings.DisplayMetric(value, metric));
+            accent, showBest ? Color.FromArgb("#D88B74") : null, value => settings.DisplayMetric(value, metric));
         var graph = new GraphicsView { Drawable = plot, HeightRequest = 156, MinimumWidthRequest = plot.MinimumWidth };
         SemanticProperties.SetDescription(graph, "Progress chart. Choose a recorded period to read its exact value.");
         var dates = new Picker
@@ -160,7 +160,7 @@ internal sealed class PersonalRecordsPage : MemberContentPage
             await scroll.ScrollToAsync(Math.Max(0, graph.Width - scroll.Width) * fraction, 0, true);
         };
         var plotSurface = Card(scroll);
-        plotSurface.BackgroundColor = Color.FromArgb("#F5F9FC");
+        plotSurface.BackgroundColor = Color.FromArgb("#FAF6F2");
         plotSurface.Padding = new Thickness(2, 6);
         plotSurface.StrokeThickness = 0;
         chart.Add(plotSurface);

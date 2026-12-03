@@ -16,17 +16,31 @@ internal sealed class MemberProfilePage : MemberContentPage
     private readonly Button save;
     private readonly Border memberEditor;
     private readonly Label memberName = Heading("Member information", 22);
+    private readonly Label initials = Heading("◎", 22);
+    private readonly Image avatar = new() { WidthRequest = 56, HeightRequest = 56, Aspect = Aspect.AspectFill, IsVisible = false };
     private UserProfileResponse? profile;
     private bool loaded;
 
     public MemberProfilePage(MemberTrainingApi api) : base("My profile")
     {
         this.api = api;
+        var settings = new ToolbarItem { Text = "Settings", IconImageSource = WorkoutIcon.Image("⚙", primary: true) };
+        settings.Clicked += async (_, _) => await Navigation.PushAsync(new MemberAppSettingsPage(api));
+        ToolbarItems.Add(settings);
         save = Action("Save profile", SaveAsync);
         save.IsEnabled = false;
         memberEditor = Card(Heading("Member information"), first, last, Text("Date of birth"), birth, country, height, weight, image, save);
         memberEditor.IsVisible = false;
-        Body.Add(Card(WorkoutIcon.Header(memberName, WorkoutIcon.Create("✎", "Edit member information", () =>
+        var identity = new VerticalStackLayout
+        {
+            Spacing = 5,
+            Children = { avatar, initials, memberName }
+        };
+        initials.TextColor = Color.FromArgb("#A4402A");
+        initials.BackgroundColor = Color.FromArgb("#F8ECE3");
+        initials.Padding = new Thickness(12, 6);
+        initials.HorizontalOptions = LayoutOptions.Start;
+        Body.Add(Card(WorkoutIcon.Header(identity, WorkoutIcon.Create("✎", "Edit member information", () =>
         {
             memberEditor.IsVisible = !memberEditor.IsVisible;
             return Task.CompletedTask;
@@ -34,22 +48,51 @@ internal sealed class MemberProfilePage : MemberContentPage
             WorkoutIcon.Create("↻", "Reload profile", LoadAsync))));
         Body.Add(memberEditor);
         Body.Add(Card(ExerciseSection.Band("Training progress", "↗", progress: true),
-            MemberNavigationTile.Create("⚙", "Settings", () => Navigation.PushAsync(new MemberAppSettingsPage(api))),
-            MemberNavigationTile.Create("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api)))));
+            IconRow(
+                ("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api))))));
         Body.Add(Card(Heading("Member preferences"),
-            MemberNavigationTile.Create("☷", "Fitness and dietary preferences", OpenPreferencesAsync),
-            MemberNavigationTile.Create("＋", "Allergies and injuries", () => Navigation.PushAsync(new PlanningIntakePage(api))),
-            MemberNavigationTile.Create("⌖", "Nearby gyms", () => Navigation.PushAsync(new NearbyGymsPage(api)))));
+            IconRow(
+                ("☷", "Fitness and diet", OpenPreferencesAsync),
+                ("＋", "Allergies and injuries", () => Navigation.PushAsync(new PlanningIntakePage(api))),
+                ("⌖", "Nearby gyms", () => Navigation.PushAsync(new NearbyGymsPage(api))))));
         Body.Add(Card(Heading("Coaching and nutrition"),
-            MemberNavigationTile.Create("◎", "Trainers", () => Navigation.PushAsync(new TrainerDirectoryPage(api))),
-            MemberNavigationTile.Create("▤", "Nutrition", () => Navigation.PushAsync(new MemberNutritionPage(api)))));
-        Body.Add(MemberNavigationTile.Create("↪", "Sign out", () =>
+            IconRow(
+                ("◎", "Trainers", () => Navigation.PushAsync(new TrainerDirectoryPage(api))),
+                ("▤", "Nutrition", () => Navigation.PushAsync(new MemberNutritionPage(api))))));
+        Body.Add(TextAction("Sign out", () =>
         {
             SecureStorage.Default.Remove(MainPage.MemberTokenKey);
             Window.Page = new MainPage();
             return Task.CompletedTask;
         }));
         AddResults();
+    }
+
+    private static Grid IconRow(params (string Glyph, string Label, Func<Task> Action)[] items)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        for (var index = 0; index < items.Length; index++)
+        {
+            var item = items[index];
+            var icon = WorkoutIcon.Create(item.Glyph, item.Label, item.Action);
+            icon.HorizontalOptions = LayoutOptions.Center;
+            var caption = Text(item.Label);
+            caption.FontSize = 12;
+            caption.HorizontalTextAlignment = TextAlignment.Center;
+            caption.LineBreakMode = LineBreakMode.WordWrap;
+            AutomationProperties.SetIsInAccessibleTree(caption, false);
+            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            row.Add(new VerticalStackLayout { Spacing = 5, Children = { icon, caption } }, index);
+        }
+        return row;
+    }
+
+    private void ShowAvatar(string? imageUrl)
+    {
+        var photo = Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
+        avatar.Source = photo is null ? null : ImageSource.FromUri(photo);
+        avatar.IsVisible = photo is not null;
+        initials.IsVisible = photo is null;
     }
 
     protected override async void OnAppearing()
@@ -66,6 +109,7 @@ internal sealed class MemberProfilePage : MemberContentPage
         {
             profile = await api.GetAsync<UserProfileResponse>("api/profiles/me");
             memberName.Text = $"{profile.FirstName} {profile.LastName}".Trim();
+            initials.Text = $"{profile.FirstName.FirstOrDefault()}{profile.LastName.FirstOrDefault()}".Replace("\0", "").ToUpperInvariant();
             first.Text = profile.FirstName;
             last.Text = profile.LastName;
             birth.Date = profile.DateOfBirth?.ToDateTime(TimeOnly.MinValue);
@@ -73,6 +117,7 @@ internal sealed class MemberProfilePage : MemberContentPage
             height.Text = profile.HeightCm?.ToString();
             weight.Text = profile.WeightKg?.ToString();
             image.Text = profile.ImageUrl;
+            ShowAvatar(profile.ImageUrl);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -120,7 +165,9 @@ internal sealed class MemberProfilePage : MemberContentPage
             });
 
         memberName.Text = $"{input.FirstName} {input.LastName}";
+        initials.Text = $"{input.FirstName.FirstOrDefault()}{input.LastName.FirstOrDefault()}".Replace("\0", "").ToUpperInvariant();
         memberEditor.IsVisible = false;
+        ShowAvatar(input.ImageUrl);
         Results.Add(Text("Profile saved."));
     }, "Could not save your profile. Check the details and try again.");
 }

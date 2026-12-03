@@ -6,6 +6,7 @@ namespace FitnessPlatform.Application.Exercises;
 public interface IExerciseCatalogStore
 {
     IQueryable<Exercise> ReadExercises { get; }
+    IQueryable<Exercise> ReadAllExercises => ReadExercises;
     IQueryable<ExerciseFavourite> Favourites { get; }
     IQueryable<ExerciseReviewAudit> ReviewAudits { get; }
     Task<Exercise?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken);

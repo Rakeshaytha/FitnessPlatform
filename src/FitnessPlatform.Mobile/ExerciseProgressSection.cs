@@ -86,8 +86,8 @@ internal sealed class ExerciseProgressSection : VerticalStackLayout
         var latest = days[^1].Totals.Value(measure)!.Value;
         var best = days.Max(day => day.Totals.Value(measure))!.Value;
         chart.Add(ExerciseSection.Band($"Latest {latest:0.##} · Best {best:0.##}", "↗", progress: true));
-        var plot = new WorkoutAnalyticsPlot(days, measure, Math.Max(1m, best), selectedColor: Color.FromArgb("#176052"),
-            barColor: Color.FromArgb("#5AA798"));
+        var plot = new WorkoutAnalyticsPlot(days, measure, Math.Max(1m, best), selectedColor: Color.FromArgb("#84321F"),
+            barColor: Color.FromArgb("#D88B74"));
         var graph = new GraphicsView { Drawable = plot, HeightRequest = 175, MinimumWidthRequest = plot.MinimumWidth };
         var dates = new Picker
         {

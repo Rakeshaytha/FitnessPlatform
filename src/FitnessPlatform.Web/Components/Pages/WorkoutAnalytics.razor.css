@@ -37,15 +37,15 @@
 .analytics-summary > div {
     padding: 1rem;
     border-radius: .8rem;
-    border: 1px solid #cbdbe8;
-    background: #edf5fc;
-    color: #16304b;
+    border: 1px solid #e6d9ce;
+    background: #fbede5;
+    color: #29231f;
 }
 
 .analytics-summary > div:nth-child(2n) {
-    border-color: #c3ded6;
-    background: #eaf6f2;
-    color: #164538;
+    border-color: #e8ddd1;
+    background: #f7f1eb;
+    color: #55382c;
 }
 
 .analytics-summary strong,
@@ -59,8 +59,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: .6rem 2rem;
-    background: #eef5fc;
-    color: #16304b;
+    background: #fbede5;
+    color: #29231f;
     padding: .75rem 1rem;
     border-radius: .75rem;
 }
@@ -107,14 +107,14 @@
     list-style: none;
     padding: 0;
     margin: 0;
-    background: repeating-linear-gradient(to bottom, #bed1e1 0 1px, transparent 1px 50%) 0 0 / 100% 11rem no-repeat;
+    background: repeating-linear-gradient(to bottom, var(--rep-line) 0 1px, transparent 1px 50%) 0 0 / 100% 11rem no-repeat;
 }
 
 .analytics-columns li {
     display: grid;
     grid-template-rows: 11rem auto;
     text-align: center;
-    border-bottom: 1px solid #bed1e1;
+    border-bottom: 1px solid var(--rep-line);
     font-size: .7rem;
     white-space: nowrap;
 }
@@ -128,21 +128,24 @@
 
 .analytics-column:focus-visible {
     z-index: 1;
-    outline: 2px solid #1767ab;
+    outline: 2px solid #a4402a;
     outline-offset: -2px;
 }
 
 .analytics-fill {
     position: absolute;
-    inset: auto 25% 0;
+    bottom: 0;
+    left: 50%;
+    width: min(50%, 3rem);
+    transform: translateX(-50%);
     height: max(2px, var(--height));
     border-radius: .35rem .35rem 0 0;
-    background: #6299c6;
+    background: #d88b74;
 }
 
 .analytics-column[aria-pressed="true"] .analytics-fill,
 .analytics-column:hover .analytics-fill {
-    background: #185784;
+    background: #a4402a;
 }
 
 .analytics-columns li > span {
@@ -167,28 +170,73 @@
     gap: .4rem 1rem;
     width: 100%;
     text-align: start;
-    color: #16304b;
-    background: #f1f6fa;
+    color: #29231f;
+    background: var(--rep-tint);
     border: 1px solid transparent;
     border-radius: .65rem;
     padding: .65rem .8rem;
 }
 
 .analytics-ranking button[aria-pressed="true"] {
-    border-color: #6095ba;
-    background: #e5f1fb;
+    border-color: #ce806b;
+    background: var(--rep-line);
 }
 
 .analytics-rail {
     grid-column: 1 / -1;
     height: .32rem;
     border-radius: 1rem;
-    background: #d8e6f0;
+    background: var(--rep-line);
 }
 
 .analytics-rail span {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: #286b9c;
+    background: var(--rep-primary);
 }
+
+.analytics-periods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .85rem;
+}
+
+.analytics-periods .btn { min-width: 5rem; border-radius: 999px; }
+
+.analytics-activity {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 1rem;
+    align-items: center;
+    margin-bottom: 1rem;
+    padding: clamp(1.15rem, 3vw, 2rem);
+    color: #fff;
+    background: linear-gradient(125deg, #723629, #a8432c);
+    border-radius: 1rem;
+}
+
+.analytics-activity h2 { margin: 0 0 .35rem; font-size: 1.25rem; color: inherit; }
+.analytics-activity p { margin: 0; color: #f9e2d7; }
+.analytics-activity-total { display: flex; gap: .65rem; align-items: baseline; }
+.analytics-activity-total strong { font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1; }
+.analytics-activity-days {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(3.1rem, 1fr));
+    gap: .45rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.analytics-activity-days li { display: grid; text-align: center; padding: .45rem .2rem; background: #713a30; border-radius: .5rem; }
+.analytics-activity-days li.logged { background: #f4c9b7; color: #522d24; }
+
+.analytics-options > summary { font-weight: 700; cursor: pointer; }
+.analytics-options[open] > summary { margin-bottom: .75rem; }
+.analytics-options .member-panel { box-shadow: none; margin-bottom: .5rem; }
+.analytics-summary > .analytics-tile { display: grid; gap: .35rem; align-content: start; }
+.analytics-icon { display: inline-grid; place-items: center; width: 2rem; height: 2rem; background: #f4c9b7; color: #522d24; border-radius: 50%; font-size: 1rem; font-weight: 700; }
+.analytics-summary > .analytics-tile-volume { background: #723629; color: white; }
+.analytics-tile strong { font-size: clamp(1.35rem, 2.8vw, 2rem); overflow-wrap: anywhere; }

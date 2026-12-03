@@ -8,4 +8,7 @@ public sealed record MemberPlanOption(Guid Id, string Name, string Description, 
 
 public sealed record SelectMemberPlanRequest(DateOnly StartDate);
 
-public sealed record MemberTrainingPlan(Guid AssignmentId, Guid WorkoutPlanId, string Name, DateOnly StartDate, string Status);
+public sealed record MemberTrainingPlan(Guid AssignmentId, Guid WorkoutPlanId, string Name, DateOnly StartDate, string Status)
+{
+    public string? ThumbnailUrl { get; init; }
+}

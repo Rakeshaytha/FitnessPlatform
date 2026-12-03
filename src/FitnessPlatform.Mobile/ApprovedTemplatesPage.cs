@@ -15,9 +15,11 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
     private readonly Picker type = new() { Title = "Workout type" };
     private bool loaded;
 
-    public ApprovedTemplatesPage(MemberTrainingApi api) : base("Approved templates")
+    public ApprovedTemplatesPage(MemberTrainingApi api, string? focus = null, string? venue = null) : base("Approved templates")
     {
         this.api = api;
+        search.Text = focus;
+        if (venue is not null) location.SelectedItem = venue;
         Body.Add(search);
         search.SearchButtonPressed += async (_, _) => await ApplyAsync();
         var filters = Card(Text("Location"), location, Text("Days per week"), days, Text("Body part"), bodyPart,

@@ -1,8 +1,8 @@
-.nutrition-schedule { border-top: 1px solid #dce6f1; margin-top: .75rem; padding-top: .65rem; }
-summary { cursor: pointer; font-weight: 650; color: #234c78; }
+.nutrition-schedule { border-top: 1px solid var(--rep-line); margin-top: .75rem; padding-top: .65rem; }
+summary { cursor: pointer; font-weight: 650; color: var(--rep-primary); }
 .nutrition-meals { display: grid; gap: .45rem; margin: .75rem 0 0; }
-.nutrition-meals > div { display: grid; grid-template-columns: minmax(7rem, 22%) minmax(0, 1fr); gap: .65rem; padding: .55rem .7rem; background: #f2f6fb; border-radius: .5rem; }
-.nutrition-meals dt span { display: block; font-size: .8rem; font-weight: 400; color: #48607a; }
+.nutrition-meals > div { display: grid; grid-template-columns: minmax(7rem, 22%) minmax(0, 1fr); gap: .65rem; padding: .55rem .7rem; background: var(--rep-tint); border-radius: .5rem; }
+.nutrition-meals dt span { display: block; font-size: .8rem; font-weight: 400; color: var(--rep-primary); }
 .nutrition-meals dd { margin: 0; overflow-wrap: anywhere; }
-.nutrition-meals > .nutrition-schedule-note { display: block; background: transparent; color: #48607a; font-size: .9rem; padding-inline: 0; }
+.nutrition-meals > .nutrition-schedule-note { display: block; background: transparent; color: var(--rep-primary); font-size: .9rem; padding-inline: 0; }
 @media (max-width: 410px) { .nutrition-meals > div { grid-template-columns: 1fr; gap: .2rem; } }

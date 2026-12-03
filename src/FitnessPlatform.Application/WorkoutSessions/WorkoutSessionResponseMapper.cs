@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Contracts.WorkoutSessions;
+using FitnessPlatform.Contracts.WorkoutSessions;
 using FitnessPlatform.Domain.Constants;
 using FitnessPlatform.Domain.Entities;
 
@@ -32,6 +32,7 @@ public static class WorkoutSessionResponseMapper
         return new WorkoutSessionResponse
         {
             Id = session.Id,
+            ThumbnailUrl = exercises.OrderBy(item => item.ExerciseOrder).Select(item => item.Exercise?.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)),
             UserProfileId = session.UserProfileId,
 
             MemberWorkoutPlanAssignmentId =
@@ -155,6 +156,7 @@ public static class WorkoutSessionResponseMapper
                 exercise.WorkoutPlanExerciseId,
 
             ExerciseId = exercise.ExerciseId,
+            ImageUrl = exercise.Exercise?.ImageUrl,
 
             ExerciseCode = exercise.ExerciseCode,
             ExerciseName = exercise.ExerciseName,

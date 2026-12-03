@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 
-<PageTitle>Exercise Library | RepPath Beta 2.0</PageTitle>
+<PageTitle>Exercise Library | RepPath Beta 3.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Exercise library</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -18,7 +18,49 @@
     }
     else
     {
-        <form class="exercise-finder" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <div class="member-training-tabs">
+            @if (browsing || creating)
+            {
+                <button class="btn btn-outline-primary" type="button" @onclick="ShowGroupsAsync">← Muscle groups</button>
+            }
+            @if (!creating)
+            {
+                <button class="btn btn-outline-primary" type="button" @onclick="() => creating = true">＋ Custom exercise</button>
+            }
+        </div>
+        @if (creating)
+        {
+            <form class="member-panel catalog-card member-request-form" @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
+                <h2>Add custom exercise</h2>
+                <p>This exercise is private to your account. You can log it or add it to your plans.</p>
+                <label>Name <input class="form-control" required maxlength="100" @bind="customName" /></label>
+                <label>Muscle group <input class="form-control" required maxlength="50" @bind="customMuscle" /></label>
+                <label>Equipment <input class="form-control" required maxlength="50" @bind="customEquipment" /></label>
+                <label>Training location <select class="form-select" @bind="customLocation"><option>Mixed</option><option>Home</option><option>Gym</option></select></label>
+                <label>Exercise type <select class="form-select" @bind="customType"><option>Strength</option><option>Cardio</option><option>Mobility</option></select></label>
+                <label>Instructions (optional) <textarea class="form-control" maxlength="1000" @bind="customInstructions"></textarea></label>
+                <label>Image URL (optional) <input class="form-control" type="url" maxlength="1000" @bind="customImage" /></label>
+                <button class="btn btn-primary" disabled="@busy">Save exercise</button>
+            </form>
+        }
+        else if (!browsing)
+        {
+            <div class="member-browse-grid" aria-label="Muscle groups">
+                <button class="member-browse-tile" type="button" @onclick='() => OpenGroupAsync("")'><span class="member-tile-icon" aria-hidden="true">⌕</span><span>All exercises</span></button>
+                @foreach (var group in groups)
+                {
+                    <button class="member-browse-tile" type="button" @key="group.Name" @onclick="() => OpenGroupAsync(group.Name)">
+                        @if (ExerciseMediaGuide.MediaUrl(group.ImageUrl) is { } photo) { <img src="@photo" alt="" loading="lazy" /> }
+                        else { <span class="member-tile-icon" aria-hidden="true">◇</span> }
+                        <span>@group.Name</span>
+                    </button>
+                }
+            </div>
+        }
+        else
+        {
+        <h2>@(string.IsNullOrEmpty(muscle) ? "All exercises" : muscle)</h2>
+        <form class="exercise-finder member-panel rep-library-search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
             <label class="exercise-finder-search">Search exercises
                 <input class="form-control" type="search" placeholder="Try dumbbell squat" value="@search" @oninput="SearchTypedAsync" />
             </label>
@@ -43,8 +85,11 @@
             else
             {
                 <div class="exercise-library-results" aria-label="Exercise results">
-                    @foreach (var exercise in exercises.OrderBy(item => item.MuscleGroup, StringComparer.OrdinalIgnoreCase))
+                    @foreach (var group in exercises.GroupBy(item => item.MuscleGroup, StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key))
                     {
+                        <h2 class="rep-list-heading">@group.Key</h2>
+                        @foreach (var exercise in group)
+                        {
                         <article class="member-panel exercise-library-card" @key="exercise.Id">
                             <header class="exercise-library-card-header">
                                 @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is { } thumbnail)
@@ -69,7 +114,7 @@
                                 </button>
                             </header>
                             <div class="exercise-library-actions">
-                                <LibraryExerciseLog ExerciseId="exercise.Id" ExerciseName="@exercise.Name" />
+                                <LibraryExerciseLog @key="exercise.Id" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" OpenOnLoad="@(exercise.Id == newExercise)" />
                                 <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
                                         @onclick="() => ToggleProgress(exercise.Id)">
                                     <span aria-hidden="true">↗</span> Exercise progress
@@ -119,6 +164,7 @@
                                 </details>
                             }
                         </article>
+                        }
                     }
                 </div>
             }
@@ -132,6 +178,7 @@
             }
         }
     }
+    }
 </section>
 
 @code {
@@ -144,6 +191,51 @@
     private string appliedQuery = "";
     private string bodyPart = "";
     private int searchRevision;
+    private bool browsing, creating;
+    private Guid? newExercise;
+    private List<ExerciseGroupTile> groups = [];
+    private string customName = "", customMuscle = "", customEquipment = "", customLocation = "Mixed",
+        customType = "Strength", customInstructions = "", customImage = "";
+
+    private async Task LoadGroupsAsync() => groups = await Api.SendAsync<List<ExerciseGroupTile>>(
+        HttpMethod.Get, "api/exercise-library/groups") ?? [];
+
+    private Task ShowGroupsAsync() => RunAsync(async () =>
+    {
+        searchRevision++;
+        browsing = creating = false;
+        newExercise = null;
+        results = null;
+        await LoadGroupsAsync();
+    });
+
+    private Task OpenGroupAsync(string group) => RunAsync(async () =>
+    {
+        browsing = true;
+        newExercise = null;
+        search = bodyPart = exerciseType = equipment = difficulty = location = "";
+        muscle = group;
+        favouritesOnly = false;
+        results = null;
+        await LoadAsync(1, new ExerciseDiscoveryQuery(MuscleGroup: muscle).ToQueryString());
+    });
+
+    private Task SaveExerciseAsync() => RunAsync(async () =>
+    {
+        var saved = await Api.SendAsync<MemberExerciseCreated>(HttpMethod.Post, "api/exercise-library/custom",
+            new CreateMemberExercise(customName, customMuscle, customEquipment, customLocation, customType, customInstructions, customImage));
+        if (saved is null) return;
+        creating = false;
+        browsing = true;
+        newExercise = saved.Id;
+        customName = customMuscle = customEquipment = customInstructions = customImage = "";
+        muscle = "";
+        results = [];
+        hasNext = false;
+        page = 1;
+        var exercise = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get, $"api/exercise-library/{saved.Id}");
+        if (exercise is not null) results.Add(exercise);
+    });
     private List<ExerciseResponse>? results;
     private readonly HashSet<Guid> openProgress = [];
 
@@ -163,7 +255,7 @@
             {
                 filterOptions = await Api.SendAsync<ExerciseFilterOptions>(HttpMethod.Get,
                     "api/exercise-library/filter-options") ?? new([], [], [], []);
-                await LoadAsync(1, "");
+                await LoadGroupsAsync();
             }
         });
         ready = true;

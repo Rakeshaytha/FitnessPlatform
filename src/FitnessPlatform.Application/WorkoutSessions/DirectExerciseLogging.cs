@@ -39,8 +39,8 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
             return WorkoutSessionChangeResult.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(existing));
         }
 
-        var exercise = await store.ReadApprovedExerciseAsync(request.ExerciseId, ct);
-        if (exercise is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Approved exercise not found." });
+        var exercise = await store.ReadMemberExerciseAsync(request.ExerciseId, userId.Value, ct);
+        if (exercise is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Exercise not found in your library." });
 
         var now = clock.GetUtcNow().UtcDateTime;
         var loggedExercise = new WorkoutSessionExercise

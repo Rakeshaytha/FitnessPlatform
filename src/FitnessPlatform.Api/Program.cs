@@ -21,6 +21,7 @@ builder.Services.AddScoped<AccountEmail>();
 builder.Services.AddScoped<IExerciseCatalogStore, ExerciseCatalogStore>();
 builder.Services.AddScoped<ExerciseCatalogAdminService>();
 builder.Services.AddScoped<ExerciseCatalogLibraryService>();
+builder.Services.AddScoped<MemberExerciseCreator>();
 builder.Services.AddScoped<IMemberTrainingPlanStore, MemberTrainingPlanStore>();
 builder.Services.AddScoped<IAppPreferenceStore, AppPreferenceStore>();
 builder.Services.AddScoped<WorkoutSchedulingService>();
@@ -131,6 +132,12 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(GoogleLoginEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(5) }));
+    options.AddPolicy(TrainerPlanRequests.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
     options.AddPolicy(PasswordRecoveryEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));

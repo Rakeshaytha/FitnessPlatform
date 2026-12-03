@@ -6,6 +6,7 @@ internal sealed class NutritionReviewPage : MemberContentPage
 {
     private readonly MemberTrainingApi api;
     private readonly NutritionDraftOption draft;
+    private readonly Guid? selectedProfessional;
     private readonly Picker professionals = new()
     {
         Title = "Choose a nutritionist",
@@ -14,10 +15,11 @@ internal sealed class NutritionReviewPage : MemberContentPage
     private readonly Switch shareProfile = new();
     private bool loaded;
 
-    public NutritionReviewPage(MemberTrainingApi api, NutritionDraftOption draft) : base("Request nutrition review")
+    public NutritionReviewPage(MemberTrainingApi api, NutritionDraftOption draft, Guid? selectedProfessional = null) : base("Request nutrition review")
     {
         this.api = api;
         this.draft = draft;
+        this.selectedProfessional = selectedProfessional;
         Body.Add(Text(draft.Plan.Name));
         Body.Add(professionals);
         Body.Add(new HorizontalStackLayout { Spacing = 10, Children = { Text("Share planning profile"), shareProfile } });
@@ -37,7 +39,10 @@ internal sealed class NutritionReviewPage : MemberContentPage
     private Task LoadAsync() => RunAsync(async () =>
     {
         var options = await api.GetAsync<List<NutritionProfessionalOption>>("api/member/nutrition/professionals");
-        professionals.ItemsSource = options.Where(item => item.Verified && item.Available).ToList();
+        var available = options.Where(item => item.Verified && item.Available).ToList();
+        professionals.ItemsSource = available;
+        if (selectedProfessional is Guid id)
+            professionals.SelectedIndex = available.FindIndex(item => item.Id == id);
         Results.Children.Clear();
         if (professionals.Items.Count == 0)
             Results.Add(Text("No verified nutritionists are currently available."));

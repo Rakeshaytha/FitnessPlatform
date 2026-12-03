@@ -33,7 +33,8 @@ internal sealed class WorkoutHighlight : VerticalStackLayout
     public WorkoutHighlight(MemberTrainingApi api, Guid sessionId, Func<Task> openAnalytics, MemberAppSettings settings)
     {
         Spacing = 8;
-        var details = new Label { IsVisible = false };
+        var details = new VerticalStackLayout { Spacing = 8 };
+        Add(MemberContentPage.Heading("Workout summary", 20));
         Add(details);
         Add(WorkoutIcon.Header(new Label { Text = "Workout analytics" },
             WorkoutIcon.Create("↗", "View workout analytics", openAnalytics)));
@@ -45,15 +46,21 @@ internal sealed class WorkoutHighlight : VerticalStackLayout
             {
                 var summary = await api.GetAsync<WorkoutSessionSummaryResponse>(
                     $"{MemberTrainingApi.SessionsPath}/{sessionId}/summary");
-                details.Text = $"{summary.CompletedExercises} completed exercises · {summary.CompletedSets} completed sets";
+                var stats = new Grid { ColumnSpacing = 8 };
+                stats.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                stats.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                stats.Add(MemberContentPage.Card(MemberContentPage.Heading(summary.CompletedExercises.ToString(), 22),
+                    MemberContentPage.Text("Exercises completed")), 0);
+                stats.Add(MemberContentPage.Card(MemberContentPage.Heading(summary.CompletedSets.ToString(), 22),
+                    MemberContentPage.Text("Sets completed")), 1);
+                details.Add(stats);
                 if (summary.Improvement is { } improvement)
-                    details.Text += $"\nPersonal best at this weight · {settings.DescribeImprovement(improvement)}";
-                details.IsVisible = true;
+                    details.Add(MemberContentPage.Card(ExerciseSection.Band("Personal best", "↗", progress: true),
+                        MemberContentPage.Text(settings.DescribeImprovement(improvement))));
             }
             catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
             {
-                details.Text = "Workout summary unavailable.";
-                details.IsVisible = true;
+                details.Add(MemberContentPage.Text("Workout summary unavailable."));
             }
         }
         Loaded += Load;

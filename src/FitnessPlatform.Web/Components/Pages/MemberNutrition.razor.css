@@ -1,14 +1,14 @@
 .nutrition-workspace { container-type: inline-size; }
 .nutrition-nav {
     display: flex; flex-wrap: wrap; gap: .45rem;
-    background: #edf3fa; border: 1px solid #d6e2f0; border-radius: .8rem;
+    background: var(--rep-tint); border: 1px solid var(--rep-line); border-radius: .8rem;
     padding: .45rem; margin-bottom: 1rem;
 }
 .nutrition-nav button { border-color: transparent; }
 .nutrition-layout { display: grid; align-items: start; gap: 1rem; }
 .nutrition-layout > * { min-width: 0; }
 .nutrition-layout h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: .85rem; }
-.nutrition-search { background: #f5f8fc; }
+.nutrition-search { background: var(--rep-canvas); }
 .nutrition-profile { background: #f1f8f5; }
 .nutrition-intake, .nutrition-filters { display: grid; gap: .7rem; }
 .nutrition-intake { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -20,7 +20,7 @@
 .nutrition-filters label { font-weight: 600; }
 .nutrition-results { margin-top: 1rem; }
 .nutrition-result {
-    background: #fff; border: 1px solid #d9e4f1; border-radius: .8rem;
+    background: #fff; border: 1px solid var(--rep-line); border-radius: .8rem;
     padding: 1rem; margin-top: .75rem;
 }
 .nutrition-result h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: .25rem; overflow-wrap: anywhere; }

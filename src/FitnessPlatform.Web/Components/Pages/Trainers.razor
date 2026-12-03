@@ -1,0 +1,184 @@
+@page "/trainers"
+@using System.Net
+@using System.Text.Json.Nodes
+@using FitnessPlatform.Contracts.WorkoutPlans
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.Nutrition
+@inject MemberWorkoutApi Api
+
+<PageTitle>Trainers | RepPath Beta 3.0</PageTitle>
+<section class="member-workspace member-catalog">
+    <h1 class="member-page-title">Professional assistance</h1>
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if (notice is not null) { <p class="alert alert-success" role="status">@notice</p> }
+    @if (!ready) { <p role="status">Loading trainers…</p> }
+    else if (!signedIn) { <p><a href="workout">Sign in</a> to request a tailored workout plan.</p> }
+    else
+    {
+        @if (selected is null)
+        {
+        <section class="member-panel catalog-card">
+            <h2>Choose a fitness trainer</h2>
+            <form class="catalog-actions" @onsubmit="() => LoadTrainersAsync(1)" @onsubmit:preventDefault>
+                <label>Name or specialty <input class="form-control" type="search" maxlength="150" @bind="search" /></label>
+                <button class="btn btn-outline-primary" disabled="@busy">Search trainers</button>
+            </form>
+            @if (trainers.Count == 0) { <p>No available trainers match your search.</p> }
+            @foreach (var trainer in trainers)
+            {
+                <article class="member-professional-row" @key="trainer.Id">
+                    <div><h3>@trainer.Name</h3><p>@trainer.Specialties</p></div>
+                    <div class="catalog-actions">
+                        @if (Uri.TryCreate(trainer.ProfileUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+                        {
+                            <a class="btn btn-outline-primary" href="@url" target="_blank" rel="noopener noreferrer">View profile</a>
+                        }
+                        <button type="button" class="btn btn-primary" disabled="@busy" @onclick="() => SelectTrainerAsync(trainer)">Request a tailored plan</button>
+                    </div>
+                </article>
+            }
+            @if (page > 1) { <button class="btn btn-outline-primary" type="button" disabled="@busy" @onclick="() => LoadTrainersAsync(page - 1)">Previous</button> }
+            @if (trainers.Count == 50) { <button class="btn btn-outline-primary" type="button" disabled="@busy" @onclick="() => LoadTrainersAsync(page + 1)">Next</button> }
+        </section>
+
+        }
+        else if (selected is { } trainerSelection)
+        {
+            <form class="member-panel catalog-card member-request-form" @onsubmit="SendAsync" @onsubmit:preventDefault>
+                <h2>Request a tailored plan from @trainerSelection.Name</h2>
+                <label>Goals <textarea class="form-control" required maxlength="500" @bind="goal"></textarea></label>
+                <div class="catalog-grid">
+                    <label>Training days per week
+                        <select class="form-select" required @bind="days">
+                            <option value="">Choose days</option>
+                            @foreach (var count in Enumerable.Range(1, 7)) { <option value="@count">@count</option> }
+                        </select>
+                    </label>
+                    <label>Workout location
+                        <select class="form-select" required @bind="location">
+                            <option value="">Choose a location</option>
+                            @foreach (var venue in Venues) { <option>@venue</option> }
+                        </select>
+                    </label>
+                    <label>Equipment available (optional) <input class="form-control" maxlength="300" @bind="equipment" /></label>
+                </div>
+                <section class="member-panel">
+                    <h3>From your profile</h3>
+                    <dl class="catalog-grid">
+                        <div><dt>Height</dt><dd>@Metric(profile?.HeightCm, "cm")</dd></div>
+                        <div><dt>Weight</dt><dd>@Metric(profile?.WeightKg, "kg")</dd></div>
+                        <div><dt>Allergies</dt><dd>@(intake?.Allergies ?? "Not provided")</dd></div>
+                        <div><dt>Injuries</dt><dd>@(intake?.Injuries ?? "Not provided")</dd></div>
+                    </dl>
+                    <label><input class="form-check-input" type="checkbox" disabled="@(profile is null)" @bind="shareProfile" /> Share these profile details with the trainer</label>
+                </section>
+                <p>Your trainer receives your account email so they can reply.</p>
+                <div class="catalog-actions">
+                    <button class="btn btn-primary" disabled="@busy">Send request</button>
+                    <button class="btn btn-outline-primary" type="button" disabled="@busy" @onclick="() => selected = null">Cancel</button>
+                </div>
+            </form>
+        }
+
+        <section class="member-panel catalog-card">
+            <h2>Nutrition support <small>(optional)</small></h2>
+            @if (!showNutritionists)
+            {
+                <button class="btn btn-outline-primary" type="button" disabled="@busy" @onclick="LoadNutritionistsAsync">Show available nutritionists</button>
+            }
+            else
+            {
+                @if (nutritionists.Count == 0) { <p>No verified nutritionists are available.</p> }
+                @foreach (var nutritionist in nutritionists)
+                {
+                    <article class="member-professional-row" @key="nutritionist.Id">
+                        <div><h3>@nutritionist.Name</h3><p>@nutritionist.Specialty</p></div>
+                        <a class="btn btn-outline-primary" href="@($"nutrition?professional={nutritionist.Id}")">Request diet plan review</a>
+                    </article>
+                }
+            }
+        </section>
+    }
+</section>
+
+@code {
+    private static readonly string[] Venues = ["Home", "Gym", "Hybrid", "Outdoors"];
+    private List<TrainerOption> trainers = [];
+    private List<NutritionProfessionalOption> nutritionists = [];
+    private TrainerOption? selected;
+    private UserProfileResponse? profile;
+    private MemberPlanningIntake? intake;
+    private bool ready, signedIn, busy, showNutritionists, shareProfile;
+    private int page = 1;
+    private int? days;
+    private string search = "", goal = "", location = "", equipment = "";
+    private string? notice, error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RunAsync(async () => signedIn = await Api.RestoreAsync());
+        if (signedIn) await LoadTrainersAsync(1);
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task LoadTrainersAsync(int target) => RunAsync(async () =>
+    {
+        trainers = await Api.SendAsync<List<TrainerOption>>(HttpMethod.Get,
+            $"api/v1/trainers?search={Uri.EscapeDataString(search.Trim())}&page={target}") ?? [];
+        page = target;
+    });
+
+    private Task SelectTrainerAsync(TrainerOption trainer) => RunAsync(async () =>
+    {
+        shareProfile = false;
+        notice = null;
+        profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me", allowMissing: true);
+        intake = await Api.SendAsync<MemberPlanningIntake>(HttpMethod.Get, "api/member/planning-intake/", allowMissing: true);
+        selected = trainer;
+    });
+
+    private Task SendAsync() => RunAsync(async () =>
+    {
+        if (selected is not { } trainer || days is not int count || string.IsNullOrWhiteSpace(goal))
+        {
+            error = "Enter your goals, training days, and workout location.";
+            return;
+        }
+        await Api.SendAsync<JsonObject>(HttpMethod.Post, $"api/member/trainer-plan-requests/{trainer.Id}",
+            new TrainerPlanRequest(goal.Trim(), count, location, equipment.Trim(), shareProfile));
+        notice = $"Request sent. {trainer.Name} will reach out as soon as they are available.";
+        selected = null;
+        goal = location = equipment = "";
+        days = null;
+    });
+
+    private Task LoadNutritionistsAsync() => RunAsync(async () =>
+    {
+        var options = await Api.SendAsync<List<NutritionProfessionalOption>>(HttpMethod.Get, "api/member/nutrition/professionals") ?? [];
+        nutritionists = options.Where(item => item.Verified && item.Available).ToList();
+        showNutritionists = true;
+    });
+
+    private static string Metric(decimal? value, string unit) => value is decimal measurement
+        ? $"{measurement:0.##} {unit}" : "Not provided";
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (WorkoutApiException problem) when (problem.Status == HttpStatusCode.Unauthorized)
+        {
+            signedIn = false;
+            await Api.SignOutAsync();
+            error = "Your sign-in expired.";
+        }
+        catch (WorkoutApiException problem) { error = problem.Message; }
+        catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or JSException)
+        { error = "Professional assistance could not be reached. Try again."; }
+        finally { busy = false; }
+    }
+}

@@ -20,6 +20,9 @@ internal static class PlanningCatalogEndpoints
 
         app.MapGet("/api/v1/trainers", (string? search, int? page, TrainerCatalog trainers, CancellationToken ct) =>
             ReadTrainersAsync(search, page, true, trainers, ct)).RequireAuthorization(policy => policy.RequireRole("Admin", "Member"));
+        app.MapPost("/api/member/trainer-plan-requests/{trainerId:guid}", TrainerPlanRequests.SendAsync)
+            .RequireAuthorization(p => p.RequireRole("Member"))
+            .RequireRateLimiting(TrainerPlanRequests.RateLimitPolicy);
         var directory = app.MapGroup("/api/v1/admin/trainers").RequireAuthorization(policy => policy.RequireRole("Admin"));
         directory.MapGet("/", (string? search, int? page, TrainerCatalog trainers, CancellationToken ct) =>
             ReadTrainersAsync(search, page, false, trainers, ct));

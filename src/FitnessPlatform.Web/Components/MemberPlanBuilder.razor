@@ -320,6 +320,7 @@
 
 @code {
     [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public string? InitialLocation { get; set; }
     [Parameter] public bool StartCustom { get; set; }
     [Parameter] public EventCallback PlanChanged { get; set; }
 
@@ -433,8 +434,9 @@
         if (StartCustom) OpenBuilder();
         else
         {
+            planLocation = InitialLocation is "Home" or "Gym" ? InitialLocation : "";
             search = InitialSearch?.Trim() ?? "";
-            query = $"&search={Uri.EscapeDataString(search)}";
+            query = $"&search={Uri.EscapeDataString(search)}{CatalogFilters}";
             await LoadAsync(1);
         }
     });

@@ -2,9 +2,49 @@ namespace FitnessPlatform.Mobile;
 
 internal static class WorkoutIcon
 {
+    public static void Apply(Button button, string glyph, string label, bool primary = true)
+    {
+        button.Text = null;
+        button.ImageSource = Image(glyph, primary);
+        button.HorizontalOptions = LayoutOptions.Start;
+        button.MinimumWidthRequest = button.MinimumHeightRequest = 48;
+        SemanticProperties.SetDescription(button, label);
+        ToolTipProperties.SetText(button, label);
+        AddMotion(button, button);
+    }
+
+    public static string? ForAction(string caption)
+    {
+        if (caption.StartsWith("Save ", StringComparison.Ordinal) || caption.StartsWith("Finish ", StringComparison.Ordinal))
+            return "✓";
+        if (caption.StartsWith("Reload", StringComparison.Ordinal) || caption.StartsWith("Refresh", StringComparison.Ordinal))
+            return "↻";
+        if (caption.StartsWith("Find ", StringComparison.Ordinal) || caption.StartsWith("Search ", StringComparison.Ordinal))
+            return "⌕";
+        if (caption.StartsWith("Add ", StringComparison.Ordinal) || caption == "Create account")
+            return "+";
+        if (caption.StartsWith("Start ", StringComparison.Ordinal) || caption == "Resume workout")
+            return "▶";
+        return caption switch
+        {
+            "Apply filter" or "Apply filters" => "☷",
+            "Previous page" or "Back to exercises" or "Back to sign in" => "‹",
+            "Next page" or "Skip exercise" => "›",
+            "Pause workout" => "Ⅱ",
+            "Cancel workout" => "×",
+            "Try again" => "↻",
+            "Choose gym" or "Use suggested days" => "✓",
+            "Move workout" or "Load training days" or "View meal schedule" => "▦",
+            "Send email" or "Request review" or "Request professional review" => "✉",
+            "Preview plan" or "Open trainer profile" => "↗",
+            "Gym equipment" or "My saved diet plans" => "▤",
+            _ => null
+        };
+    }
+
     public static ImageSource Image(string glyph, bool primary = false) => new FontImageSource
     {
-        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#16304B")
+        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#29231F")
     };
 
     public static ImageButton Create(string glyph, string label, Func<Task> action, bool primary = false)
@@ -13,9 +53,10 @@ internal static class WorkoutIcon
         {
             Source = Image(glyph, primary),
             WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12,
-            BackgroundColor = primary ? Color.FromArgb("#185784") : Color.FromArgb("#EAF3FB")
+            BackgroundColor = primary ? Color.FromArgb("#A4402A") : Color.FromArgb("#F8ECE3")
         };
         Describe(button, label);
+        AddMotion(button, button);
         button.Clicked += async (_, _) =>
         {
             if (!button.IsEnabled) return;
@@ -24,6 +65,30 @@ internal static class WorkoutIcon
             finally { button.IsEnabled = true; }
         };
         return button;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<View, object> Animated = new();
+
+    internal static void AddMotion(View view, IButtonController button)
+    {
+        if (Animated.TryGetValue(view, out _)) return;
+        Animated.Add(view, new object());
+#if !ANDROID
+        var pointer = new PointerGestureRecognizer();
+        pointer.PointerEntered += (_, _) => view.Animate("icon-feedback", value => view.Scale = value, view.Scale, 1.08, length: 120);
+        pointer.PointerExited += (_, _) => view.Animate("icon-feedback", value => view.Scale = value, view.Scale, 1, length: 120);
+        view.GestureRecognizers.Add(pointer);
+#endif
+        if (button is Button textButton)
+        {
+            textButton.Pressed += (_, _) => view.Animate("icon-feedback", value => view.Opacity = value, view.Opacity, .75, length: 90);
+            textButton.Released += (_, _) => view.Animate("icon-feedback", value => view.Opacity = value, view.Opacity, 1, length: 120);
+        }
+        else if (button is ImageButton imageButton)
+        {
+            imageButton.Pressed += (_, _) => view.Animate("icon-feedback", value => view.Opacity = value, view.Opacity, .75, length: 90);
+            imageButton.Released += (_, _) => view.Animate("icon-feedback", value => view.Opacity = value, view.Opacity, 1, length: 120);
+        }
     }
 
     public static void Describe(ImageButton button, string label)

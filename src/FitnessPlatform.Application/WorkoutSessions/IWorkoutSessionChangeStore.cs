@@ -8,7 +8,7 @@ public interface IWorkoutSessionChangeStore
     Task<Guid?> GetMemberProfileIdAsync(Guid userId, CancellationToken cancellationToken);
     Task<WorkoutSession?> FindSessionForChangeAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken);
     Task<MemberWorkoutPlanAssignment?> FindOwnedAssignmentAsync(Guid profileId, Guid assignmentId, CancellationToken cancellationToken);
-    Task<Exercise?> ReadApprovedExerciseAsync(Guid id, CancellationToken cancellationToken);
+    Task<Exercise?> ReadMemberExerciseAsync(Guid id, Guid userId, CancellationToken cancellationToken);
     Task<WorkoutPlanDay?> FindAssignedDayAsync(Guid planId, Guid dayId, CancellationToken cancellationToken);
     Task<UnfinishedWorkoutSession?> FindUnfinishedSessionAsync(Guid profileId, CancellationToken cancellationToken);
     Task<WorkoutSession?> ReadActiveSessionAsync(Guid profileId, CancellationToken cancellationToken);

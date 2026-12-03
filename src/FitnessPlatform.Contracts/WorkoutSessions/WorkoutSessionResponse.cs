@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -7,6 +7,8 @@ namespace FitnessPlatform.Contracts.WorkoutSessions;
 public sealed class WorkoutSessionResponse
 {
     public Guid Id { get; set; }
+
+    public string? ThumbnailUrl { get; set; }
 
     public Guid UserProfileId { get; set; }
 

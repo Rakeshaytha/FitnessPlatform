@@ -4,7 +4,7 @@ internal static class ExerciseSection
 {
     public static Border Band(string title, string icon, bool progress)
     {
-        var ink = Color.FromArgb(progress ? "#176052" : "#174C76");
+        var ink = Color.FromArgb("#84321F");
         var mark = new Label { Text = icon, TextColor = ink, FontSize = 18, VerticalOptions = LayoutOptions.Center };
         var heading = MemberContentPage.Heading(title, 17);
         heading.TextColor = ink;
@@ -20,7 +20,7 @@ internal static class ExerciseSection
         return new Border
         {
             Content = row, Padding = new Thickness(10, 7), StrokeThickness = 0,
-            BackgroundColor = Color.FromArgb(progress ? "#E6F4EF" : "#EAF3FB"),
+            BackgroundColor = Color.FromArgb(progress ? "#F8E4D9" : "#F8ECE3"),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 }
         };
     }

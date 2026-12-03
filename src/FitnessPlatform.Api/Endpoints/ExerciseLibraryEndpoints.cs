@@ -14,11 +14,26 @@ public static class ExerciseLibraryEndpoints
             .WithTags("Exercise Library")
             .RequireAuthorization();
 
+        group.MapPost("/custom", async (CreateMemberExercise request, ClaimsPrincipal principal,
+            MemberExerciseCreator creator, CancellationToken ct) =>
+        {
+            if (GetUserId(principal) is not Guid userId) return Results.Unauthorized();
+            var result = await creator.CreateAsync(userId, request, ct);
+            return result.Error is { } error
+                ? Results.BadRequest(new { Error = error })
+                : Results.Created($"/api/exercise-library/{result.Id}", new MemberExerciseCreated(result.Id));
+        }).RequireAuthorization(policy => policy.RequireRole("Member"))
+          .WithName("CreateMemberExercise").Produces<MemberExerciseCreated>(201);
+
         group.MapPut("/{id:guid}/favourite", AddFavouriteAsync)
             .RequireAuthorization(policy => policy.RequireRole("Member"))
             .AddEndpointFilter<SerializableTransactionFilter>();
         group.MapDelete("/{id:guid}/favourite", RemoveFavouriteAsync)
             .RequireAuthorization(policy => policy.RequireRole("Member"));
+
+        group.MapGet("/groups", async (ClaimsPrincipal principal, ExerciseCatalogLibraryService catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.GetGroupTilesAsync(GetUserId(principal), ct)))
+            .WithName("GetExerciseGroups").Produces<List<ExerciseGroupTile>>();
 
         group.MapGet("/filter-options", async (ExerciseCatalogLibraryService catalog, CancellationToken cancellationToken) =>
             Results.Ok(await catalog.FilterOptionsAsync(cancellationToken)));

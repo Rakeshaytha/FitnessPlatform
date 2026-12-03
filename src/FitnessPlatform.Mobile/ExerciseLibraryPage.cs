@@ -10,6 +10,8 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private const int PageSize = 15;
     private readonly MemberTrainingApi api;
     private readonly Action<ExerciseResponse>? choose;
+    private readonly string? initialMuscle;
+    private readonly bool browseGroups;
     private readonly SearchBar search = new() { Placeholder = "Search exercises" };
     private readonly Picker location = new() { Title = "Location" };
     private readonly Picker bodyPart = new() { Title = "Body part" };
@@ -30,21 +32,31 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private int revision;
     private bool ready;
 
-    public ExerciseLibraryPage(MemberTrainingApi api, Action<ExerciseResponse>? choose = null)
-        : base(choose is null ? "Exercise library" : "Choose an exercise")
+    public ExerciseLibraryPage(MemberTrainingApi api, Action<ExerciseResponse>? choose = null, string? initialMuscle = null)
+        : base(string.IsNullOrEmpty(initialMuscle) ? choose is null ? "Exercise library" : "Choose an exercise" : initialMuscle)
     {
         this.api = api;
         this.choose = choose;
-        Body.Add(search);
-        Body.Add(WorkoutIcon.Header(Text("Filters"), WorkoutIcon.Create("☷", "Show or hide filters", () =>
+        this.initialMuscle = initialMuscle;
+        browseGroups = choose is null && initialMuscle is null;
+        if (browseGroups)
+        {
+            Body.Add(WorkoutIcon.Header(Heading("Muscle groups"),
+                WorkoutIcon.Create("+", "Add custom exercise", () => Navigation.PushAsync(new CreateMemberExercisePage(api)))));
+            AddResults();
+            return;
+        }
+        Body.Add(Card(WorkoutIcon.Header(Heading("Find an exercise"), WorkoutIcon.Create("☷", "Show or hide filters", () =>
         {
             filters.IsVisible = !filters.IsVisible;
             return Task.CompletedTask;
-        })));
+        })), search));
         filters.Add(Card(Field("Training location", location), Field("Body part", bodyPart), Field("Muscle group", muscle),
             Field("Workout type", type), Field("Equipment", equipment), Field("Group by", grouping),
             WorkoutIcon.Header(Text("Favourites only"), favourites)));
         Body.Add(filters);
+        Body.Add(WorkoutIcon.Header(Heading("Custom exercise"),
+            WorkoutIcon.Create("+", "Add custom exercise", () => Navigation.PushAsync(new CreateMemberExercisePage(api)))));
         Body.Add(status);
         AddResults();
 
@@ -59,6 +71,11 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (browseGroups)
+        {
+            await LoadGroupTilesAsync();
+            return;
+        }
         if (!ready)
         {
             await RunAsync(async () =>
@@ -69,12 +86,25 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                 Populate(muscle, options.MuscleGroups, "All muscle groups");
                 Populate(type, options.ExerciseTypes, "All workout types");
                 Populate(equipment, options.Equipment, "All equipment");
+                if (initialMuscle is not null && muscle.ItemsSource is { } choices && choices.Contains(initialMuscle))
+                    muscle.SelectedIndex = choices.IndexOf(initialMuscle);
                 ready = true;
             }, "Could not load filters. You can still search by name.");
             ready = true;
         }
         await SearchAsync();
     }
+
+    private Task LoadGroupTilesAsync() => RunAsync(async () =>
+    {
+        var availableGroups = await api.GetAsync<List<ExerciseGroupTile>>("api/exercise-library/groups");
+        var tiles = availableGroups.Select(group => BrowseTile.Create(group.Name, group.ImageUrl, "◫",
+            () => Navigation.PushAsync(new ExerciseLibraryPage(api, initialMuscle: group.Name)))).ToList();
+        tiles.Add(BrowseTile.Create("All exercises", null, "⌕",
+            () => Navigation.PushAsync(new ExerciseLibraryPage(api, initialMuscle: ""))));
+        Results.Children.Clear();
+        Results.Add(BrowseTile.Grid(tiles));
+    }, "Could not load muscle groups. Reopen the Exercise Library to retry.");
 
     private static View Field(string label, View control) =>
         new VerticalStackLayout { Spacing = 2, Children = { Text(label), control } };
@@ -88,7 +118,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private static string? Selection(Picker picker) => picker.SelectedIndex > 0 ? picker.SelectedItem as string : null;
 
     private Task SearchAsync(bool debounce = false) => !ready ? Task.CompletedTask : LoadAsync(1,
-        new ExerciseDiscoveryQuery(search.Text, Selection(location), Selection(bodyPart), Selection(muscle),
+        new ExerciseDiscoveryQuery(search.Text, Selection(location), Selection(bodyPart), string.IsNullOrEmpty(initialMuscle) ? Selection(muscle) : initialMuscle,
             Selection(type), Selection(equipment), favourites.IsToggled), debounce);
 
     private async Task LoadAsync(int page, ExerciseDiscoveryQuery query, bool debounce = false)
@@ -161,9 +191,9 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                     var layout = new Grid
                     {
                         ColumnSpacing = 9,
-                        ColumnDefinitions = { new ColumnDefinition(new GridLength(64)), new ColumnDefinition(GridLength.Star) }
+                        ColumnDefinitions = { new ColumnDefinition(new GridLength(88)), new ColumnDefinition(GridLength.Star) }
                     };
-                    layout.Add(new Image { Source = ImageSource.FromUri(url), HeightRequest = 64, Aspect = Aspect.AspectFit }, 0);
+                    layout.Add(new Image { Source = ImageSource.FromUri(url), HeightRequest = 82, Aspect = Aspect.AspectFill }, 0);
                     layout.Add(row, 1);
                     groups.Add(Card(layout));
                 }
@@ -193,10 +223,12 @@ internal sealed class LibraryExercisePage : MemberContentPage
 
     private readonly MemberAppSettings settings;
     private readonly WorkoutRestCountdown rest = new();
+    private readonly bool durationFirst;
 
     public LibraryExercisePage(MemberTrainingApi api, ExerciseResponse exercise, MemberAppSettings settings) : base(exercise.Name)
     {
         this.settings = settings;
+        durationFirst = FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.PrefersDuration(exercise.Name, exercise.ExerciseType);
         if (Uri.TryCreate(exercise.ImageUrl, UriKind.Absolute, out var image) && image.Scheme == Uri.UriSchemeHttps)
             Body.Add(new Image { Source = ImageSource.FromUri(image), HeightRequest = 158, Aspect = Aspect.AspectFit });
         if (!string.IsNullOrWhiteSpace(exercise.Instructions))
@@ -217,8 +249,8 @@ internal sealed class LibraryExercisePage : MemberContentPage
         }, "Could not update favourites. Try again."));
         Body.Add(Card(WorkoutIcon.Header(ExerciseSection.Band("Favourites", "☆", progress: false), favourite)));
         Body.Add(Card(new ExerciseProgressSection(api, exercise.Id, settings)));
-        Body.Add(WorkoutIcon.Header(ExerciseSection.Band("Log exercise", "＋", progress: false),
-            WorkoutIcon.Create("+", "Add next set", () =>
+        Body.Add(ExerciseSection.Band("Log exercise", "＋", progress: false));
+        Body.Add(TextAction("Add next set", () =>
             {
                 var previousCompleted = sets.Count > 0 && sets[^1].Fields.TryRead(out _);
                 if (sets.Count < 50)
@@ -227,13 +259,13 @@ internal sealed class LibraryExercisePage : MemberContentPage
                     if (previousCompleted) rest.StartIfEnabled();
                 }
                 return Task.CompletedTask;
-            })));
+            }));
         Body.Add(new PreviousExerciseSet(api, exercise.Id, settings));
         rest.ApplySettings(settings);
         Body.Add(rest);
         Body.Add(fields);
         AddSet();
-        Body.Add(WorkoutIcon.Header(Text("Save workout log"), WorkoutIcon.Create("✓", "Save to workout history", () => RunAsync(async () =>
+        Body.Add(TextAction("Save to workout history", () => RunAsync(async () =>
         {
             var values = new List<FitnessPlatform.Contracts.WorkoutSessions.LoggedExerciseSet>();
             foreach (var set in sets)
@@ -255,7 +287,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
             Body.Add(new WorkoutHighlight(api, result.Session.Id, () => Navigation.PushAsync(new WorkoutAnalyticsPage(api)), settings));
             Body.Add(Card(new ExerciseProgressSection(api, exercise.Id, settings)));
             Body.Add(Action("Back to exercises", () => Navigation.PopAsync()));
-        }, "Could not save the exercise. Check your entries and try again."), primary: true)));
+        }, "Could not save the exercise. Check your entries and try again.")));
         AddResults();
     }
 
@@ -270,7 +302,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
         if (sets.Count >= 50)
             return;
 
-        var set = new LoggedSetFields(settings: settings);
+        var set = new LoggedSetFields(settings: settings, durationFirst: durationFirst);
         var title = Heading($"Set {sets.Count + 1}");
         var remove = WorkoutIcon.Create("×", "Remove draft set", () =>
         {

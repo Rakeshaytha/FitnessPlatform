@@ -9,10 +9,10 @@ internal sealed class WorkoutAnalyticsPlot(IReadOnlyList<WorkoutAnalyticsPoint> 
     private const float AxisWidth = 54;
     private const float Top = 14;
     private const float Bottom = 26;
-    private static readonly Color GridColor = Color.FromArgb("#C8DAEA");
-    private static readonly Color AxisColor = Color.FromArgb("#36516B");
-    private static readonly Color BarColor = Color.FromArgb("#619AC8");
-    private static readonly Color SelectedColor = Color.FromArgb("#185784");
+    private static readonly Color GridColor = Color.FromArgb("#E6D9CE");
+    private static readonly Color AxisColor = Color.FromArgb("#695B53");
+    private static readonly Color BarColor = Color.FromArgb("#D88B74");
+    private static readonly Color SelectedColor = Color.FromArgb("#A4402A");
 
     public int SelectedIndex { get; set; } = points.Count - 1;
     public double MinimumWidth => AxisWidth + Math.Max(220, points.Count * 42);

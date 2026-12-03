@@ -23,12 +23,16 @@ internal sealed class WorkoutHistoryPage(MemberTrainingApi api) : MemberContentP
             return;
         }
         initialized = true;
-        Body.Add(statusFilter);
-        Body.Add(Text("From date (optional)"));
-        Body.Add(fromDate);
-        Body.Add(Text("To date (optional)"));
-        Body.Add(toDate);
-        Body.Add(Action("Apply filter", () => LoadAsync(1)));
+        var filters = new VerticalStackLayout
+        {
+            Spacing = 8, IsVisible = false,
+            Children = { statusFilter, Text("From date"), fromDate, Text("To date"), toDate, Action("Apply filter", () => LoadAsync(1)) }
+        };
+        Body.Add(Card(WorkoutIcon.Header(Heading("Workout calendar"), WorkoutIcon.Create("☷", "Show or hide history filters", () =>
+        {
+            filters.IsVisible = !filters.IsVisible;
+            return Task.CompletedTask;
+        })), filters));
         AddResults();
         await LoadAsync(1);
     }
@@ -58,15 +62,22 @@ internal sealed class WorkoutHistoryPage(MemberTrainingApi api) : MemberContentP
         foreach (var month in result.Sessions.GroupBy(session => (session.WorkoutDate.Year, session.WorkoutDate.Month)))
         {
             var monthStart = new DateOnly(month.Key.Year, month.Key.Month, 1);
-            Results.Add(Heading(monthStart.ToString("MMMM yyyy"), 22));
+            Results.Add(ExerciseSection.Band(monthStart.ToString("MMMM yyyy"), "◷", progress: true));
             foreach (var day in month.GroupBy(session => session.WorkoutDate))
             {
                 Results.Add(Heading(day.Key.ToString("dddd, d MMMM"), 16));
                 foreach (var session in day)
                 {
-                    Results.Add(Card(Heading(session.WorkoutDayName),
-                        Text(session.WorkoutPlanId.HasValue ? $"{session.WorkoutPlanName} · {session.Status}" : $"Standalone exercise · {session.Status}"),
-                        MemberNavigationTile.Create("›", "View summary", () => Navigation.PushAsync(new WorkoutHistoryDetailPage(api, session.Id)))));
+                    var title = new VerticalStackLayout
+                    {
+                        Spacing = 4,
+                        Children = { Heading(session.WorkoutDayName),
+                            Text(session.WorkoutPlanId.HasValue ? session.WorkoutPlanName : "Standalone exercise"),
+                            Text($"{session.Status} · {session.CompletedSets} sets") }
+                    };
+                    Results.Add(Card(WorkoutThumbnail.NextTo(session.ThumbnailUrl, WorkoutIcon.Header(title,
+                        WorkoutIcon.Create("↗", $"View summary for {session.WorkoutDayName}",
+                            () => Navigation.PushAsync(new WorkoutHistoryDetailPage(api, session.Id)))))));
                 }
             }
         }
@@ -91,15 +102,17 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
             var summary = await api.GetAsync<WorkoutSessionSummaryResponse>($"{route}/summary");
             var detail = await api.GetAsync<WorkoutSessionDetailResponse>(route);
             Results.Children.Clear();
-            Results.Add(Card(Heading(summary.WorkoutDayName),
-                Text($"{summary.WorkoutDate:d MMM yyyy} · {summary.Status}"),
-                Text($"{summary.CompletedExercises} of {summary.TotalExercises} exercises completed"),
-                Text($"{summary.CompletedSets} completed sets · {settings.DisplayWeight(summary.TotalVolumeKg):N1} {settings.WeightUnit} total volume")));
+            Results.Add(Card(Heading(summary.WorkoutDayName, 24), Text($"{summary.WorkoutDate:d MMM yyyy} · {summary.Status}")));
+            Results.Add(Card(ExerciseSection.Band("Workout totals", "▤", progress: true),
+                MemberContentPage.Text($"{summary.CompletedExercises} of {summary.TotalExercises} exercises completed"),
+                MemberContentPage.Text($"{summary.CompletedSets} sets · {settings.DisplayWeight(summary.TotalVolumeKg):N1} {settings.WeightUnit} total volume")));
+            if (summary.Improvement is { } improvement)
+                Results.Add(Card(ExerciseSection.Band("Personal best", "★", progress: true), Text(settings.DescribeImprovement(improvement))));
             if (!string.IsNullOrWhiteSpace(summary.Notes))
                 Results.Add(Card(Heading("Workout notes"), Text(summary.Notes)));
             foreach (var exercise in detail.Exercises.OrderBy(item => item.ExerciseOrder))
             {
-                var items = new List<View> { Heading(exercise.ExerciseName), Text(exercise.Status) };
+                var items = new List<View> { WorkoutThumbnail.NextTo(exercise.ImageUrl, Heading(exercise.ExerciseName)), Text(exercise.Status) };
                 foreach (var set in exercise.Sets.OrderBy(item => item.SetNumber))
                 {
                     var values = new List<string> { $"Set {set.SetNumber}", set.Status };

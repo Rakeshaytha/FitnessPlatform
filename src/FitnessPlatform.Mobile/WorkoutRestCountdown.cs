@@ -6,7 +6,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
 {
     private readonly Switch automatic = new();
     private readonly Label status = new();
-    private readonly HorizontalStackLayout controls = new() { Spacing = 8, IsVisible = false };
+    private readonly VerticalStackLayout controls = new() { Spacing = 8, IsVisible = false };
     private readonly IDispatcherTimer timer;
     private MemberAppSettings settings = new();
     private DateTimeOffset? deadline;
@@ -24,7 +24,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
         SemanticProperties.SetDescription(automatic, "Automatic rest timer");
         Add(new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "Automatic rest timer" }, automatic } });
         Add(status);
-        controls.Add(WorkoutIcon.Create("+", "Add 15 seconds", () =>
+        controls.Add(MemberContentPage.TextAction("Add 15 seconds", () =>
         {
             if (deadline is { } end)
             {
@@ -35,7 +35,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
             }
             return Task.CompletedTask;
         }));
-        controls.Add(WorkoutIcon.Create("×", "Skip rest", () =>
+        controls.Add(MemberContentPage.TextAction("Skip rest", () =>
         {
             Stop();
             return Task.CompletedTask;

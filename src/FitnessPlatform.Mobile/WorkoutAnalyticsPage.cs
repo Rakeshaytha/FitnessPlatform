@@ -15,11 +15,12 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
     private readonly Picker series = new() { Title = "Series", ItemDisplayBinding = new Binding(nameof(WorkoutAnalyticsSeries.Label)) };
     private readonly VerticalStackLayout chart = new() { Spacing = 8 };
     private readonly Border progressCard;
+    private readonly VerticalStackLayout overview = new() { Spacing = 10 };
     private WorkoutAnalyticsResponse? report;
-    private static readonly Color Ink = Color.FromArgb("#16304B");
-    private static readonly Color BlueFill = Color.FromArgb("#EDF5FC");
-    private static readonly Color GreenFill = Color.FromArgb("#EAF6F2");
-    private static readonly Color Stroke = Color.FromArgb("#C8DAEA");
+    private static readonly Color Ink = Color.FromArgb("#29231F");
+    private static readonly Color PeachFill = Color.FromArgb("#FBEDE5");
+    private static readonly Color SandFill = Color.FromArgb("#F7F1EB");
+    private static readonly Color Stroke = Color.FromArgb("#E6D9CE");
 
     private MemberAppSettings settings = new();
 
@@ -32,9 +33,25 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         metric.SelectedIndex = 3;
         metric.SelectedIndexChanged += (_, _) => DrawChart();
         series.SelectedIndexChanged += (_, _) => DrawChart();
-        Body.Add(Card(Heading("View by"), GroupSelector()));
-        Body.Add(Card(TwoColumns(Field("From date", from), Field("To date", to)),
-            Field("Interval", interval), Action("Apply filters", LoadAsync)));
+        Body.Add(new HorizontalStackLayout
+        {
+            Spacing = 8,
+            Children = { Action("Week", () => SetRangeAsync(7)), Action("Month", () => SetRangeAsync(30)),
+                Action("Year", () => SetRangeAsync(365)) }
+        });
+        Body.Add(overview);
+        var filters = new VerticalStackLayout
+        {
+            Spacing = 8, IsVisible = false,
+            Children = { Heading("View by"), GroupSelector(), TwoColumns(Field("From date", from), Field("To date", to)),
+                Field("Interval", interval), Action("Apply filters", LoadAsync) }
+        };
+        Body.Add(Card(WorkoutIcon.Header(Heading("Filters and grouping"),
+            WorkoutIcon.Create("≡", "Show or hide analytics filters", () =>
+            {
+                filters.IsVisible = !filters.IsVisible;
+                return Task.CompletedTask;
+            })), filters));
         progressCard = Card(Heading("Progress over time"), Field("Series", series), Field("Metric", metric), chart);
         AddResults();
     }
@@ -73,7 +90,7 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         foreach (var (value, chip) in groupButtons)
         {
             var selected = value == grouping;
-            chip.BackgroundColor = selected ? Color.FromArgb("#185784") : BlueFill;
+            chip.BackgroundColor = selected ? Color.FromArgb("#A4402A") : PeachFill;
             chip.TextColor = selected ? Colors.White : Ink;
             SemanticProperties.SetDescription(chip, selected ? $"{chip.Text}, selected" : chip.Text);
         }
@@ -86,11 +103,20 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
             await LoadAsync();
     }
 
+    private Task SetRangeAsync(int days)
+    {
+        to.Date = DateTime.Today;
+        from.Date = DateTime.Today.AddDays(1 - days);
+        interval.SelectedIndex = days switch { 7 => 0, 30 => 1, _ => 2 };
+        return LoadAsync();
+    }
+
     private Task LoadAsync() => RunAsync(async () =>
     {
         settings = await api.ReadSettingsAsync();
         report = null;
         Results.Children.Clear();
+        overview.Children.Clear();
         if (from.Date is not DateTime start || to.Date is not DateTime end || end < start || (end.Date - start.Date).TotalDays > 365)
         {
             Results.Add(Text("Choose a date range of up to 366 days."));
@@ -99,8 +125,9 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
 
         var bucket = (WorkoutAnalyticsInterval)interval.SelectedIndex;
         var path = FormattableString.Invariant(
-            $"{MemberTrainingApi.SessionsPath}/analytics?fromDate={start:yyyy-MM-dd}&toDate={end:yyyy-MM-dd}&grouping={grouping}&interval={bucket}");
+            $"{MemberTrainingApi.SessionsPath}/analytics?fromDate={start:yyyy-MM-dd}&toDate={end:yyyy-MM-dd}&grouping={grouping}&interval={bucket}&timeZoneId={Uri.EscapeDataString(TimeZoneInfo.Local.Id)}");
         report = await api.GetAsync<WorkoutAnalyticsResponse>(path);
+        overview.Add(ActivityCard(report));
         if (report.Series.Count == 0)
         {
             Results.Add(Text("No completed working sets in this date range."));
@@ -109,11 +136,11 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         }
 
         var totals = report.Totals;
-        Results.Add(TwoColumns(MetricCard("Training days", totals.TrainingDays.ToString("N0"), BlueFill),
-            MetricCard("Workouts", totals.Workouts.ToString("N0"), GreenFill)));
-        Results.Add(TwoColumns(MetricCard("Reps", Format(totals, WorkoutAnalyticsMetric.Reps), GreenFill),
-            MetricCard("Training volume", Format(totals, WorkoutAnalyticsMetric.Volume), BlueFill)));
-        Results.Add(MetricCard("Working sets", totals.Sets.ToString("N0"), BlueFill));
+        Results.Add(TwoColumns(MetricCard("Workouts", totals.Workouts.ToString("N0"), SandFill, "◷"),
+            MetricCard("Exercises completed", totals.ExercisesPerformed.ToString("N0"), PeachFill, "✓")));
+        Results.Add(TwoColumns(MetricCard("Reps", Format(totals, WorkoutAnalyticsMetric.Reps), SandFill, "↻"),
+            MetricCard("Training volume", Format(totals, WorkoutAnalyticsMetric.Volume), PeachFill, "◆")));
+        Results.Add(MetricCard("Working sets", totals.Sets.ToString("N0"), PeachFill, "▤"));
         Results.Add(progressCard);
         series.ItemsSource = report.Series.ToList();
         series.SelectedIndex = 0;
@@ -121,13 +148,45 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         ShowPlanAdherence();
     }, "Could not load analytics. Check your profile and try again.");
 
+    private static Border ActivityCard(WorkoutAnalyticsResponse result)
+    {
+        var heading = Heading($"{result.Totals.TrainingDays:N0} training days", 28);
+        heading.TextColor = Colors.White;
+        var dates = Text($"{result.FromDate:d MMM yyyy} – {result.ToDate:d MMM yyyy}");
+        dates.TextColor = Color.FromArgb("#F9E2D7");
+        var content = new VerticalStackLayout { Spacing = 8, Children = { heading, dates } };
+
+        if (result.Interval == WorkoutAnalyticsInterval.Day && result.ToDate.DayNumber - result.FromDate.DayNumber is >= 0 and < 7)
+        {
+            var activity = result.OverallPoints.Where(point => point.Totals.TrainingDays > 0)
+                .Select(point => point.PeriodStart).ToHashSet();
+            var row = new Grid { ColumnSpacing = 5 };
+            for (var number = result.FromDate.DayNumber; number <= result.ToDate.DayNumber; number++)
+            {
+                var date = DateOnly.FromDayNumber(number);
+                var logged = activity.Contains(date);
+                var day = new Label { Text = date.ToString("ddd"), FontSize = 11, HorizontalTextAlignment = TextAlignment.Center,
+                    TextColor = logged ? Color.FromArgb("#522D24") : Colors.White,
+                    BackgroundColor = logged ? Color.FromArgb("#F4C9B7") : Color.FromArgb("#713A30"), Padding = new Thickness(0, 7) };
+                SemanticProperties.SetDescription(day, $"{date:d MMM yyyy}, {(logged ? "workout logged" : "no workout logged")}");
+                row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                row.Add(day, number - result.FromDate.DayNumber);
+            }
+            content.Add(row);
+        }
+
+        var card = Card(content);
+        card.BackgroundColor = Color.FromArgb("#723629");
+        return card;
+    }
+
     private void ShowPlanAdherence()
     {
         if (report is null || report.PlanAdherence.Count == 0)
             return;
 
         Results.Add(Heading("Plan follow-through"));
-        Results.Add(Text("Weekly targets count full plan weeks that have ended. Each day counts once toward its week."));
+        Results.Add(Text("Each day with a completed plan workout counts once toward its weekly goal."));
         foreach (var plan in report.PlanAdherence)
         {
             var rows = new List<View>
@@ -136,7 +195,7 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
             };
             if (plan.CurrentWeekTarget is int weeklyTarget)
             {
-                var label = $"{plan.CurrentWeekCompleted} of {weeklyTarget} planned workouts complete this plan week";
+                var label = $"This plan week · {plan.CurrentWeekCompleted} of {weeklyTarget} training days";
                 rows.Add(Heading(label));
                 var currentWeek = new ProgressBar { Progress = Math.Min(1d, (double)plan.CurrentWeekCompleted / weeklyTarget) };
                 SemanticProperties.SetDescription(currentWeek, label);
@@ -144,16 +203,16 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
             }
             if (plan.TargetPercent is int percent)
             {
-                rows.Add(Heading($"{percent}% of target"));
+                rows.Add(Heading($"Completed plan weeks · {percent}% of target"));
                 var progress = new ProgressBar { Progress = (double)plan.CreditedDays / plan.TargetDays };
                 SemanticProperties.SetDescription(progress, $"{plan.CreditedDays} of {plan.TargetDays} target days met");
                 rows.Add(progress);
                 rows.Add(Text($"{plan.CreditedDays} of {plan.TargetDays} target days met"));
             }
             else
-                rows.Add(Text("Progress toward the weekly target appears after a full plan week ends."));
+                rows.Add(Text("No full plan weeks have ended within the selected dates."));
 
-            rows.Add(Text($"{plan.LoggedTrainingDays} training days logged in this range"));
+            rows.Add(Text($"Selected dates · {plan.LoggedTrainingDays} training days logged"));
             if (plan.PlannedExercises > 0)
                 rows.Add(Text($"{plan.CompletedExercises} of {plan.PlannedExercises} exercises completed in finished workouts"));
             Results.Add(Card(rows.ToArray()));
@@ -190,8 +249,8 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
                 plot.SelectedIndex = period.SelectedIndex;
                 graph.Invalidate();
             };
-            chart.Add(TwoColumns(MetricCard("Latest period", Format(values[^1].Totals, measure), BlueFill),
-                MetricCard("Highest period", Format(peak.Totals, measure), GreenFill)));
+            chart.Add(TwoColumns(MetricCard("Latest period", Format(values[^1].Totals, measure), PeachFill),
+                MetricCard("Highest period", Format(peak.Totals, measure), SandFill)));
             chart.Add(new ScrollView { Content = graph, Orientation = ScrollOrientation.Horizontal, HeightRequest = 216 });
             chart.Add(Field("Recorded period", period));
         }
@@ -208,12 +267,12 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
                     series.SelectedItem = group;
                     return Task.CompletedTask;
                 });
-                row.BackgroundColor = selectedGroup ? Color.FromArgb("#DCEAF7") : BlueFill;
+                row.BackgroundColor = selectedGroup ? Color.FromArgb("#F4C9B7") : PeachFill;
                 row.TextColor = Ink;
                 var bar = new ProgressBar
                 {
                     Progress = (double)((group.Totals.Value(measure) ?? 0) / max),
-                    ProgressColor = Color.FromArgb("#286B9C")
+                    ProgressColor = Color.FromArgb("#A4402A")
                 };
                 chart.Add(new VerticalStackLayout { Spacing = 2, Children = { row, bar } });
             }
@@ -235,9 +294,9 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         return grid;
     }
 
-    private static View MetricCard(string caption, string value, Color fill)
+    private static View MetricCard(string caption, string value, Color fill, string? icon = null)
     {
-        var title = new Label { Text = caption, TextColor = Ink, FontSize = 13 };
+        var title = new Label { Text = icon is null ? caption : $"{icon}  {caption}", TextColor = Ink, FontSize = 13 };
         var number = new Label { Text = value, TextColor = Ink, FontSize = 22, FontAttributes = FontAttributes.Bold };
         return new Border
         {

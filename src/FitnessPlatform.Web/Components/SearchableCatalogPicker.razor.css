@@ -11,7 +11,7 @@
     max-height: 16rem;
     overflow-y: auto;
     background: white;
-    border: 1px solid #ccd9ea;
+    border: 1px solid var(--rep-line);
     border-radius: .5rem;
     box-shadow: 0 .35rem 1rem #18263822;
 }
@@ -25,19 +25,19 @@
     width: 100%;
     border: 0;
     background: transparent;
-    color: #182638;
+    color: var(--rep-ink);
     padding: .5rem .75rem;
     text-align: start;
 }
 
 .catalog-picker-option:hover,
 .catalog-picker-option:focus-visible {
-    background: #edf4fc;
+    background: var(--rep-tint);
 }
 
 .catalog-picker-option small,
 .catalog-picker-message {
-    color: #465872;
+    color: var(--rep-muted);
 }
 
 .catalog-picker-message {

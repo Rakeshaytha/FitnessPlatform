@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -13,6 +13,8 @@ public sealed class WorkoutSessionExerciseResponse
     public Guid? WorkoutPlanExerciseId { get; set; }
 
     public Guid ExerciseId { get; set; }
+
+    public string? ImageUrl { get; set; }
 
     public string ExerciseCode { get; set; } = string.Empty;
 

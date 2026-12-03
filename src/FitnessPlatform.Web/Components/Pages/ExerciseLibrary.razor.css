@@ -1,6 +1,6 @@
 .exercise-finder {
-    background: #eaf3fb;
-    border: 1px solid #cbdbea;
+    background: var(--rep-tint);
+    border: 1px solid var(--rep-line);
     border-radius: 1rem;
     padding: clamp(.8rem, 2vw, 1.3rem);
     margin-bottom: 1rem;
@@ -23,7 +23,7 @@
 
 .exercise-finder-filters summary {
     width: fit-content;
-    border: 1px solid #cbdbea;
+    border: 1px solid var(--rep-line);
     border-radius: 999px;
     cursor: pointer;
     padding: .37rem .8rem;
@@ -61,8 +61,8 @@
     display: inline-block;
     padding: .15rem .45rem;
     border-radius: .4rem;
-    background: #edf3fa;
-    color: #304962;
+    background: var(--rep-tint);
+    color: var(--rep-primary);
     font-size: .78rem;
     font-weight: 650;
 }
@@ -77,7 +77,7 @@
 .exercise-content-card {
     margin-top: .55rem;
     padding: .65rem .75rem;
-    border: 1px solid #dce4ed;
+    border: 1px solid var(--rep-line);
     border-radius: .6rem;
 }
 
@@ -104,15 +104,15 @@
 }
 
 .exercise-library-favourite[aria-pressed="true"] {
-    background: #eaf3fb;
-    color: #174c76;
-    border-color: #a4c4dd;
+    background: var(--rep-tint);
+    color: var(--rep-primary);
+    border-color: var(--rep-line);
 }
 
-.exercise-content-overview { background: #f5f8fc; }
+.exercise-content-overview { background: var(--rep-canvas); }
 .exercise-content-training { background: #eff7f4; }
 .exercise-content-guide { background: #f5f2fa; }
-.exercise-content-instructions { background: #f0f5fc; }
+.exercise-content-instructions { background: var(--rep-tint); }
 
 @media (max-width: 420px) {
     .exercise-library-card-header { gap: .5rem; }

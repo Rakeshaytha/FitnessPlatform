@@ -9,6 +9,7 @@ internal sealed class WorkoutPlansPage : ContentPage
     private readonly MemberTrainingApi api;
     private readonly MemberTrainingPlan? selectedPlan;
     private readonly VerticalStackLayout content = new() { Padding = 24, Spacing = 14 };
+    private bool showSavedPlans;
     private bool loading;
     private bool loaded;
     private bool openingPlan;
@@ -53,7 +54,29 @@ internal sealed class WorkoutPlansPage : ContentPage
 
         loading = true;
         content.Children.Clear();
-        content.Add(Heading(selectedPlan?.Name ?? "My workout plans", 28));
+        content.Add(Heading(selectedPlan?.Name ?? "Workout plans", 28));
+        if (selectedPlan is null)
+        {
+            var tabs = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) } };
+            foreach (var saved in new[] { false, true })
+            {
+                var button = new Button { Text = saved ? "My plans" : "Discover", IsEnabled = saved != showSavedPlans };
+                button.Clicked += async (_, _) =>
+                {
+                    if (loading) return;
+                    showSavedPlans = saved;
+                    await LoadAsync();
+                };
+                tabs.Add(button, saved ? 1 : 0);
+            }
+            content.Add(tabs);
+            if (!showSavedPlans)
+            {
+                ShowDiscovery();
+                loading = false;
+                return;
+            }
+        }
         var indicator = new ActivityIndicator { IsRunning = true, HorizontalOptions = LayoutOptions.Start };
         var status = new Label { Text = "Loading workout plans…" };
         content.Add(indicator);
@@ -71,7 +94,8 @@ internal sealed class WorkoutPlansPage : ContentPage
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             content.Add(new Label { Text = "Sign in again to view your workout plans." });
-            var signIn = new Button { Text = "Back to sign in" };
+            var signIn = new Button();
+            WorkoutIcon.Apply(signIn, "‹", "Back to sign in");
             signIn.Clicked += (_, _) =>
             {
                 SecureStorage.Default.Remove(MainPage.MemberTokenKey);
@@ -99,14 +123,30 @@ internal sealed class WorkoutPlansPage : ContentPage
 
     private void AddRetry()
     {
-        var retry = new Button { Text = "Try again" };
+        var retry = new Button();
+        WorkoutIcon.Apply(retry, "↻", "Try again");
         retry.Clicked += async (_, _) => await LoadAsync();
         content.Add(retry);
     }
 
+    private void ShowDiscovery()
+    {
+        content.Add(Heading("Popular plans", 22));
+        content.Add(BrowseTile.Grid([
+            BrowseTile.Create("Home training", BrowseTile.ExercisePhoto("Dumbbell_Floor_Press"), "⌂", () => Navigation.PushAsync(new ApprovedTemplatesPage(api, venue: "Home"))),
+            BrowseTile.Create("Gym training", BrowseTile.ExercisePhoto("Dumbbell_Bench_Press"), "▤", () => Navigation.PushAsync(new ApprovedTemplatesPage(api, venue: "Gym"))),
+            BrowseTile.Create("Endurance", BrowseTile.ExercisePhoto("Mountain_Climbers"), "↗", () => Navigation.PushAsync(new ApprovedTemplatesPage(api, focus: "Endurance"))),
+            BrowseTile.Create("Powerlifting", BrowseTile.ExercisePhoto("Barbell_Squat"), "◆", () => Navigation.PushAsync(new ApprovedTemplatesPage(api, focus: "Powerlifting")))
+        ]));
+        content.Add(Heading("Custom workout plan", 22));
+        content.Add(BrowseTile.Create("Build your own plan", null, "+", () => Navigation.PushAsync(new CreateTrainingPlanPage(api))));
+        content.Add(Heading("Professional assistance", 22));
+        content.Add(BrowseTile.Create("Get professional assistance", null, "◎",
+            () => Navigation.PushAsync(new TrainerDirectoryPage(api, requestPlan: true))));
+    }
+
     private void ShowPlans(List<MemberTrainingPlan> plans)
     {
-        content.Add(MemberNavigationTile.Create("＋", "Create workout plan", () => Navigation.PushAsync(new PlanJourneyPage(api))));
         if (plans.Count == 0)
         {
             content.Add(Card(Heading("No saved workout plans yet", 18),
@@ -116,7 +156,7 @@ internal sealed class WorkoutPlansPage : ContentPage
 
         foreach (var plan in plans)
         {
-            var open = MemberNavigationTile.Create("›", "Open plan", async () =>
+            var open = WorkoutIcon.Create("▤", $"Open {plan.Name}", async () =>
             {
                 if (openingPlan)
                     return;
@@ -125,9 +165,9 @@ internal sealed class WorkoutPlansPage : ContentPage
                 try { await Navigation.PushAsync(new WorkoutPlansPage(api, plan)); }
                 finally { openingPlan = false; }
             });
-            SemanticProperties.SetDescription(open, $"Open {plan.Name}");
-            content.Add(Card(Heading(plan.Name, 20),
-                new Label { Text = $"{plan.Status} · Starts {plan.StartDate:d MMM yyyy}" }, open));
+            var planInfo = new VerticalStackLayout { Spacing = 4,
+                Children = { Heading(plan.Name, 20), new Label { Text = $"{plan.Status} · Starts {plan.StartDate:d MMM yyyy}" } } };
+            content.Add(Card(WorkoutThumbnail.NextTo(plan.ThumbnailUrl, WorkoutIcon.Header(planInfo, open))));
         }
     }
 
@@ -151,6 +191,13 @@ internal sealed class WorkoutPlansPage : ContentPage
         if (plan.Days.Count == 0)
             content.Add(new Label { Text = "This plan has no scheduled days." });
 
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (assignment.StartDate > today)
+            content.Add(new Label { Text = $"Logging opens on {assignment.StartDate:d MMM yyyy}." });
+        else if (assignment.EndDate is { } end && end < today)
+            content.Add(new Label { Text = $"This plan ended on {end:d MMM yyyy}." });
+        var canStart = assignment.StartDate <= today && (assignment.EndDate is null || assignment.EndDate >= today);
+
         foreach (var day in plan.Days.OrderBy(day => day.DayNumber))
         {
             var items = new List<View>();
@@ -164,7 +211,7 @@ internal sealed class WorkoutPlansPage : ContentPage
                     new Label { Text = day.IsRestDay ? "Rest day" : $"{day.Exercises.Count} exercises", FontSize = 13 }
                 }
             };
-            if (!day.IsRestDay && day.Exercises.Count > 0)
+            if (canStart && !day.IsRestDay && day.Exercises.Count > 0)
                 items.Add(WorkoutIcon.Header(dayInfo, WorkoutIcon.Create("▶", $"Log workout for {day.Name}",
                     () => Navigation.PushAsync(new PlanWorkoutPage(api, assignmentId, day.Id)), primary: true)));
             else
@@ -183,7 +230,7 @@ internal sealed class WorkoutPlansPage : ContentPage
                     Spacing = 2,
                     Children = { Heading(exercise.ExerciseName, 15), new Label { Text = target, FontSize = 13 } }
                 };
-                items.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#CBDCEA") });
+                items.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#E6D9CE") });
                 items.Add(nameAndTarget);
             }
 
@@ -198,10 +245,10 @@ internal sealed class WorkoutPlansPage : ContentPage
         {
             var column = grid.ColumnDefinitions.Count;
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            var tile = Card(new Label { Text = item.Item1, TextColor = Color.FromArgb("#16304B"), FontSize = 16, FontAttributes = FontAttributes.Bold },
-                new Label { Text = item.Item2, TextColor = Color.FromArgb("#36516B"), FontSize = 11 });
+            var tile = Card(new Label { Text = item.Item1, TextColor = Color.FromArgb("#29231F"), FontSize = 16, FontAttributes = FontAttributes.Bold },
+                new Label { Text = item.Item2, TextColor = Color.FromArgb("#695B53"), FontSize = 11 });
             tile.Padding = 8;
-            tile.BackgroundColor = Color.FromArgb("#EAF3FB");
+            tile.BackgroundColor = Color.FromArgb("#F8ECE3");
             tile.StrokeThickness = 0;
             grid.Add(tile, column);
         }

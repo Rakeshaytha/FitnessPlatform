@@ -11,20 +11,42 @@ internal sealed class LoggedSetFields : VerticalStackLayout
 
     private readonly MemberAppSettings settings;
 
-    public LoggedSetFields(int? savedReps = null, decimal? savedWeight = null, int? savedDuration = null, MemberAppSettings? settings = null)
+    public LoggedSetFields(int? savedReps = null, decimal? savedWeight = null, int? savedDuration = null, MemberAppSettings? settings = null, bool durationFirst = false)
     {
         reps.Text = savedReps?.ToString();
         this.settings = settings ?? new();
         weight.Placeholder = $"Weight ({this.settings.WeightUnit})";
         weight.Text = savedWeight is decimal kg ? this.settings.DisplayWeight(kg).ToString() : null;
         seconds.Text = savedDuration?.ToString();
-        Spacing = 4;
-        foreach (var field in new[] { reps, weight, seconds })
+        Spacing = 8;
+        var primary = new Grid { ColumnSpacing = 12 };
+        primary.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        primary.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        primary.Add(Field(durationFirst ? seconds : reps), 0);
+        primary.Add(Field(weight), 1);
+        Add(primary);
+
+        var extra = Field(durationFirst ? reps : seconds);
+        extra.IsVisible = !string.IsNullOrWhiteSpace((durationFirst ? reps : seconds).Text);
+        var toggle = new Button();
+        WorkoutIcon.Apply(toggle, extra.IsVisible ? "−" : "+", extra.IsVisible ? "Hide extra measurement" : "Show extra measurement");
+        toggle.Clicked += (_, _) =>
         {
-            SemanticProperties.SetDescription(field, field.Placeholder);
-            Add(new Label { Text = field.Placeholder, FontSize = 12 });
-            Add(field);
-        }
+            extra.IsVisible = !extra.IsVisible;
+            WorkoutIcon.Apply(toggle, extra.IsVisible ? "−" : "+", extra.IsVisible ? "Hide extra measurement" : "Show extra measurement");
+        };
+        Add(toggle);
+        Add(extra);
+    }
+
+    private static VerticalStackLayout Field(Entry field)
+    {
+        SemanticProperties.SetDescription(field, field.Placeholder);
+        return new VerticalStackLayout
+        {
+            Spacing = 2,
+            Children = { new Label { Text = field.Placeholder, FontSize = 12 }, field }
+        };
     }
 
     public bool TryRead(out LoggedExerciseSet set, bool hasRecordedDistance = false)

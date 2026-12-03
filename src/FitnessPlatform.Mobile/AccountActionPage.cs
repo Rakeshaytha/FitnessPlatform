@@ -29,8 +29,8 @@ internal sealed class AccountActionPage : MemberContentPage
             Body.Add(confirm);
         }
 
-        Body.Add(Action(action == AccountAction.Register ? "Create account" : "Send email", SubmitAsync));
-        Body.Add(Action("Back to sign in", () => Navigation.PopModalAsync()));
+        Body.Add(TextAction(action == AccountAction.Register ? "Create account" : "Send email", SubmitAsync));
+        Body.Add(TextAction("Back to sign in", () => Navigation.PopModalAsync()));
         AddResults();
     }
 

@@ -97,7 +97,14 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
     public Task<List<MemberTrainingPlan>> ListAsync(Guid profileId, CancellationToken ct) =>
         TrainingAssignments(db, profileId).AsNoTracking()
             .OrderByDescending(item => item.Status == "Active").ThenBy(item => item.WorkoutPlan.Name).ThenBy(item => item.Id)
-            .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status))
+            .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status)
+            {
+                ThumbnailUrl = db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
+                    .SelectMany(day => day.Exercises.Where(exercise => exercise.Exercise.ImageUrl != null && exercise.Exercise.ImageUrl != "")
+                        .Select(exercise => new { day.DayNumber, exercise.ExerciseOrder, exercise.Exercise.ImageUrl }))
+                    .OrderBy(exercise => exercise.DayNumber).ThenBy(exercise => exercise.ExerciseOrder)
+                    .Select(exercise => exercise.ImageUrl).FirstOrDefault()
+            })
             .ToListAsync(ct);
 
     public Task<MemberWorkoutPlanAssignment?> GetAssignmentAsync(Guid profileId, Guid assignmentId, CancellationToken ct) =>

@@ -15,6 +15,24 @@ public partial class MainPage : ContentPage
     private Task OpenAccountPageAsync(AccountAction action) =>
         signingIn ? Task.CompletedTask : Navigation.PushModalAsync(new AccountActionPage(action, EmailEntry.Text));
 
+    private async void OnGoogleClicked(object? sender, EventArgs e)
+    {
+        if (signingIn) return;
+        signingIn = true;
+        SignInMessage.Text = "Opening Google…";
+        try
+        {
+            var login = await GoogleMemberSignIn.SignInAsync();
+            await SecureStorage.Default.SetAsync(MemberTokenKey, login.AccessToken);
+            PasswordEntry.Text = "";
+            Window.Page = new MemberTabsPage(new MemberTrainingApi(login.AccessToken));
+        }
+        catch (InvalidOperationException error) { SignInMessage.Text = error.Message; }
+        catch (OperationCanceledException) { SignInMessage.Text = "Google sign-in was cancelled or timed out."; }
+        catch (Exception) { SignInMessage.Text = "Google sign-in could not be completed. Try again."; }
+        finally { signingIn = false; }
+    }
+
     private async void OnSignInClicked(object? sender, EventArgs e)
     {
         if (signingIn) return;

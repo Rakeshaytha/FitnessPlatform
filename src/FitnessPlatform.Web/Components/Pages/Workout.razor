@@ -9,8 +9,9 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
 @inject MemberWorkoutApi Api
 @inject IJSRuntime Js
+@inject NavigationManager Navigation
 
-<PageTitle>Workout | RepPath Beta 2.0</PageTitle>
+<PageTitle>Workout | RepPath Beta 3.0</PageTitle>
 
 <section class="workout member-workspace">
     <header class="workout-header">
@@ -25,6 +26,7 @@
             else if (session is { Session.Status: "Paused" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button> }
             else if (session is null && plan is not null) { <a class="btn btn-primary" href="/workout#planned-workout">Start planned workout</a> }
             else if (session is { Session.Status: "Completed" or "Cancelled" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick="LoadWorkoutAsync">Back to training</button> }
+            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => GoogleAsync(true)">Link Google account</button>
             <a class="btn @(plan is null && session is null ? "btn-primary" : "btn-outline-primary")" href="exercises">Log an exercise</a>
         </nav>
     }
@@ -44,6 +46,7 @@
             <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
             <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
+            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => GoogleAsync(false)">Continue with Google</button>
             <a href="forgot-password">Forgot password?</a>
             <a href="verify-email">Resend verification email</a>
             <p class="mb-0">New member? <a href="register">Create an account</a></p>
@@ -121,9 +124,9 @@
                 @if (summary is { } result)
                 {
                     <dl class="workout-stats">
-                        <div><dt>Completed exercises</dt><dd>@result.CompletedExercises</dd></div>
-                        <div><dt>Completed sets</dt><dd>@result.CompletedSets</dd></div>
-                        <div><dt>Active time</dt><dd>@FormatDuration(result.TotalDurationSeconds)</dd></div>
+                        <div><dt><span class="rep-metric-icon" aria-hidden="true">✓</span>Completed exercises</dt><dd>@result.CompletedExercises</dd></div>
+                        <div><dt><span class="rep-metric-icon" aria-hidden="true">▤</span>Completed sets</dt><dd>@result.CompletedSets</dd></div>
+                        <div><dt><span class="rep-metric-icon" aria-hidden="true">◷</span>Active time</dt><dd>@FormatDuration(result.TotalDurationSeconds)</dd></div>
                         <div><dt>Volume</dt><dd>@settings.DisplayWeight(result.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
                     </dl>
                     <WorkoutHighlight Summary="result" Settings="settings" />
@@ -420,10 +423,10 @@
             {
                 <p>Pick a ready-made plan for where you train, build your own, or get help from a trainer.</p>
                 <div class="catalog-actions">
-                    <a class="btn btn-primary" href="workout/plans">Browse approved templates</a>
+                    <a class="btn btn-primary" href="workout/plans">Discover workout plans</a>
                     <a class="btn btn-outline-primary" href="workout/plans?mode=custom">Create my own training plan</a>
 
-                    <a class="btn btn-outline-primary" href="workout/plans?mode=trainer">Find a trainer</a>
+                    <a class="btn btn-outline-primary" href="trainers">Find a trainer</a>
                 </div>
             }
             @if (error == "Member profile not found.")
@@ -493,6 +496,8 @@
     private List<MemberTrainingPlan> trainingPlans = [];
     [SupplyParameterFromQuery(Name = "plan")] public Guid? RequestedPlan { get; set; }
     [SupplyParameterFromQuery(Name = "day")] public Guid? RequestedDay { get; set; }
+    [SupplyParameterFromQuery(Name = "googleCode")] public string? GoogleCode { get; set; }
+    [SupplyParameterFromQuery(Name = "googleState")] public string? GoogleState { get; set; }
     private MemberWorkoutPlanDetailResponse? plan;
     private WorkoutSessionDetailResponse? session;
     private WorkoutSessionSummaryResponse? summary;
@@ -514,6 +519,15 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
+            if (GoogleState is { } state)
+            {
+                try
+                {
+                    await Api.CompleteGoogleAsync(GoogleCode, state);
+                    signedIn = true;
+                }
+                finally { Navigation.NavigateTo("workout", replace: true); }
+            }
             if (signedIn)
             {
                 await LoadSettingsAsync();
@@ -523,6 +537,9 @@
         ready = true;
         StateHasChanged();
     }
+
+    private Task GoogleAsync(bool link) => RunAsync(async () =>
+        Navigation.NavigateTo(await Api.StartGoogleAsync(link), forceLoad: true));
 
     private Task SignInAsync() => RunAsync(async () =>
     {

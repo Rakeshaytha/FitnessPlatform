@@ -9,12 +9,36 @@ internal sealed class TrainerDirectoryPage : MemberContentPage
     private readonly Entry search = new() { Placeholder = "Name or specialty" };
     private bool loaded;
 
-    public TrainerDirectoryPage(MemberTrainingApi api) : base("Trainers")
+    private readonly bool requestPlan;
+
+    public TrainerDirectoryPage(MemberTrainingApi api, bool requestPlan = false)
+        : base(requestPlan ? "Create a tailored workout plan" : "Trainers")
     {
         this.api = api;
+        this.requestPlan = requestPlan;
+        if (requestPlan)
+            Body.Add(Heading("Choose a fitness trainer"));
         Body.Add(search);
         Body.Add(Action("Search trainers", () => LoadAsync(1, search.Text?.Trim() ?? "")));
         AddResults();
+        if (requestPlan)
+        {
+            Body.Add(Heading("Nutrition support (optional)"));
+            var nutritionists = new VerticalStackLayout { Spacing = 8 };
+            Body.Add(TextAction("Show available nutritionists", () => RunAsync(async () =>
+            {
+                var options = await api.GetAsync<List<NutritionProfessionalOption>>("api/member/nutrition/professionals");
+                nutritionists.Children.Clear();
+                foreach (var professional in options.Where(item => item.Verified && item.Available))
+                {
+                    nutritionists.Add(Card(Heading(professional.Name), Text(professional.Specialty),
+                        TextAction("Request diet plan review", () => Navigation.PushAsync(new DietPlansPage(api, professional)))));
+                }
+                if (nutritionists.Children.Count == 0)
+                    nutritionists.Add(Text("No verified nutritionists are available right now."));
+            }, "Could not load nutritionists. Try again.")));
+            Body.Add(nutritionists);
+        }
     }
 
     protected override async void OnAppearing()
@@ -43,6 +67,8 @@ internal sealed class TrainerDirectoryPage : MemberContentPage
                             throw new HttpRequestException("No browser is available.");
                     }, "Could not open the trainer profile.")));
             }
+            if (requestPlan && card.Content is VerticalStackLayout actions)
+                actions.Add(TextAction("Request a tailored plan", () => Navigation.PushAsync(new TrainerPlanRequestPage(api, trainer))));
             Results.Add(card);
         }
         if (page > 1)
@@ -51,6 +77,7 @@ internal sealed class TrainerDirectoryPage : MemberContentPage
             Results.Add(Action("Next page", () => LoadAsync(page + 1, term)));
         loaded = true;
     }, "Could not load trainers. Try searching again.");
+
 }
 
 internal sealed class NutritionistsPage : MemberContentPage
@@ -85,8 +112,11 @@ internal sealed class NutritionistsPage : MemberContentPage
         {
             var details = string.Join(" · ", new[] { professional.Language, professional.Location, professional.Credential }
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
-            Results.Add(Card(Heading(professional.Name), Text(professional.Specialty), Text(details),
-                Text(professional.Verified ? "Verified" : "Verification pending")));
+            var card = Card(Heading(professional.Name), Text(professional.Specialty), Text(details),
+                Text(professional.Verified ? "Verified" : "Verification pending"));
+            if (professional.Verified && professional.Available && card.Content is VerticalStackLayout actions)
+                actions.Add(TextAction("Request diet plan review", () => Navigation.PushAsync(new DietPlansPage(api, professional))));
+            Results.Add(card);
         }
         loaded = true;
     }, "Could not load nutritionists. Try searching again.");

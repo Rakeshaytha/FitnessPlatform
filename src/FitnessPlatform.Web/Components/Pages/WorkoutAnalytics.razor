@@ -8,8 +8,9 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 
-<PageTitle>@PageHeading | RepPath Beta 2.0</PageTitle>
+<PageTitle>@PageHeading | RepPath Beta 3.0</PageTitle>
 
 <section class="member-workspace analytics">
     @if (ProfileRecords)
@@ -43,6 +44,19 @@
     }
     else
     {
+        <nav class="analytics-periods" aria-label="Reporting period">
+            @foreach (var period in new[] { (7, "Week"), (30, "Month"), (365, "Year") })
+            {
+                <button type="button" class="btn @(ActiveRange == period.Item1 ? "btn-primary" : "btn-outline-primary")"
+                    aria-pressed="@(ActiveRange == period.Item1 ? "true" : "false")" disabled="@busy"
+                    @onclick="() => SetRangeAsync(period.Item1)">@period.Item2</button>
+            }
+        </nav>
+        @if (busy) { <p role="status">Loading workout analytics…</p> }
+        @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+        @if (report is null)
+        {
+            <details class="member-panel analytics-options" open><summary>Filters and grouping</summary>
         @if (!RecordsView)
         {
             <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
@@ -68,10 +82,60 @@
             <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
         </form>
 
-        @if (busy) { <p role="status">Loading workout analytics…</p> }
-        @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+            </details>
+        }
         @if (report is { } result)
         {
+            <section class="analytics-activity" aria-label="Training activity">
+                <div>
+                    <h2><span class="analytics-icon" aria-hidden="true">↗</span> Training activity</h2>
+                    <p>@result.FromDate.ToString("d MMM yyyy") – @result.ToDate.ToString("d MMM yyyy")</p>
+                </div>
+                <div class="analytics-activity-total"><strong>@result.Totals.TrainingDays</strong> training days</div>
+                @if (result.Interval == WorkoutAnalyticsInterval.Day && result.ToDate.DayNumber - result.FromDate.DayNumber is >= 0 and < 14)
+                {
+                    var activity = result.OverallPoints.ToLookup(point => point.PeriodStart);
+                    <ul class="analytics-activity-days" aria-label="Daily training activity">
+                        @for (var dayNumber = result.FromDate.DayNumber; dayNumber <= result.ToDate.DayNumber; dayNumber++)
+                        {
+                            var day = DateOnly.FromDayNumber(dayNumber);
+                            var logged = activity[day].Any(point => point.Totals.TrainingDays > 0);
+                            <li class="@(logged ? "logged" : "")" title="@($"{day:d MMM}: {(logged ? "Workout logged" : "No workout logged")}")">
+                                <span aria-hidden="true">@day.ToString("ddd")</span>
+                                <strong aria-hidden="true">@day.Day</strong>
+                                <span class="visually-hidden">@day.ToString("d MMM yyyy") · @(logged ? "Workout logged" : "No workout logged")</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+            <details class="member-panel analytics-options" open="@(report is null)"><summary>Filters and grouping</summary>
+        @if (!RecordsView)
+        {
+            <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
+                @foreach (var choice in Enum.GetValues<WorkoutAnalyticsGrouping>())
+                {
+                    <button type="button" class="btn @(choice == grouping ? "btn-primary" : "btn-outline-primary")"
+                            aria-pressed="@(choice == grouping ? "true" : "false")" disabled="@busy"
+                            @onclick="() => SelectGroupingAsync(choice)">@Name(choice)</button>
+                }
+            </div>
+        }
+        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
+            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
+            <label>Interval
+                <select class="form-select" @bind="interval">
+                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
+                    {
+                        <option value="@choice">@choice</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
+        </form>
+
+            </details>
             @if (result.Series.Count == 0)
             {
                 <p class="member-panel">No completed working sets in this date range.</p>
@@ -79,12 +143,11 @@
             else
             {
                 <section class="analytics-summary" aria-label="Totals for the selected date range">
-                    <div><span>Training days</span><strong>@result.Totals.TrainingDays</strong></div>
-                    <div><span>Exercises completed</span><strong>@result.Totals.ExercisesPerformed</strong></div>
-                    <div><span>Workouts</span><strong>@result.Totals.Workouts</strong></div>
-                    <div><span>Working sets</span><strong>@result.Totals.Sets</strong></div>
-                    <div><span>Reps</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Reps)</strong></div>
-                    <div><span>Training volume</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Volume)</strong></div>
+                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">✓</span><strong>@result.Totals.ExercisesPerformed</strong><span>Exercises completed</span></div>
+                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">◷</span><strong>@result.Totals.Workouts</strong><span>Workouts</span></div>
+                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">▤</span><strong>@result.Totals.Sets</strong><span>Working sets</span></div>
+                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">↻</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Reps)</strong><span>Reps</span></div>
+                    <div class="analytics-tile analytics-tile-volume"><span class="analytics-icon" aria-hidden="true">◆</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Volume)</strong><span>Training volume</span></div>
                 </section>
                 <section class="member-panel analytics-trend @(RecordsView && seriesKey != "all" ? "analytics-strength" : "")">
                     <h2>@(RecordsView ? seriesKey == "all" ? "Activity over time" : "Weight and rep progress" : "Progress over time")</h2>
@@ -169,7 +232,7 @@
             {
                 <section class="member-panel plan-follow-through">
                     <h2>Plan follow-through</h2>
-                    <p>Weekly targets count full plan weeks that have ended. Each training day counts once toward its week.</p>
+                    <p>Each day with a completed plan workout counts once toward its weekly goal.</p>
                     <div class="analytics-summary">
                         @foreach (var plan in result.PlanAdherence)
                         {
@@ -178,20 +241,20 @@
                                 <p>Started @plan.StartDate.ToString("d MMM yyyy") · @plan.DaysPerWeek target days/week</p>
                                 @if (plan.CurrentWeekTarget is int weeklyTarget)
                                 {
-                                    <p><strong>@plan.CurrentWeekCompleted of @weeklyTarget planned workouts complete this plan week</strong></p>
+                                    <p><strong>This plan week · @plan.CurrentWeekCompleted of @weeklyTarget training days</strong></p>
                                     <progress value="@Math.Min(plan.CurrentWeekCompleted, weeklyTarget)" max="@weeklyTarget" aria-label="Current plan week"></progress>
                                 }
                                 @if (plan.TargetPercent is int percent)
                                 {
-                                    <strong>@percent% of target</strong>
+                                    <strong>Completed plan weeks · @percent% of target</strong>
                                     <progress value="@plan.CreditedDays" max="@plan.TargetDays" aria-label="Weekly training-day target"></progress>
                                     <p>@plan.CreditedDays of @plan.TargetDays target days met</p>
                                 }
                                 else
                                 {
-                                    <p>Progress toward the weekly target appears after a full plan week ends.</p>
+                                    <p>No full plan weeks have ended within the selected dates.</p>
                                 }
-                                <p>@plan.LoggedTrainingDays training days logged in this range</p>
+                                <p>Selected dates · @plan.LoggedTrainingDays training days logged</p>
                                 @if (plan.PlannedExercises > 0)
                                 {
                                     <p>@plan.CompletedExercises of @plan.PlannedExercises exercises completed in finished workouts</p>
@@ -223,6 +286,7 @@
     private DateOnly? selectedPeriod;
     private string? error;
     private bool ready;
+    private string? timeZoneId;
     private MemberAppSettings settings = new();
     private bool signedIn;
     private bool busy;
@@ -251,9 +315,30 @@
         {
             try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
             catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
+            try
+            {
+                await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+                timeZoneId = await module.InvokeAsync<string>("timeZone");
+            }
+            catch (JSException) { timeZoneId = null; }
             await LoadAsync();
         }
         StateHasChanged();
+    }
+
+    private int ActiveRange => to == DateOnly.FromDateTime(DateTime.Today) ? to.DayNumber - from.DayNumber + 1 : 0;
+
+    private Task SetRangeAsync(int days)
+    {
+        to = DateOnly.FromDateTime(DateTime.Today);
+        from = to.AddDays(1 - days);
+        interval = days switch
+        {
+            7 => WorkoutAnalyticsInterval.Day,
+            30 => WorkoutAnalyticsInterval.Week,
+            _ => WorkoutAnalyticsInterval.Month
+        };
+        return LoadAsync();
     }
 
     private Task SelectGroupingAsync(WorkoutAnalyticsGrouping choice)
@@ -282,6 +367,7 @@
             var reportGrouping = RecordsView ? WorkoutAnalyticsGrouping.Exercise : grouping;
             var path = FormattableString.Invariant(
                 $"api/member/workout-sessions/analytics?fromDate={from:yyyy-MM-dd}&toDate={to:yyyy-MM-dd}&grouping={reportGrouping}&interval={interval}");
+            if (!string.IsNullOrWhiteSpace(timeZoneId)) path += $"&timeZoneId={Uri.EscapeDataString(timeZoneId)}";
             if (AssignmentId is Guid assignment)
                 path += $"&assignmentId={assignment}";
             report = await Api.SendAsync<WorkoutAnalyticsResponse>(HttpMethod.Get, path);

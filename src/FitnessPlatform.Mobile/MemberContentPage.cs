@@ -42,6 +42,10 @@ internal abstract class MemberContentPage : ContentPage
             SecureStorage.Default.Remove(MainPage.MemberTokenKey);
             Window.Page = new MainPage();
         }
+        catch (WorkoutRequestException error)
+        {
+            status.Text = error.Message;
+        }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
         {
             status.Text = failure;
@@ -63,6 +67,14 @@ internal abstract class MemberContentPage : ContentPage
     internal static Label Text(string text) => new() { Text = text };
 
     internal static Button Action(string caption, Func<Task> action)
+    {
+        var button = TextAction(caption, action);
+        if (WorkoutIcon.ForAction(caption) is { } glyph)
+            WorkoutIcon.Apply(button, glyph, caption);
+        return button;
+    }
+
+    internal static Button TextAction(string caption, Func<Task> action)
     {
         var button = new Button { Text = caption };
         button.Clicked += async (_, _) => await action();

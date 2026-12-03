@@ -10,10 +10,24 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
     private IQueryable<Exercise> AvailableExercises =>
         store.ReadExercises.Where(exercise => exercise.IsActive && exercise.ReviewStatus == "Approved");
 
-    public async Task<bool> AreAvailableAsync(IReadOnlyCollection<Guid> exerciseIds, CancellationToken cancellationToken)
+    private IQueryable<Exercise> ForMember(Guid? userId) => userId is Guid owner
+        ? store.ReadAllExercises.Where(exercise => exercise.IsActive &&
+            (exercise.OwnerUserId == owner || (exercise.OwnerUserId == null && exercise.ReviewStatus == "Approved")))
+        : AvailableExercises;
+
+    public Task<List<ExerciseGroupTile>> GetGroupTilesAsync(Guid? userId, CancellationToken ct) =>
+        store.ListAsync(ForMember(userId).Where(exercise => exercise.MuscleGroup != "")
+            .GroupBy(exercise => exercise.MuscleGroup)
+            .OrderBy(group => group.Key)
+            .Select(group => new ExerciseGroupTile(group.Key, group
+                .Where(exercise => exercise.ImageUrl != null && exercise.ImageUrl != "")
+                .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id)
+                .Select(exercise => exercise.ImageUrl).FirstOrDefault())), ct);
+
+    public async Task<bool> AreAvailableAsync(IReadOnlyCollection<Guid> exerciseIds, CancellationToken cancellationToken, Guid? userId = null)
     {
         var distinctIds = exerciseIds.Distinct().ToArray();
-        return await store.CountAsync(AvailableExercises.Where(exercise => distinctIds.Contains(exercise.Id)), cancellationToken)
+        return await store.CountAsync(ForMember(userId).Where(exercise => distinctIds.Contains(exercise.Id)), cancellationToken)
             == distinctIds.Length;
     }
 
@@ -85,7 +99,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         CancellationToken cancellationToken,
         string? bodyPart = null)
     {
-        var query = AvailableExercises;
+        var query = ForMember(userId);
         if (!string.IsNullOrWhiteSpace(bodyPart))
         {
             var groups = ExerciseBodyRegion.MuscleGroups(bodyPart);
@@ -224,7 +238,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
     {
         var favourites = store.Favourites.Where(item => item.UserId == userId);
 
-        var exercise = await store.FirstAsync(AvailableExercises.Where(x => x.Id == id)
+        var exercise = await store.FirstAsync(ForMember(userId).Where(x => x.Id == id)
             .Select(x => new ExerciseResponse
             {
                 Id = x.Id,
@@ -266,7 +280,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
     {
         if (memberId is not Guid userId) return ExerciseCatalogResult.Unauthorized();
 
-        if (!await store.AnyAsync(AvailableExercises, exercise => exercise.Id == id, cancellationToken))
+        if (!await store.AnyAsync(ForMember(userId), exercise => exercise.Id == id, cancellationToken))
         {
             return ExerciseCatalogResult.NotFound();
         }

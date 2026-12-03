@@ -161,10 +161,17 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store, Time
     }
 
     public async Task<WorkoutSessionChangeResult> GetAnalyticsAsync(Guid? userId, DateOnly? fromDate, DateOnly? toDate,
-        WorkoutAnalyticsGrouping grouping, WorkoutAnalyticsInterval interval, Guid? assignmentId, CancellationToken ct)
+        WorkoutAnalyticsGrouping grouping, WorkoutAnalyticsInterval interval, Guid? assignmentId, CancellationToken ct, string? timeZoneId = null)
     {
         if (userId is null) return WorkoutSessionChangeResult.Unauthorized();
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var zone = TimeZoneInfo.Utc;
+        if (!string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            if (timeZoneId.Length > 128 || !TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var requestedZone))
+                return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose a valid time zone." });
+            zone = requestedZone;
+        }
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
         var to = toDate ?? today;
         var from = fromDate ?? DateOnly.FromDayNumber(Math.Max(0, to.DayNumber - 83));
         if (from > to || to.DayNumber - from.DayNumber > 365 || !Enum.IsDefined(grouping) || !Enum.IsDefined(interval))

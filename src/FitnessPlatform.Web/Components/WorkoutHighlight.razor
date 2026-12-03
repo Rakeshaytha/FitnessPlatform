@@ -3,7 +3,7 @@
 
 @if (Summary?.Improvement is { } improvement)
 {
-    <div class="alert alert-success">
+    <div class="alert alert-success d-flex flex-column gap-1">
         <strong>Personal best at this weight</strong>
         <div>@Settings.DescribeImprovement(improvement)</div>
     </div>

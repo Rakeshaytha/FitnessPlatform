@@ -1,7 +1,7 @@
 <ContentPage x:Class="FitnessPlatform.Mobile.MainPage">
     <ScrollView>
         <VerticalStackLayout Padding="28,48" Spacing="18" MaximumWidthRequest="480">
-            <Label Text="RepPath" Style="{StaticResource Headline}" SemanticProperties.HeadingLevel="Level1" />
+            <Label Text="RepPath Beta 3.0" Style="{StaticResource Headline}" SemanticProperties.HeadingLevel="Level1" />
             <Label Text="Sign in to your member account" HorizontalTextAlignment="Center" />
 
             <Label Text="Email address" />
@@ -13,6 +13,7 @@
                    ReturnType="Go" Completed="OnSignInClicked" SemanticProperties.Description="Password" />
 
             <Button x:Name="SignInButton" Text="Sign in" Clicked="OnSignInClicked" />
+            <Button Text="Continue with Google" Clicked="OnGoogleClicked" />
             <Label x:Name="SignInMessage" />
             <Button Text="Create member account" Clicked="OnRegisterClicked" />
             <Button Text="Forgot password?" Clicked="OnForgotClicked" />

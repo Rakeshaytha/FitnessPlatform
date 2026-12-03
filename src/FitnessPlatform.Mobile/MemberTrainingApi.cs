@@ -89,9 +89,26 @@ internal sealed class MemberTrainingApi(string accessToken)
             return response;
 
         using (response)
+        {
+            if ((path.StartsWith(SessionsPath + "/", StringComparison.Ordinal) ||
+                 path.StartsWith("api/member/trainer-plan-requests/", StringComparison.Ordinal)) &&
+                response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable)
+            {
+                WorkoutRequestError? detail = null;
+                try { detail = await response.Content.ReadFromJsonAsync<WorkoutRequestError>(); }
+                catch (System.Text.Json.JsonException) { }
+                if (!string.IsNullOrWhiteSpace(detail?.Error))
+                    throw new WorkoutRequestException(detail.Error, response.StatusCode);
+            }
             throw new HttpRequestException("RepPath could not complete the request.", null, response.StatusCode);
+        }
     }
 }
+
+internal sealed record WorkoutRequestError(string? Error);
+
+internal sealed class WorkoutRequestException(string message, HttpStatusCode status)
+    : HttpRequestException(message, null, status);
 
 internal static class RepPathApi
 {

@@ -11,10 +11,14 @@ internal sealed class DietPlansPage : MemberContentPage
     private readonly Entry minCalories = new() { Placeholder = "Minimum kcal/day", Keyboard = Keyboard.Numeric };
     private readonly Entry maxCalories = new() { Placeholder = "Maximum kcal/day", Keyboard = Keyboard.Numeric };
 
-    public DietPlansPage(MemberTrainingApi api) : base("Diet plans")
+    private readonly NutritionProfessionalOption? reviewer;
+
+    public DietPlansPage(MemberTrainingApi api, NutritionProfessionalOption? reviewer = null) : base("Diet plans")
     {
         this.api = api;
-        Body.Add(Text("Browse sample meal plans for professional review."));
+        this.reviewer = reviewer;
+        Body.Add(Text(reviewer is null ? "Browse sample meal plans for professional review." :
+            $"Choose a sample or saved draft to share with {reviewer.Name} for review."));
         Body.Add(cuisine);
         Body.Add(diet);
         Body.Add(minCalories);
@@ -52,7 +56,7 @@ internal sealed class DietPlansPage : MemberContentPage
         foreach (var sample in result.Items)
         {
             Results.Add(Card(Heading(sample.Name), Text(Summary(sample)),
-                Action("View meal schedule", () => Navigation.PushAsync(new DietPlanDetailPage(api, sample)))));
+                Action("View meal schedule", () => Navigation.PushAsync(new DietPlanDetailPage(api, sample, reviewer: reviewer)))));
         }
         if (page > 1)
             Results.Add(Action("Previous page", () => LoadSamplesAsync(query, page - 1)));
@@ -69,7 +73,7 @@ internal sealed class DietPlansPage : MemberContentPage
         foreach (var draft in drafts)
         {
             Results.Add(Card(Heading(draft.Plan.Name), Text(Summary(draft.Plan)), Text(draft.Status),
-                Action("View meal schedule", () => Navigation.PushAsync(new DietPlanDetailPage(api, draft.Plan, draft)))));
+                Action("View meal schedule", () => Navigation.PushAsync(new DietPlanDetailPage(api, draft.Plan, draft, reviewer)))));
         }
     }, "Could not load your saved diet plans. Try again.");
 
@@ -92,17 +96,20 @@ internal sealed class DietPlansPage : MemberContentPage
 
 internal sealed class DietPlanDetailPage : MemberContentPage
 {
-    public DietPlanDetailPage(MemberTrainingApi api, NutritionSample plan, NutritionDraftOption? draft = null) : base(plan.Name)
+    public DietPlanDetailPage(MemberTrainingApi api, NutritionSample plan, NutritionDraftOption? draft = null, NutritionProfessionalOption? reviewer = null) : base(plan.Name)
     {
         Body.Add(Text(DietPlansPage.Summary(plan)));
         Body.Add(Text("Review the schedule and ingredients with a nutrition professional."));
         Body.Add(Card(Heading("Meal schedule"), Text(plan.Schedule)));
         if (draft is null)
         {
-            var save = new Button { Text = "Save as draft" };
+            var save = new Button();
+            WorkoutIcon.Apply(save, "✓", "Save as draft");
             save.Clicked += async (_, _) => await RunAsync(async () =>
             {
-                await api.PostAsync<NutritionDraftOption>("api/member/nutrition/drafts", new SaveNutritionDraft(plan.Id));
+                var saved = await api.PostAsync<NutritionDraftOption>("api/member/nutrition/drafts", new SaveNutritionDraft(plan.Id));
+                if (reviewer is not null)
+                    await Navigation.PushAsync(new NutritionReviewPage(api, saved, reviewer.Id));
                 save.IsVisible = false;
                 Results.Add(Text("Saved to My saved diet plans."));
             }, "Could not save this plan. Check your profile and try again.");
@@ -112,7 +119,7 @@ internal sealed class DietPlanDetailPage : MemberContentPage
         {
             Body.Add(Text(draft.Status));
             if (draft.Status == "Draft")
-                Body.Add(Action("Request professional review", () => Navigation.PushAsync(new NutritionReviewPage(api, draft))));
+                Body.Add(Action("Request professional review", () => Navigation.PushAsync(new NutritionReviewPage(api, draft, reviewer?.Id))));
             if (!string.IsNullOrWhiteSpace(draft.Feedback))
                 Body.Add(Card(Heading("Professional feedback"), Text(draft.Feedback)));
         }

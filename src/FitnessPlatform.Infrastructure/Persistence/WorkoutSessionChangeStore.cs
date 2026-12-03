@@ -20,8 +20,9 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
         db.MemberWorkoutPlanAssignments.AsNoTracking().Include(assignment => assignment.WorkoutPlan)
             .SingleOrDefaultAsync(assignment => assignment.Id == assignmentId && assignment.UserProfileId == profileId, cancellationToken);
 
-    public Task<Exercise?> ReadApprovedExerciseAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Exercises.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.IsActive && item.ReviewStatus == "Approved", cancellationToken);
+    public Task<Exercise?> ReadMemberExerciseAsync(Guid id, Guid userId, CancellationToken cancellationToken) =>
+        db.Exercises.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.IsActive &&
+            (item.OwnerUserId == userId || (item.OwnerUserId == null && item.ReviewStatus == "Approved")), cancellationToken);
 
     public Task<WorkoutPlanDay?> FindAssignedDayAsync(Guid planId, Guid dayId, CancellationToken cancellationToken) =>
         db.WorkoutPlanDays.AsNoTracking().Include(day => day.Exercises).ThenInclude(exercise => exercise.Exercise)
@@ -42,6 +43,7 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
 
     public Task<WorkoutSession?> ReadOwnedSessionAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken) =>
         db.WorkoutSessions.AsNoTracking().AsSingleQuery().Include(session => session.Exercises).ThenInclude(exercise => exercise.Sets)
+            .Include(session => session.Exercises).ThenInclude(exercise => exercise.Exercise)
             .SingleOrDefaultAsync(session => session.Id == sessionId && session.UserProfileId == profileId, cancellationToken);
 
     public async Task AddSessionAsync(WorkoutSession session, CancellationToken cancellationToken)
@@ -78,7 +80,8 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
         var page = await query.OrderByDescending(x => x.WorkoutDate)
             .ThenByDescending(x => x.StartedAtUtc).ThenByDescending(x => x.Id)
             .Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize)
-            .Include(x => x.Exercises).ThenInclude(x => x.Sets).AsSingleQuery()
+            .Include(x => x.Exercises).ThenInclude(x => x.Sets)
+            .Include(x => x.Exercises).ThenInclude(x => x.Exercise).AsSingleQuery()
             .ToListAsync(cancellationToken);
         return (total, page);
     }

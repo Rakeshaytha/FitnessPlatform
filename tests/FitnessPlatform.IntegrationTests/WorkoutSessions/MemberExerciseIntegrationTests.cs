@@ -1,0 +1,69 @@
+using FitnessPlatform.Contracts.WorkoutPlans;
+using FitnessPlatform.Contracts.Exercises;
+using FitnessPlatform.Contracts.WorkoutSessions;
+using System.Net;
+using System.Net.Http.Json;
+
+namespace FitnessPlatform.IntegrationTests.WorkoutSessions;
+
+public sealed class MemberExerciseIntegrationTests
+{
+    [Fact]
+    public async Task CustomExerciseCanBeLoggedByItsCreatorOnly()
+    {
+        using var factory = WorkoutSessionTestData.CreateFactory();
+        using var owner = WorkoutSessionTestData.CreateClient(factory);
+        using var other = WorkoutSessionTestData.CreateClient(factory);
+        var member = await WorkoutSessionTestData.CreateUserAsync(factory);
+        var nonOwner = await WorkoutSessionTestData.CreateUserAsync(factory);
+        await WorkoutSessionTestData.AuthenticateAsync(owner, member.Email);
+        await WorkoutSessionTestData.AuthenticateAsync(other, nonOwner.Email);
+
+        using var created = await owner.PostAsJsonAsync("/api/exercise-library/custom",
+            new CreateMemberExercise("My plank variation", "Abdominals", "Bodyweight", "Home", "Mobility", null, "https://example.com/plank.png"));
+        created.EnsureSuccessStatusCode();
+        var item = await created.Content.ReadFromJsonAsync<MemberExerciseCreated>();
+        Assert.NotNull(item);
+        var path = $"/api/exercise-library/{item.Id}";
+        using var owned = await owner.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, owned.StatusCode);
+        using var hidden = await other.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+
+        var groups = await owner.GetFromJsonAsync<List<ExerciseGroupTile>>("/api/exercise-library/groups");
+        Assert.NotNull(groups);
+        Assert.Contains(groups, group => group.Name == "Abdominals" && group.ImageUrl != null);
+
+        const string plans = "/api/member/workout-plans";
+        var plan = new CreateWorkoutPlanRequest
+        {
+            Name = "Private exercise plan", DurationWeeks = 4,
+            Days = [new CreateWorkoutPlanDayRequest
+            {
+                DayNumber = 1, Name = "Training",
+                Exercises = [new AddWorkoutPlanExerciseRequest { ExerciseId = item.Id, ExerciseOrder = 1, Sets = 3, Reps = 8 }]
+            }]
+        };
+        using var invalidPlan = await other.PostAsJsonAsync(plans + "/custom", plan);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidPlan.StatusCode);
+        using var newPlan = await owner.PostAsJsonAsync(plans + "/custom", plan);
+        newPlan.EnsureSuccessStatusCode();
+        var planId = (await newPlan.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        using var selectedPlan = await owner.PostAsJsonAsync($"{plans}/{planId}/select",
+            new SelectMemberPlanRequest(WorkoutSessionTestData.DefaultWorkoutDate));
+        selectedPlan.EnsureSuccessStatusCode();
+        var saved = await owner.GetFromJsonAsync<List<MemberTrainingPlan>>(plans + "/training");
+        Assert.NotNull(saved);
+        Assert.Equal("https://example.com/plank.png", Assert.Single(saved).ThumbnailUrl);
+
+        const string logPath = "/api/member/workout-sessions/log-exercise";
+        var log = new LogExerciseRequest(Guid.NewGuid(), item.Id, WorkoutSessionTestData.DefaultTimeZoneId, [new(DurationSeconds: 30)]);
+        using var denied = await other.PostAsJsonAsync(logPath, log);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        using var logged = await owner.PostAsJsonAsync(logPath, log);
+        logged.EnsureSuccessStatusCode();
+        var history = await owner.GetFromJsonAsync<WorkoutSessionHistoryResponse>("/api/member/workout-sessions/history");
+        Assert.NotNull(history);
+        Assert.Equal("https://example.com/plank.png", Assert.Single(history.Sessions).ThumbnailUrl);
+    }
+}

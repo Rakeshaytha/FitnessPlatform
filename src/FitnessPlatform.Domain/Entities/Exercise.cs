@@ -6,6 +6,8 @@ public class Exercise
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public Guid? OwnerUserId { get; set; }
+
     public string Code { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;

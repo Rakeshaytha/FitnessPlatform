@@ -76,9 +76,9 @@ public sealed class MemberTrainingPlanService(
         }
 
         var ids = days.SelectMany(day => day.Exercises ?? []).Select(exercise => exercise.ExerciseId).Distinct().ToList();
-        if (!await catalog.AreAvailableAsync(ids, ct))
+        if (!await catalog.AreAvailableAsync(ids, ct, userId))
         {
-            return new(MemberPlanWriteStatus.Invalid, "Choose active, approved exercises from the library.");
+            return new(MemberPlanWriteStatus.Invalid, "Choose approved library exercises or your own custom exercises.");
         }
 
         var location = request.TrainingLocation?.Trim();

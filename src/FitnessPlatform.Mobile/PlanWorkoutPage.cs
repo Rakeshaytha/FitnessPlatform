@@ -19,7 +19,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         this.assignmentId = assignmentId;
         this.dayId = dayId;
         Body.Add(rest);
-        Body.Add(Action("Reload workout", OpenAsync));
+        Body.Add(TextAction("Reload workout", OpenAsync));
         AddResults();
     }
 
@@ -79,7 +79,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
                 throw;
             Show(active);
         }
-    }, "Could not open the workout. Check that the plan has started and try again.");
+    }, "Could not open the workout. Check your connection and try again.");
 
     private void Show(WorkoutSessionDetailResponse value)
     {
@@ -93,7 +93,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
         if (session.Status == "Paused")
         {
-            Results.Add(Action("Resume workout", () => ChangeAsync("resume")));
+            Results.Add(TextAction("Resume workout", () => ChangeAsync("resume")));
             return;
         }
 
@@ -110,10 +110,10 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
         if (value.Exercises.Any(exercise => exercise.Status == "Completed")
             && value.Exercises.All(exercise => exercise.Status is "Completed" or "Skipped"))
-            Results.Add(Action("Finish workout", () => ChangeAsync("complete")));
+            Results.Add(TextAction("Finish workout", () => ChangeAsync("complete")));
 
-        Results.Add(Action("Pause workout", () => ChangeAsync("pause")));
-        Results.Add(Action("Cancel workout", async () =>
+        Results.Add(TextAction("Pause workout", () => ChangeAsync("pause")));
+        Results.Add(TextAction("Cancel workout", async () =>
         {
             if (await DisplayAlertAsync("Cancel workout?", "The session will be marked as cancelled.", "Cancel workout", "Keep workout"))
                 await ChangeAsync("cancel");
@@ -142,11 +142,11 @@ internal sealed class PlanWorkoutPage : MemberContentPage
             }
 
             var editor = new VerticalStackLayout { Spacing = 6, IsVisible = false };
-            var fields = new LoggedSetFields(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, settings);
+            var fields = new LoggedSetFields(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0);
             var error = Text("");
             editor.Add(fields);
             editor.Add(error);
-            editor.Add(WorkoutIcon.Header(Text("Update set"), WorkoutIcon.Create("✓", $"Update set {set.SetNumber}", () =>
+            editor.Add(TextAction($"Update set {set.SetNumber}", () =>
             {
                 if (!fields.TryRead(out var values, set.ActualDistanceMeters > 0))
                 {
@@ -154,27 +154,28 @@ internal sealed class PlanWorkoutPage : MemberContentPage
                     return Task.CompletedTask;
                 }
                 return UpdateSetAsync(exercise.Id, set, values);
-            }, primary: true)));
-            body.Add(WorkoutIcon.Header(summary, WorkoutIcon.Create("✎", $"Edit set {set.SetNumber}", () =>
+            }));
+            body.Add(summary);
+            body.Add(TextAction($"Edit set {set.SetNumber}", () =>
             {
                 editor.IsVisible = !editor.IsVisible;
                 return Task.CompletedTask;
-            })));
+            }));
             body.Add(editor);
         }
 
         if (exercise.Status == "Pending" && !exerciseRunning)
-            body.Add(Action("Start exercise", () => ChangeAsync($"{path}/start")));
+            body.Add(TextAction("Start exercise", () => ChangeAsync($"{path}/start")));
 
         if (exercise.Status == "InProgress")
         {
             body.Add(new PreviousExerciseSet(api, exercise.ExerciseId, settings));
             var pending = exercise.Sets.FirstOrDefault(item => item.Status == "Pending");
-            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings);
+            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0);
             var validation = Text("");
             body.Add(fields);
             body.Add(validation);
-            var record = WorkoutIcon.Create(pending is null ? "+" : "✓", pending is null ? "Add and record set" : "Record set", () =>
+            var record = TextAction(pending is null ? "Add and record set" : $"Record set {pending.SetNumber}", () =>
             {
                 if (!fields.TryRead(out var values))
                 {
@@ -182,20 +183,16 @@ internal sealed class PlanWorkoutPage : MemberContentPage
                     return Task.CompletedTask;
                 }
                 return RecordSetAsync(exercise.Id, pending?.Id, values);
-            }, primary: true);
-            if (pending is null)
-                body.Add(WorkoutIcon.Header(Text("Add and record set"), record));
-            else
-            {
-                body.Add(WorkoutIcon.Header(Text($"Set {pending.SetNumber}"),
-                    WorkoutIcon.Create("×", $"Delete pending set {pending.SetNumber}", () => DeleteSetAsync(exercise.Id, pending.Id)), record));
-            }
+            });
+            body.Add(record);
+            if (pending is not null)
+                body.Add(TextAction($"Delete pending set {pending.SetNumber}", () => DeleteSetAsync(exercise.Id, pending.Id)));
             if (exercise.CompletedSets > 0 && exercise.PendingSets == 0)
-                body.Add(Action("Finish exercise", () => ChangeAsync($"{path}/complete")));
+                body.Add(TextAction("Finish exercise", () => ChangeAsync($"{path}/complete")));
         }
 
         if (exercise.Status is "Pending" or "InProgress")
-            body.Add(Action("Skip exercise", () => ChangeAsync($"{path}/skip")));
+            body.Add(TextAction("Skip exercise", () => ChangeAsync($"{path}/skip")));
 
         return Card(Heading(exercise.ExerciseName), new ExerciseProgressSection(api, exercise.ExerciseId, settings), body);
     }
