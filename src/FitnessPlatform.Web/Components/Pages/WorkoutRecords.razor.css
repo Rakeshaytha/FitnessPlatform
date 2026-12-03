@@ -1,12 +1,12 @@
-.records { max-width: 68rem; margin: 0 auto; padding: 1.25rem 0 3rem; color: #17263a; }
+.records { max-width: 68rem; margin: 0 auto; padding: 1.25rem 0 3rem; color: var(--rep-ink); }
 .records h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.05em; font-weight: 750; margin-bottom: 1rem; }
-.record-card { border: 1px solid #dce4ed; border-radius: 1rem; padding: clamp(1rem, 3vw, 1.65rem); }
+.record-card { border: 1px solid var(--rep-line); border-radius: 1rem; padding: clamp(1rem, 3vw, 1.65rem); }
 .record-card label { font-weight: 600; }
 .record-card select { max-width: 25rem; margin: .25rem 0 1rem; }
 .record-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0; }
-.record-metrics div { background: #eef4fa; border-radius: .65rem; padding: .85rem; }
+.record-metrics div { background: var(--rep-tint); border-radius: .65rem; padding: .85rem; }
 .record-metrics dd { font-size: 1.25rem; font-weight: 700; margin: 0; }
-.record-progression { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #dce4ed; }
+.record-progression { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rep-line); }
 .record-progression h2 { font-size: 1.35rem; font-weight: 700; }
 
 .records.profile-records { padding: .5rem 0 0; }

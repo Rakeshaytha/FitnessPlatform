@@ -53,6 +53,39 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
         SetToken(result.AccessToken);
     }
 
+    internal async Task<string> StartGoogleAsync(bool link)
+    {
+        var verifier = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var challenge = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier)));
+        var route = link ? "link" : "start";
+        var result = await SendAsync<FitnessPlatform.Contracts.Authentication.GoogleStartResponse>(HttpMethod.Post,
+            $"api/auth/google/{route}", new FitnessPlatform.Contracts.Authentication.GoogleStartRequest("web", challenge),
+            authenticate: link);
+        if (!Uri.TryCreate(result?.Url, UriKind.Absolute, out var url) ||
+            url.Scheme != Uri.UriSchemeHttps || url.Host != "accounts.google.com")
+            throw new WorkoutApiException(HttpStatusCode.BadGateway, null, "Invalid Google sign-in address.");
+        await storage.SetAsync(storageKey + "-google", verifier);
+        return url.AbsoluteUri;
+    }
+
+    internal async Task CompleteGoogleAsync(string? code, string state)
+    {
+        var key = storageKey + "-google";
+        var saved = await storage.GetAsync<string>(key);
+        await storage.DeleteAsync(key);
+        if (!saved.Success || string.IsNullOrWhiteSpace(saved.Value) || string.IsNullOrWhiteSpace(code))
+            throw new WorkoutApiException(HttpStatusCode.BadRequest, null, "Google sign-in expired or was cancelled.");
+        var login = await SendAsync<FitnessPlatform.Contracts.Authentication.LoginResponse>(HttpMethod.Post,
+            "api/auth/google/exchange", new FitnessPlatform.Contracts.Authentication.GoogleExchangeRequest(code, state, saved.Value),
+            authenticate: false);
+        if (login is null || !login.Roles.Contains(requiredRole, StringComparer.Ordinal))
+            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, "Sign in with a member account.");
+        await storage.SetAsync(storageKey, new MemberLogin(login.AccessToken, login.ExpiresAtUtc));
+        SetToken(login.AccessToken);
+    }
+
     public async Task SignOutAsync()
     {
         SetToken(null);

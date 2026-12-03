@@ -1,0 +1,8 @@
+<a class="btn btn-outline-primary workout-icon" href="@($"workout/analytics?assignmentId={AssignmentId}")"
+   aria-label="Plan personal records" title="Plan personal records">
+    <span aria-hidden="true">↗</span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public Guid AssignmentId { get; set; }
+}

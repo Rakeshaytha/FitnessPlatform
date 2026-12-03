@@ -1,8 +1,10 @@
 @page "/admin"
+@page "/admin/scheduling"
+@inject NavigationManager Navigation
 @using FitnessPlatform.Contracts.Authentication
 @using Microsoft.Extensions.DependencyInjection
 
-<PageTitle>Administration | RepPath Beta 2.0</PageTitle>
+<PageTitle>Administration | RepPath Beta 3.0</PageTitle>
 <section class="admin-workspace">
     <h1>Administration</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -30,6 +32,7 @@
             <button disabled="@panelEditing" class="@TabClass("planning")" aria-pressed="@(tab == "planning")" @onclick='() => tab = "planning"'>Planning catalog</button>
             <button disabled="@panelEditing" class="@TabClass("nutrition")" aria-pressed="@(tab == "nutrition")" @onclick='() => tab = "nutrition"'>Nutrition reviews</button>
             <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
+            <button disabled="@panelEditing" class="@TabClass("scheduling")" aria-pressed="@(tab == "scheduling")" @onclick='() => tab = "scheduling"'>Workout scheduling</button>
             <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
         </nav>
         @switch (tab)
@@ -63,6 +66,9 @@
             case "planning":
                 <AdminPlanningCatalog />
                 break;
+            case "scheduling":
+                <AdminWorkoutScheduling />
+                break;
             case "assignments":
                 <AdminAssignments />
                 break;
@@ -78,6 +84,12 @@
     private bool planApprovals;
     private string email = "", password = "", tab = "exercises";
     private string? error;
+
+    protected override void OnInitialized()
+    {
+        if (Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == "admin/scheduling")
+            tab = "scheduling";
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -9,8 +9,8 @@
 
 .member-plan-steps li {
     border-radius: .55rem;
-    background: #edf2f8;
-    color: #243b55;
+    background: var(--rep-tint);
+    color: var(--rep-ink);
     padding: .55rem .75rem;
 }
 
@@ -20,7 +20,7 @@
 }
 
 .member-plan-steps li[aria-current="step"] {
-    background: #215b98;
+    background: var(--rep-primary);
     color: #fff;
     font-weight: 700;
 }
@@ -55,7 +55,7 @@
 .builder-day-header { margin-bottom: .65rem; }
 .builder-exercise-card {
     background: #f6f8fc;
-    border: 1px solid #dce6f3;
+    border: 1px solid var(--rep-line);
     border-radius: .65rem;
     padding: .75rem;
     margin-top: .75rem;

@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FitnessPlatform.Contracts/FitnessPlatform.Contracts.csproj" />
+    <Project Path="src/FitnessPlatform.Mobile/FitnessPlatform.Mobile.csproj" />
+  </Folder>
+</Solution>

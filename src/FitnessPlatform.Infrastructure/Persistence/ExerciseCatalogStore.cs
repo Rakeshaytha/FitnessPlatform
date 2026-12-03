@@ -7,15 +7,16 @@ namespace FitnessPlatform.Infrastructure.Persistence;
 
 public sealed class ExerciseCatalogStore(FitnessPlatformDbContext db) : IExerciseCatalogStore
 {
-    public IQueryable<Exercise> ReadExercises => db.Exercises.AsNoTracking();
+    public IQueryable<Exercise> ReadExercises => ReadAllExercises.Where(exercise => exercise.OwnerUserId == null);
+    public IQueryable<Exercise> ReadAllExercises => db.Exercises.AsNoTracking();
     public IQueryable<ExerciseFavourite> Favourites => db.ExerciseFavourites.AsNoTracking();
     public IQueryable<ExerciseReviewAudit> ReviewAudits => db.ExerciseReviewAudits.AsNoTracking();
 
     public Task<Exercise?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Exercises.FirstOrDefaultAsync(exercise => exercise.Id == id, cancellationToken);
+        db.Exercises.FirstOrDefaultAsync(exercise => exercise.Id == id && exercise.OwnerUserId == null, cancellationToken);
 
     public Task<List<Exercise>> FindForUpdateAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
-        db.Exercises.Where(exercise => ids.Contains(exercise.Id)).ToListAsync(cancellationToken);
+        db.Exercises.Where(exercise => exercise.OwnerUserId == null && ids.Contains(exercise.Id)).ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyDictionary<Guid, string?>> GetReviewerEmailsAsync(Guid[] ids, CancellationToken cancellationToken) =>
         await db.Users.AsNoTracking().Where(user => ids.Contains(user.Id))

@@ -19,9 +19,10 @@ internal static class MemberPlanBuilderEndpoints
 
     private static async Task<IResult> ListAsync(int? page, bool? matchesDiet, bool? templatesOnly, bool? personalOnly,
         string? search, string? trainingLocation, string? muscleGroup, string? exerciseType,
+        string? bodyPart, string? equipment, int? daysPerWeek,
         HttpContext http, MemberTrainingPlanService service, CancellationToken ct) =>
         ToHttpResult(await service.SearchAsync(ReadUserId(http),
-            new MemberPlanSearch(page, matchesDiet, templatesOnly, personalOnly, search, trainingLocation, muscleGroup, exerciseType), ct));
+            new MemberPlanSearch(page, matchesDiet, templatesOnly, personalOnly, search, trainingLocation, muscleGroup, exerciseType, bodyPart, equipment, daysPerWeek), ct));
 
     private static async Task<IResult> PreviewAsync(Guid planId, HttpContext http,
         MemberTrainingPlanService service, CancellationToken ct) =>

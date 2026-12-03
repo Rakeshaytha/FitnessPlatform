@@ -18,8 +18,8 @@ public sealed class MemberTrainingPlanService(
 
         const int size = 20;
         var page = filter.Page ?? 1;
-        if (page < 1 || page > int.MaxValue / size)
-            return new(MemberPlanReadStatus.Invalid, Error: "Invalid page number.");
+        if (page < 1 || page > int.MaxValue / size || filter.DaysPerWeek is < 1 or > 7)
+            return new(MemberPlanReadStatus.Invalid, Error: "Choose a valid page and number of training days.");
 
         return new(MemberPlanReadStatus.Found, await store.SearchAsync(profile.Id, filter, page, size, ct));
     }
@@ -76,11 +76,14 @@ public sealed class MemberTrainingPlanService(
         }
 
         var ids = days.SelectMany(day => day.Exercises ?? []).Select(exercise => exercise.ExerciseId).Distinct().ToList();
-        if (!await catalog.AreAvailableAsync(ids, ct))
+        if (!await catalog.AreAvailableAsync(ids, ct, userId))
         {
-            return new(MemberPlanWriteStatus.Invalid, "Choose active, approved exercises from the library.");
+            return new(MemberPlanWriteStatus.Invalid, "Choose approved library exercises or your own custom exercises.");
         }
 
+        var location = request.TrainingLocation?.Trim();
+        if (!string.IsNullOrEmpty(location) && location is not ("Gym" or "Home" or "Mixed"))
+            return new(MemberPlanWriteStatus.Invalid, "Choose Gym, Home or Mixed for training location.");
         var training = await store.GetWorkoutPreferencesAsync(profile.Id, ct);
         var diet = await store.GetDietaryPreferencesAsync(profile.Id, ct);
         var schedule = WorkoutPlanDraft.OptionalText(request.CustomMealSchedule);
@@ -106,7 +109,7 @@ public sealed class MemberTrainingPlanService(
             Description = request.Description?.Trim() ?? "",
             GoalCode = "GENERAL_FITNESS",
             ExperienceLevel = training?.ExperienceLevel ?? "Beginner",
-            TrainingLocation = training?.TrainingLocation ?? "Mixed",
+            TrainingLocation = string.IsNullOrEmpty(location) ? training?.TrainingLocation ?? "Mixed" : location,
             DaysPerWeek = days.Count(day => !day.IsRestDay),
             DurationWeeks = request.DurationWeeks,
             ReviewStatus = "Personal",
@@ -162,4 +165,5 @@ public enum MemberPlanReadStatus { Found, Invalid, Missing }
 public sealed record MemberPlanReadResult<T>(MemberPlanReadStatus Status, T? Value = default, string? Error = null);
 
 public sealed record MemberPlanSearch(int? Page, bool? MatchesDiet, bool? TemplatesOnly, bool? PersonalOnly,
-    string? Search, string? TrainingLocation, string? MuscleGroup, string? ExerciseType);
+    string? Search, string? TrainingLocation, string? MuscleGroup, string? ExerciseType,
+    string? BodyPart = null, string? Equipment = null, int? DaysPerWeek = null);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -54,5 +54,12 @@ public sealed class WorkoutSessionSummaryResponse
 
     public decimal ProgressPercentage { get; set; }
 
+    public WorkoutImprovement? Improvement { get; set; }
+
     public string? Notes { get; set; }
+}
+
+public sealed record WorkoutImprovement(string ExerciseName, decimal WeightKg, int ExtraReps, bool PersonalBest)
+{
+    public string Description => $"{ExerciseName} · {ExtraReps} more {(ExtraReps == 1 ? "rep" : "reps")} at {WeightKg:0.###} kg";
 }

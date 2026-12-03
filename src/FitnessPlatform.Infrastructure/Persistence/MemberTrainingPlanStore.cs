@@ -1,5 +1,6 @@
 using FitnessPlatform.Application.Exercises;
 using FitnessPlatform.Contracts.Administration;
+using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.WorkoutPlans;
 using FitnessPlatform.Application.WorkoutPlans;
 using FitnessPlatform.Domain.Entities;
@@ -46,6 +47,23 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
                 item.Exercise.ExerciseType.ToUpper() == type));
         }
 
+        if (filter.DaysPerWeek is int daysPerWeek)
+            plans = plans.Where(plan => plan.DaysPerWeek == daysPerWeek);
+
+        if (!string.IsNullOrWhiteSpace(filter.BodyPart))
+        {
+            var groups = ExerciseBodyRegion.MuscleGroups(filter.BodyPart);
+            plans = plans.Where(plan => db.WorkoutPlanExercises.Any(item => item.WorkoutPlanDay.WorkoutPlanId == plan.Id &&
+                groups.Contains(item.Exercise.MuscleGroup.Trim().ToLower())));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Equipment))
+        {
+            var equipment = filter.Equipment.Trim().ToUpperInvariant();
+            plans = plans.Where(plan => !db.WorkoutPlanExercises.Any(item => item.WorkoutPlanDay.WorkoutPlanId == plan.Id &&
+                item.Exercise.Equipment.Trim().ToUpper() != equipment && item.Exercise.Equipment.Trim().ToUpper() != "BODYWEIGHT"));
+        }
+
         var options = plans.Select(plan => new
         {
             Plan = plan,
@@ -62,7 +80,8 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
                 item.Plan.NutritionGoal, item.Plan.DietType, item.Plan.Cuisine, item.Matches,
                 db.MemberWorkoutPlanAssignments.Any(assignment => assignment.UserProfileId == profileId &&
                     assignment.WorkoutPlanId == item.Plan.Id &&
-                    (assignment.Status == "Active" || assignment.Status == "Saved")))).ToListAsync(ct);
+                    (assignment.Status == "Active" || assignment.Status == "Saved")))
+            { TrainingLocation = item.Plan.TrainingLocation }).ToListAsync(ct);
         return new AdminCatalogPage<MemberPlanOption>(number, rows.Count > size, rows.Take(size).ToList());
     }
 
@@ -78,7 +97,14 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
     public Task<List<MemberTrainingPlan>> ListAsync(Guid profileId, CancellationToken ct) =>
         TrainingAssignments(db, profileId).AsNoTracking()
             .OrderByDescending(item => item.Status == "Active").ThenBy(item => item.WorkoutPlan.Name).ThenBy(item => item.Id)
-            .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status))
+            .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status)
+            {
+                ThumbnailUrl = db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
+                    .SelectMany(day => day.Exercises.Where(exercise => exercise.Exercise.ImageUrl != null && exercise.Exercise.ImageUrl != "")
+                        .Select(exercise => new { day.DayNumber, exercise.ExerciseOrder, exercise.Exercise.ImageUrl }))
+                    .OrderBy(exercise => exercise.DayNumber).ThenBy(exercise => exercise.ExerciseOrder)
+                    .Select(exercise => exercise.ImageUrl).FirstOrDefault()
+            })
             .ToListAsync(ct);
 
     public Task<MemberWorkoutPlanAssignment?> GetAssignmentAsync(Guid profileId, Guid assignmentId, CancellationToken ct) =>

@@ -1,0 +1,31 @@
+using FitnessPlatform.Contracts.WorkoutSessions;
+
+namespace FitnessPlatform.Contracts.Profiles;
+
+public sealed record MemberAppSettings(bool UsePounds = false, bool UseMiles = false, bool TimerInMinutes = false,
+    bool AutoRestTimer = false, int DefaultRestSeconds = 60)
+{
+    private const decimal PoundsPerKg = 2.2046226218487757m;
+    private const decimal MilesPerMetre = 0.000621371192237334m;
+
+    public string WeightUnit => UsePounds ? "lb" : "kg";
+    public string DistanceUnit => UseMiles ? "mi" : "km";
+    public decimal DisplayWeight(decimal kilograms) => Math.Round(UsePounds ? kilograms * PoundsPerKg : kilograms, 3);
+    public decimal WeightInKg(decimal weight) => Math.Round(UsePounds ? weight / PoundsPerKg : weight, 3);
+    public decimal DisplayDistance(decimal metres) => UseMiles ? metres * MilesPerMetre : metres / 1000;
+    public decimal DistanceInMetres(decimal distance) => Math.Round(UseMiles ? distance / MilesPerMetre : distance * 1000, 2);
+    public string DescribeSet(WorkoutExerciseTrendPoint set) => string.Join(" · ", new[]
+    {
+        set.WeightKg is decimal kg ? $"{DisplayWeight(kg):0.###} {WeightUnit}" : null,
+        set.Reps is int reps ? $"{reps} reps" : null,
+        set.DurationSeconds is int duration ? $"{duration} s" : null
+    }.OfType<string>());
+
+    public decimal DisplayMetric(decimal value, WorkoutAnalyticsMetric metric) =>
+        metric is WorkoutAnalyticsMetric.Volume or WorkoutAnalyticsMetric.PeakWeight ? DisplayWeight(value) : value;
+
+    public string DescribeImprovement(WorkoutImprovement improvement) =>
+        $"{improvement.ExerciseName} · {improvement.ExtraReps} more {(improvement.ExtraReps == 1 ? "rep" : "reps")} at {DisplayWeight(improvement.WeightKg):0.###} {WeightUnit}";
+
+    public string FormatTimer(int seconds) => TimerInMinutes ? $"{seconds / 60}:{seconds % 60:00}" : $"{seconds} s";
+}

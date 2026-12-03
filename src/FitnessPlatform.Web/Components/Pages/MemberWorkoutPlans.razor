@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout Plans | RepPath Beta 2.0</PageTitle>
+<PageTitle>Workout Plans | RepPath Beta 3.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Workout plans</h1>
     <MemberSectionNav Current="plans" />
@@ -23,27 +23,29 @@
     }
     else if (history is { } assignments)
     {
-        <nav class="catalog-actions mb-3" aria-label="Create a training plan">
-            <a class="btn @(Mode is not ("custom" or "trainer") ? "btn-primary" : "btn-outline-primary")" href="workout/plans">Approved templates</a>
-            <a class="btn @(Mode == "custom" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=custom">Create my own training plan</a>
-            <a class="btn btn-outline-primary" href="exercises">Explore exercises by body part</a>
-            <a class="btn @(Mode == "trainer" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=trainer">Find a trainer</a>
+        <nav class="member-training-tabs" aria-label="Workout plan sections">
+            <a class="btn @(Mode != "saved" ? "btn-primary" : "btn-outline-primary")" href="workout/plans" aria-current="@(Mode != "saved" ? "page" : null)">Discover</a>
+            <a class="btn @(Mode == "saved" ? "btn-primary" : "btn-outline-primary")" href="workout/plans?mode=saved" aria-current="@(Mode == "saved" ? "page" : null)">My plans</a>
         </nav>
-        @if (Mode == "trainer")
+        @if (Mode == "saved")
         {
-            <MemberPlanningSuggestions TrainersOnly="true" />
-        }
-        else
+        @if (active is { } scheduledPlan)
         {
-            <MemberPlanBuilder @key="Mode" StartCustom="@(Mode == "custom")" InitialSearch="TemplateSearch" PlanChanged="LoadAsync" />
+            <MemberWorkoutSchedule AssignmentId="scheduledPlan.Assignment.Id" PlanName="scheduledPlan.Assignment.WorkoutPlanName" @key="scheduledPlan.Assignment.Id" />
         }
-
+        else if (trainingPlans.Count == 0)
+        {
+            <p class="catalog-meta">Save a workout plan to set up a training schedule.</p>
+        }
         @if (active is { } plan)
         {
             <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
-                        <h2>@plan.Assignment.WorkoutPlanName</h2>
+                        <div class="plan-record-heading">
+                            <h2>@plan.Assignment.WorkoutPlanName</h2>
+                            <PlanRecordsLink AssignmentId="plan.Assignment.Id" />
+                        </div>
                         <p class="catalog-meta">Current plan · Version @plan.Assignment.VersionNumber</p>
                     </div>
                     <a class="btn btn-primary" href="workout">Go to workout</a>
@@ -98,7 +100,20 @@
         @foreach (var saved in trainingPlans)
         {
             <article class="catalog-card member-panel catalog-row" @key="saved.AssignmentId">
-                <div><h3>@saved.Name</h3><p class="catalog-meta">Starts @saved.StartDate.ToString("d MMM yyyy")</p></div>
+                <div class="member-saved-plan">
+                    @if (ExerciseMediaGuide.MediaUrl(saved.ThumbnailUrl) is { } thumbnail)
+                    {
+                        <img class="member-plan-thumbnail" src="@thumbnail" alt="" loading="lazy" />
+                    }
+                    <div>
+                    <div class="plan-record-heading"><h3>@saved.Name</h3><PlanRecordsLink AssignmentId="saved.AssignmentId" /></div>
+                    <p class="catalog-meta">Starts @saved.StartDate.ToString("d MMM yyyy")</p>
+                    @if (active?.Assignment.Id != saved.AssignmentId)
+                    {
+                        <MemberWorkoutSchedule AssignmentId="saved.AssignmentId" />
+                    }
+                </div>
+                </div>
                 <a class="btn btn-outline-primary" href="@($"workout?plan={saved.AssignmentId}")">Train with this plan</a>
             </article>
         }
@@ -114,6 +129,31 @@
                 @if (assignment.EndDate is DateOnly end) { <p class="catalog-meta">Ends @end.ToString("d MMM yyyy")</p> }
             </article>
         }
+        }
+        else if (Mode is "custom" or "templates" || TemplateSearch is not null)
+        {
+            <a class="btn btn-outline-primary mb-3" href="workout/plans">← Back to Discover</a>
+            <MemberPlanBuilder @key="(Mode, TemplateSearch, Venue)" StartCustom="@(Mode == "custom")"
+                               InitialSearch="TemplateSearch" InitialLocation="Venue" PlanChanged="LoadAsync" />
+        }
+        else
+        {
+            <h2>Popular plans</h2>
+            <div class="member-browse-grid">
+                @foreach (var item in PopularPlans)
+                {
+                    <a class="member-browse-tile" href="@item.Url" @key="item.Name">
+                        <img src="@($"https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/{item.Photo}/0.jpg")" alt="" loading="lazy" />
+                        <span>@item.Name</span>
+                    </a>
+                }
+            </div>
+            <a class="btn btn-outline-primary mb-4" href="workout/plans?mode=templates">Browse all approved templates</a>
+            <h2>Custom workout plan</h2>
+            <a class="member-browse-tile member-action-tile" href="workout/plans?mode=custom"><span aria-hidden="true">＋</span> Build your own plan</a>
+            <h2>Professional assistance</h2>
+            <a class="member-browse-tile member-action-tile" href="trainers"><span aria-hidden="true">◎</span> Get professional assistance</a>
+        }
     }
     else
     {
@@ -124,6 +164,15 @@
 @code {
     [SupplyParameterFromQuery] public string? Mode { get; set; }
     [SupplyParameterFromQuery(Name = "search")] public string? TemplateSearch { get; set; }
+
+    [SupplyParameterFromQuery] public string? Venue { get; set; }
+    private static readonly (string Name, string Photo, string Url)[] PopularPlans =
+    [
+        ("Home training", "Dumbbell_Floor_Press", "workout/plans?mode=templates&venue=Home"),
+        ("Gym training", "Dumbbell_Bench_Press", "workout/plans?mode=templates&venue=Gym"),
+        ("Endurance", "Mountain_Climbers", "workout/plans?mode=templates&search=Endurance"),
+        ("Powerlifting", "Barbell_Squat", "workout/plans?mode=templates&search=Powerlifting")
+    ];
 
     private bool ready, signedIn, busy, missingProfile;
     private string? error;

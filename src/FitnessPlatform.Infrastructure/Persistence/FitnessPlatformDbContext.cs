@@ -53,6 +53,13 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<AppPreference>(entity =>
+        {
+            entity.ToTable("AppPreferences");
+            entity.HasKey(row => new { row.Category, row.OwnerId });
+            entity.Property(row => row.Category).HasMaxLength(48);
+        });
+
         modelBuilder.Entity<MasterOption>(entity =>
         {
             entity.ToTable("MasterOptions");

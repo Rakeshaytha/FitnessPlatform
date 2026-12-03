@@ -5,7 +5,7 @@
 @using System.Text.Json.Nodes
 @inject MemberWorkoutApi Api
 
-<PageTitle>Nutrition | RepPath Beta 2.0</PageTitle>
+<PageTitle>Nutrition | RepPath Beta 3.0</PageTitle>
 <section class="member-workspace nutrition-workspace">
     <h1 class="member-page-title">Nutrition</h1>
     @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
@@ -146,10 +146,11 @@
                     <label><input class="form-check-input" type="checkbox" @bind="shareProfile" /> Also share my height, weight, BMI, and allergy information</label>
                 }
                 @if (professionals.Count == 0) { <p class="mt-3">No verified professionals match this search.</p> }
-                @foreach (var item in professionals)
+                @foreach (var item in professionals.OrderByDescending(item => item.Id == PreferredProfessional))
                 {
                     <article class="nutrition-result" @key="item.Id">
                         <h3>@item.Name</h3>
+                        @if (item.Id == PreferredProfessional) { <p><strong>Your selected nutritionist</strong></p> }
                         <p>@item.Specialty · @item.Language · @item.Location</p>
                         @if (reviewDraft.HasValue)
                         {
@@ -171,6 +172,7 @@
     private List<MasterOptionResponse> options = [];
     private List<NutritionDraftOption> drafts = [];
     private List<NutritionProfessionalOption> professionals = [];
+    [SupplyParameterFromQuery(Name = "professional")] public Guid? PreferredProfessional { get; set; }
     private Guid? reviewDraft;
     private int? minCalories, maxCalories;
     private int page = 1;
@@ -189,6 +191,8 @@
             options = await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [];
             cuisine = DefaultFilter(intake.Cuisine);
             diet = DefaultFilter(intake.DietType);
+            if (PreferredProfessional.HasValue)
+                notice = "Choose or create a meal plan draft, then request review from your selected nutritionist.";
         });
         ready = true;
         StateHasChanged();

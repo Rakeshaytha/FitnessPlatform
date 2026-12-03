@@ -1,0 +1,53 @@
+@using FitnessPlatform.Contracts.WorkoutPlans
+
+<section class="member-panel">
+    <h2>Workout scheduling</h2>
+    @if (loaded)
+    {
+        <label><input type="checkbox" @bind="enabled" /> Enable workout schedules and rescheduling</label>
+        <fieldset disabled="@(!enabled || busy)">
+            <legend class="h5">Scheduling options available to members</legend>
+            <label><input type="checkbox" @bind="suggested" /> Suggest training weekdays</label>
+            <label><input type="checkbox" @bind="manual" /> Let members pick weekdays</label>
+        </fieldset>
+        <button type="button" class="btn btn-primary" disabled="@(busy || (enabled && !suggested && !manual))" @onclick="SaveAsync">Save scheduling settings</button>
+    }
+    else if (!busy)
+    {
+        <button type="button" class="btn btn-outline-primary" @onclick="LoadAsync">Retry</button>
+    }
+    <p role="status">@notice</p>
+</section>
+
+@code {
+    [Inject(Key = "admin")] private MemberWorkoutApi Api { get; set; } = null!;
+    private const string Route = "api/admin/workout-scheduling";
+    private bool loaded, enabled, suggested, manual, busy;
+    private string? notice;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        var policy = await Api.SendAsync<SchedulingPolicy>(HttpMethod.Get, Route) ?? new();
+        (enabled, suggested, manual) = (policy.Enabled, policy.AllowSuggested, policy.AllowManual);
+        loaded = true;
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await Api.SendAsync<object>(HttpMethod.Put, Route, new SchedulingPolicy(enabled, suggested, manual));
+        notice = "Scheduling settings saved.";
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        notice = null;
+        try { await action(); }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { notice = "Scheduling settings could not be updated. Try again."; }
+        finally { busy = false; }
+    }
+}

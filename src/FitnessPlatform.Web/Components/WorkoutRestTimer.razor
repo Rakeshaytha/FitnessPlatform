@@ -1,15 +1,22 @@
 @implements IDisposable
+@using FitnessPlatform.Contracts.Profiles
 
 <div class="workout-rest-countdown">
-    <strong>@(remaining > 0 ? $"Rest remaining {remaining / 60}:{remaining % 60:00}" : "Rest complete")</strong>
+    <strong>@(remaining > 0 ? $"Rest remaining {Settings.FormatTimer(remaining)}" : "Rest complete")</strong>
     <span class="visually-hidden" role="status">@(remaining == 0 ? "Rest complete." : "")</span>
+    @if (remaining > 0)
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnExtend.InvokeAsync()">+15 sec</button>
+    }
     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnDismiss.InvokeAsync()">
-        @(remaining > 0 ? "Stop timer" : "Dismiss")
+        @(remaining > 0 ? "Skip rest" : "Dismiss")
     </button>
 </div>
 
 @code {
+    [Parameter] public MemberAppSettings Settings { get; set; } = new();
     [Parameter] public DateTimeOffset Deadline { get; set; }
+    [Parameter] public EventCallback OnExtend { get; set; }
     [Parameter] public EventCallback OnDismiss { get; set; }
     private readonly CancellationTokenSource stopped = new();
     private int remaining;

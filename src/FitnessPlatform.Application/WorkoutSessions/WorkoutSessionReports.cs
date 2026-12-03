@@ -3,7 +3,7 @@ using FitnessPlatform.Domain.Constants;
 
 namespace FitnessPlatform.Application.WorkoutSessions;
 
-public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store)
+public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store, TimeProvider clock)
 {
     public async Task<WorkoutSessionChangeResult> GetWorkoutSessionHistoryAsync(
         Guid? userId,
@@ -84,7 +84,34 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store)
             return WorkoutSessionChangeResult.NotFound(new { Error = "Workout session not found.", Code = "WORKOUT_SESSION_NOT_FOUND" });
         }
 
-        return WorkoutSessionChangeResult.Ok(WorkoutSessionResponseMapper.MapSessionSummaryResponse(session));
+        var summary = WorkoutSessionResponseMapper.MapSessionSummaryResponse(session);
+        if (session.Status == WorkoutSessionStatuses.Completed)
+        {
+            var workingSets = session.Exercises
+                .Where(exercise => exercise.Status == WorkoutSessionExerciseStatuses.Completed)
+                .SelectMany(exercise => exercise.Sets
+                    .Where(set => set.Status == WorkoutSessionSetStatuses.Completed &&
+                        set.SetType == WorkoutSessionSetTypes.Working && set.ActualReps > 0 && set.ActualWeightKg.HasValue)
+                    .Select(set => new
+                    {
+                        exercise.ExerciseId, exercise.ExerciseName,
+                        Weight = set.ActualWeightKg!.Value, Reps = set.ActualReps!.Value
+                    })).ToList();
+            if (workingSets.Count > 0)
+            {
+                var benchmarks = await store.ReadRepBenchmarksAsync(profileId.Value,
+                    workingSets.Select(set => set.ExerciseId).Distinct().ToArray(), session.StartedAtUtc, cancellationToken);
+                var previousBest = benchmarks.ToDictionary(item => (item.ExerciseId, item.WeightKg), item => item.Reps);
+                summary.Improvement = workingSets
+                    .Where(set => previousBest.TryGetValue((set.ExerciseId, set.Weight), out var reps) && set.Reps > reps)
+                    .Select(set => new WorkoutImprovement(set.ExerciseName, set.Weight,
+                        set.Reps - previousBest[(set.ExerciseId, set.Weight)], true))
+                    .OrderByDescending(item => item.ExtraReps)
+                    .ThenBy(item => item.ExerciseName)
+                    .FirstOrDefault();
+            }
+        }
+        return WorkoutSessionChangeResult.Ok(summary);
     }
 
     public async Task<WorkoutSessionChangeResult> GetPersonalRecordExercisesAsync(
@@ -131,6 +158,40 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store)
         var records = await store.ReadPersonalRecordsAsync(profileId.Value, exerciseId, cancellationToken);
 
         return records is null ? WorkoutSessionChangeResult.NoContent() : WorkoutSessionChangeResult.Ok(records);
+    }
+
+    public async Task<WorkoutSessionChangeResult> GetAnalyticsAsync(Guid? userId, DateOnly? fromDate, DateOnly? toDate,
+        WorkoutAnalyticsGrouping grouping, WorkoutAnalyticsInterval interval, Guid? assignmentId, CancellationToken ct, string? timeZoneId = null)
+    {
+        if (userId is null) return WorkoutSessionChangeResult.Unauthorized();
+        var zone = TimeZoneInfo.Utc;
+        if (!string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            if (timeZoneId.Length > 128 || !TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var requestedZone))
+                return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose a valid time zone." });
+            zone = requestedZone;
+        }
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+        var to = toDate ?? today;
+        var from = fromDate ?? DateOnly.FromDayNumber(Math.Max(0, to.DayNumber - 83));
+        if (from > to || to.DayNumber - from.DayNumber > 365 || !Enum.IsDefined(grouping) || !Enum.IsDefined(interval))
+            return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose a valid grouping, interval and date range of up to 366 days." });
+
+        var profile = await store.GetMemberProfileIdAsync(userId.Value, ct);
+        if (profile is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Member profile not found." });
+        if (assignmentId is Guid id && await store.FindOwnedAssignmentAsync(profile.Value, id, ct) is null)
+            return WorkoutSessionChangeResult.NotFound(new { Error = "Workout plan not found." });
+        var sets = await store.ReadAnalyticsAsync(profile.Value, from, to, assignmentId, ct);
+        var assignments = await store.ReadAnalyticsAssignmentsAsync(profile.Value, to, ct);
+        var sessionsFrom = today >= from && today <= to
+            ? DateOnly.FromDayNumber(Math.Min(from.DayNumber, Math.Max(0, today.DayNumber - 6)))
+            : from;
+        var sessions = await store.ReadAnalyticsPlanSessionsAsync(profile.Value, sessionsFrom, to, ct);
+        var report = WorkoutAnalytics.Build(sets, from, to, grouping, interval);
+        return WorkoutSessionChangeResult.Ok(report with
+        {
+            PlanAdherence = WorkoutPlanFollowThrough.Build(assignments.Where(item => !assignmentId.HasValue || item.Id == assignmentId.Value), sessions, from, to, today)
+        });
     }
 
     public async Task<WorkoutSessionChangeResult> GetExerciseTrendAsync(Guid exerciseId, Guid? userId, CancellationToken ct)

@@ -1,0 +1,34 @@
+@using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+@if (reference is not null)
+{
+    <p class="catalog-meta"><strong>Last workout</strong> · @Settings.DescribeSet(reference) · @reference.Date.ToString("d MMM yyyy")</p>
+}
+else if (message is not null)
+{
+    <p class="catalog-meta">@message</p>
+}
+
+@code {
+    [Parameter] public MemberAppSettings Settings { get; set; } = new();
+    [Parameter, EditorRequired] public Guid ExerciseId { get; set; }
+    private WorkoutExerciseTrendPoint? reference;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var sets = await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get,
+                $"api/member/workout-sessions/exercises/{ExerciseId}/trend");
+            reference = sets?.FirstOrDefault();
+            if (reference is null) message = "First session";
+        }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        {
+            message = "Previous set unavailable.";
+        }
+    }
+}

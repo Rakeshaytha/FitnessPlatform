@@ -2,9 +2,10 @@
 @rendermode InteractiveServer
 @using System.Net
 @using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout History | RepPath Beta 2.0</PageTitle>
+<PageTitle>Workout History | RepPath Beta 3.0</PageTitle>
 
 <section class="history member-workspace">
     <header class="history-header">
@@ -33,6 +34,8 @@
             </button>
             @if (showTrends) { <WorkoutExerciseTrends /> }
         </section>
+        <details class="member-panel rep-history-filters">
+        <summary>Filter history</summary>
         <form class="history-filters" @onsubmit="() => LoadPageAsync(1)" @onsubmit:preventDefault>
             <label>Status
                 <select class="form-select" @bind="status">
@@ -46,6 +49,7 @@
             <button class="btn btn-outline-primary" disabled="@busy">Apply filter</button>
             <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
         </form>
+        </details>
 
         @if (selected is { } summary)
         {
@@ -61,9 +65,9 @@
                 <dl class="history-stats">
                     <div><dt>Status</dt><dd>@summary.Status</dd></div>
                     <div><dt>Completed exercises</dt><dd>@summary.CompletedExercises of @summary.TotalExercises</dd></div>
-                    <div><dt>Completed sets</dt><dd>@summary.CompletedSets</dd></div>
-                    <div><dt>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
-                    <div><dt>Total volume</dt><dd>@summary.TotalVolumeKg.ToString("0.##") kg</dd></div>
+                    <div><dt><span class="rep-metric-icon" aria-hidden="true">▤</span>Completed sets</dt><dd>@summary.CompletedSets</dd></div>
+                    <div><dt><span class="rep-metric-icon" aria-hidden="true">◷</span>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
+                    <div><dt>Total volume</dt><dd>@settings.DisplayWeight(summary.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
                 </dl>
                 @if (selectedDetail is { Exercises.Count: > 0 } detail)
                 {
@@ -74,7 +78,7 @@
                             <details class="history-exercise" @key="exercise.Id">
                                 <summary>
                                     <strong>@exercise.ExerciseName</strong>
-                                    <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @exercise.TotalVolumeKg.ToString("0.##") kg</span>
+                                    <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @settings.DisplayWeight(exercise.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</span>
                                 </summary>
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                 @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
@@ -91,9 +95,9 @@
                                                 <strong>Set @set.SetNumber</strong>
                                                 <span>@set.SetType · @set.Status</span>
                                                 @if (set.ActualReps is int reps) { <span>@reps reps</span> }
-                                                @if (set.ActualWeightKg is decimal weight) { <span>@weight.ToString("0.###") kg</span> }
+                                                @if (set.ActualWeightKg is decimal weight) { <span>@settings.DisplayWeight(weight).ToString("0.###") @settings.WeightUnit</span> }
                                                 @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
-                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@distance.ToString("0.##") m</span> }
+                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.DisplayDistance(distance).ToString("0.######") @settings.DistanceUnit</span> }
                                             </li>
                                         }
                                     </ul>
@@ -119,8 +123,11 @@
             else
             {
                 <ul class="history-list member-history-timeline">
-                    @foreach (var workout in result.Sessions)
+                    @foreach (var month in result.Sessions.GroupBy(workout => new DateOnly(workout.WorkoutDate.Year, workout.WorkoutDate.Month, 1)))
                     {
+                        <li class="rep-history-month"><h2 class="rep-list-heading">@month.Key.ToString("MMMM yyyy")</h2></li>
+                        @foreach (var workout in month)
+                        {
                         <li class="history-card member-panel member-history-entry" @key="workout.Id">
                             <div class="member-history-date"><strong>@workout.WorkoutDate.ToString("dd")</strong><span>@workout.WorkoutDate.ToString("MMM yyyy")</span></div>
                             <div>
@@ -130,8 +137,9 @@
                             </div>
                             <button class="btn btn-outline-primary" type="button" disabled="@busy"
                                     aria-label="@($"View summary for {workout.WorkoutDayName} on {workout.WorkoutDate:d MMM yyyy}")"
-                                    @onclick="() => OpenSummaryAsync(workout.Id)">View summary</button>
+                                    @onclick="() => OpenSummaryAsync(workout.Id)"><span aria-hidden="true">↗</span><span class="visually-hidden">View summary</span></button>
                         </li>
+                        }
                     }
                 </ul>
             }
@@ -156,6 +164,7 @@
 
 @code {
     private bool showTrends;
+    private MemberAppSettings settings = new();
 
 
     private const string Sessions = "api/member/workout-sessions";
@@ -178,6 +187,11 @@
         await RunAsync(async () =>
         {
             signedIn = await Api.RestoreAsync();
+            if (signedIn)
+            {
+                try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+                catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
+            }
             if (signedIn) await FetchPageAsync(1, appliedFilter);
         });
         ready = true;

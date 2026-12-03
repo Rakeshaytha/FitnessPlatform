@@ -38,6 +38,7 @@
                         <div class="admin-fields">
                             <label>Plan name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
                             <label>Duration (weeks)<input class="form-control" type="number" required min="1" max="52" @bind="edit.DurationWeeks" /></label>
+                            <ExerciseCategorySelect Label="Training location" Options="@(new[] { "Gym", "Home", "Mixed" })" @bind-Value="edit.TrainingLocation" />
                             <label class="wide">Description (optional)<textarea class="form-control" rows="2" maxlength="2000" @bind="edit.Description"></textarea></label>
                         </div>
                     </section>
@@ -56,6 +57,8 @@
                             <summary>Exercise filters@(HasExerciseFilters ? " · active" : "")</summary>
                             <div class="builder-filter-fields">
                             <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
+                            <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="exerciseBodyPart" />
+                            <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="exerciseEquipment" />
                             <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="exerciseMuscle" />
                             <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="exerciseLocation" />
                             <label class="form-check"><input class="form-check-input" type="checkbox" @bind="exerciseFavouritesOnly" /> My favourites only</label>
@@ -88,7 +91,7 @@
                                         <SearchableCatalogPicker @key="(exerciseType, exerciseMuscle, exerciseLocation, exerciseFavouritesOnly, pickerRevision)"
                                             TOption="ExerciseResponse" Label="Exercise" Placeholder="Search approved exercises"
                                             EmptyMessage="No exercises match your search and filters." SelectedName="@ExerciseName(exercise.ExerciseId)"
-                                            Name="item => item.Name" Detail="ExerciseChoiceDetail" Lookup="FindExercisesAsync"
+                                            Name="item => item.Name" Detail="ExerciseChoiceDetail" Thumbnail="item => ExerciseMediaGuide.MediaUrl(item.ImageUrl)" Lookup="FindExercisesAsync"
                                             SelectionChanged="item => SelectExercise(exercise, item)" />
                                         <div class="builder-set-fields">
                                             <label>Sets<input class="form-control" required type="number" min="1" max="20" @bind="exercise.Sets" /></label>
@@ -119,7 +122,11 @@
                                     }
                                     </article>
                                 }
-                                <button type="button" class="btn btn-outline-primary mt-2" disabled="@(day.Exercises!.Count >= 50)" @onclick="() => AddExercise(day)">Add exercise</button>
+                                @if (day.IsRestDay) { <p class="catalog-meta">Rest day</p> }
+                                else
+                                {
+                                    <button type="button" class="btn btn-outline-primary mt-2" disabled="@(day.Exercises!.Count >= 50)" @onclick="() => AddExercise(day)">Add exercise</button>
+                                }
                             </section>
                         }
 
@@ -211,6 +218,14 @@
             </label>
             <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="planType" />
             <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="planMuscle" />
+            <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="planBodyPart" />
+            <ExerciseCategorySelect Label="Available equipment" Options="@filterOptions.Equipment" @bind-Value="planEquipment" />
+            <label>Days per week
+                <select class="form-select" @bind="planDays">
+                    <option value="0">Any</option>
+                    @foreach (var days in Enumerable.Range(1, 7)) { <option value="@days">@days</option> }
+                </select>
+            </label>
             <label><input type="checkbox" class="form-check-input" @bind="matchesDiet" /> Matches my food preferences</label>
             <button class="btn btn-outline-primary" disabled="@busy">Apply filters</button>
         </form>
@@ -227,16 +242,12 @@
                                 @(plan.IsPersonal ? "Private plan" : "Approved template")
                             </span>
                         </div>
-                        @if (plan.IsSaved)
-                        {
-                            <span class="catalog-meta">In My workout plans</span>
-                        }
-                        else
-                        {
+                        <div class="catalog-actions">
+                            @if (plan.IsSaved) { <span class="catalog-meta">In My workout plans</span> }
                             <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => PreviewAsync(plan)">
-                                Choose plan
+                                Preview plan
                             </button>
-                        }
+                        </div>
                     </header>
                     <dl class="training-template-stats">
                         <div><dt>Training days</dt><dd>@plan.DaysPerWeek per week</dd></div>
@@ -294,8 +305,12 @@
                     </details>
                 }
                 <div class="member-plan-builder-tools">
-                    <label>Start date<input class="form-control" required type="date" @bind="startDate" /></label>
-                    <button class="btn btn-primary" disabled="@busy">Save to My workout plans</button>
+                    @if (!pending.IsSaved)
+                    {
+                        <label>Start date<input class="form-control" required type="date" @bind="startDate" /></label>
+                        <button class="btn btn-primary" disabled="@busy">Save to My workout plans</button>
+                    }
+                    <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => CopyTemplate(pending)">Copy and customize</button>
                     <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => chosen = null">Cancel</button>
                 </div>
             </form>
@@ -305,6 +320,7 @@
 
 @code {
     [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public string? InitialLocation { get; set; }
     [Parameter] public bool StartCustom { get; set; }
     [Parameter] public EventCallback PlanChanged { get; set; }
 
@@ -312,6 +328,8 @@
     private string search = "", query = "";
     private bool busy, matchesDiet, showCustom;
     private string planLocation = "", planMuscle = "", planType = "", exerciseMuscle = "", exerciseLocation = "", exerciseType = "";
+    private string exerciseBodyPart = "", exerciseEquipment = "", planBodyPart = "", planEquipment = "";
+    private int planDays;
     private List<MasterOptionResponse> masterOptions = [];
     private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private string? error, notice;
@@ -416,8 +434,9 @@
         if (StartCustom) OpenBuilder();
         else
         {
+            planLocation = InitialLocation is "Home" or "Gym" ? InitialLocation : "";
             search = InitialSearch?.Trim() ?? "";
-            query = $"&search={Uri.EscapeDataString(search)}";
+            query = $"&search={Uri.EscapeDataString(search)}{CatalogFilters}";
             await LoadAsync(1);
         }
     });
@@ -429,8 +448,10 @@
     }
 
     private string CatalogFilters =>
-        $"&matchesDiet={matchesDiet.ToString().ToLowerInvariant()}&trainingLocation={Uri.EscapeDataString(planLocation)}" +
-        $"&muscleGroup={Uri.EscapeDataString(planMuscle)}&exerciseType={Uri.EscapeDataString(planType)}";
+        $"&matchesDiet={matchesDiet.ToString().ToLowerInvariant()}" +
+        new ExerciseDiscoveryQuery(Location: planLocation, BodyPart: planBodyPart, MuscleGroup: planMuscle,
+            WorkoutType: planType, Equipment: planEquipment).ToQueryString() +
+        (planDays > 0 ? $"&daysPerWeek={planDays}" : "");
 
     private async Task<IReadOnlyList<MemberPlanOption>> FindPlansAsync(string term) =>
         (await Api.SendAsync<AdminCatalogPage<MemberPlanOption>>(HttpMethod.Get,
@@ -460,6 +481,37 @@
     private async Task LoadAsync(int page) =>
         catalog = await Api.SendAsync<AdminCatalogPage<MemberPlanOption>>(HttpMethod.Get, $"{Route}/catalog?templatesOnly={!showCustom}&personalOnly={showCustom}&page={page}{query}");
 
+    private void CopyTemplate(MemberPlanOption template)
+    {
+        var trainingDays = preview.ToList();
+        OpenBuilder();
+        draft!.Name = (template.Name.Length > 190 ? template.Name[..190] : template.Name) + " (copy)";
+        draft.DurationWeeks = template.DurationWeeks;
+        draft.TrainingLocation = template.TrainingLocation;
+        draft.Description = template.Description;
+        days.Clear();
+        foreach (var day in trainingDays)
+        {
+            var rows = new List<AddWorkoutPlanExerciseRequest>();
+            foreach (var exercise in day.Exercises)
+            {
+                rows.Add(new AddWorkoutPlanExerciseRequest
+                {
+                    ExerciseId = exercise.ExerciseId, Sets = exercise.Sets, Reps = exercise.Reps,
+                    RestSeconds = exercise.RestSeconds, DurationSeconds = exercise.DurationSeconds, Notes = exercise.Notes
+                });
+                if (exercises.All(item => item.Id != exercise.ExerciseId))
+                    exercises.Add(new ExerciseResponse { Id = exercise.ExerciseId, Name = exercise.ExerciseName });
+            }
+            days.Add(new CreateWorkoutPlanDayRequest
+            {
+                Name = day.Name, Description = day.Description, IsRestDay = day.IsRestDay,
+                EstimatedDurationMinutes = day.EstimatedDurationMinutes, Exercises = rows
+            });
+        }
+        if (days.Count == 0) AddDay();
+    }
+
     private void OpenBuilder()
     {
         ClearExerciseFilters();
@@ -478,19 +530,19 @@
     }
 
     private bool HasExerciseFilters => exerciseFavouritesOnly || exerciseMuscle.Length > 0 ||
-        exerciseType.Length > 0 || exerciseLocation.Length > 0;
+        exerciseType.Length > 0 || exerciseLocation.Length > 0 || exerciseBodyPart.Length > 0 || exerciseEquipment.Length > 0;
 
     private void ClearExerciseFilters()
     {
-        exerciseMuscle = exerciseLocation = exerciseType = "";
+        exerciseMuscle = exerciseLocation = exerciseType = exerciseBodyPart = exerciseEquipment = "";
         exerciseFavouritesOnly = false;
     }
 
     private async Task<IReadOnlyList<ExerciseResponse>> FindExercisesAsync(string term) =>
         await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
-            $"api/exercise-library?page=1&pageSize=25&search={Uri.EscapeDataString(term.Trim())}" +
-            $"&muscleGroup={Uri.EscapeDataString(exerciseMuscle)}&trainingLocation={Uri.EscapeDataString(exerciseLocation)}" +
-            $"&exerciseType={Uri.EscapeDataString(exerciseType)}&favouritesOnly={exerciseFavouritesOnly}&favouritesFirst=true") ?? [];
+            $"api/exercise-library?page=1&pageSize=25&favouritesFirst=true" +
+            new ExerciseDiscoveryQuery(term, exerciseLocation, exerciseBodyPart, exerciseMuscle, exerciseType,
+                exerciseEquipment, exerciseFavouritesOnly).ToQueryString()) ?? [];
 
     private static string ExerciseChoiceDetail(ExerciseResponse item) =>
         string.Join(" · ", new[] { item.IsFavourite ? "Favourite" : "", item.MuscleGroup, item.Equipment }
@@ -536,7 +588,7 @@
 
     private void AddSuggestedExercise(PlanningExercise item)
     {
-        var day = days.LastOrDefault();
+        var day = days.LastOrDefault(item => !item.IsRestDay);
         if (busy || day?.Exercises is not { Count: < 50 } rows || rows.Any(row => row.ExerciseId == item.Id)) return;
         if (!exercises.Any(exercise => exercise.Id == item.Id))
             exercises.Add(new ExerciseResponse { Id = item.Id, Name = item.Name });
@@ -573,6 +625,7 @@
         {
             Name = plan.Name,
             Description = plan.Description,
+            TrainingLocation = plan.TrainingLocation,
             DurationWeeks = plan.DurationWeeks,
             Days = days,
             NutritionGoal = dietEnabled ? plan.NutritionGoal : null,
@@ -581,7 +634,8 @@
         };
         await Api.SendAsync<JsonObject>(HttpMethod.Post, Route + "/custom", request);
         draft = null;
-        search = query = planLocation = planMuscle = planType = "";
+        search = query = planLocation = planMuscle = planType = planBodyPart = planEquipment = "";
+        planDays = 0;
         filteredPlan = null;
         planPickerRevision++;
         matchesDiet = false;

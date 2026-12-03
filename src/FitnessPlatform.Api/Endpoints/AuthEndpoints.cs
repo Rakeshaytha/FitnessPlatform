@@ -18,6 +18,7 @@ public static class AuthEndpoints
 
         group.MapPasswordRecovery();
         group.MapEmailVerification();
+        group.MapGoogleLogin();
 
         group.MapPost("/login", async (
             LoginRequest request,
@@ -72,81 +73,7 @@ public static class AuthEndpoints
                     statusCode: StatusCodes.Status403Forbidden);
             }
 
-            var jwtKey = configuration["Jwt:Key"]
-                ?? throw new InvalidOperationException(
-                    "JWT signing key is missing.");
-
-            var jwtIssuer = configuration["Jwt:Issuer"]
-                ?? throw new InvalidOperationException(
-                    "JWT issuer is missing.");
-
-            var jwtAudience = configuration["Jwt:Audience"]
-                ?? throw new InvalidOperationException(
-                    "JWT audience is missing.");
-
-            if (!int.TryParse(
-                    configuration["Jwt:ExpirationMinutes"],
-                    out var expirationMinutes) ||
-                expirationMinutes <= 0)
-            {
-                throw new InvalidOperationException(
-                    "JWT expiration configuration is invalid.");
-            }
-
-            var key = new SymmetricSecurityKey(
-                Convert.FromBase64String(jwtKey));
-
-            var credentials = new SigningCredentials(
-                key,
-                SecurityAlgorithms.HmacSha256);
-
-            var claims = new List<Claim>
-            {
-                new Claim(
-                    JwtRegisteredClaimNames.Sub,
-                    user.Id.ToString()),
-
-                new Claim(
-                    JwtRegisteredClaimNames.Email,
-                    user.Email ?? string.Empty),
-
-                new Claim(
-                    JwtRegisteredClaimNames.Jti,
-                    Guid.NewGuid().ToString()),
-
-                new Claim(
-                    "name",
-                    user.UserName ?? string.Empty)
-            };
-
-            foreach (var role in roles)
-            {
-                claims.Add(new Claim("role", role));
-            }
-
-            var expiresAtUtc = DateTime.UtcNow.AddMinutes(
-                expirationMinutes);
-
-            var token = new JwtSecurityToken(
-                issuer: jwtIssuer,
-                audience: jwtAudience,
-                claims: claims,
-                expires: expiresAtUtc,
-                signingCredentials: credentials);
-
-            var tokenHandler = new JwtSecurityTokenHandler();
-
-            var accessToken = tokenHandler.WriteToken(token);
-
-            return Results.Ok(new LoginResponse
-            {
-                AccessToken = accessToken,
-                TokenType = "Bearer",
-                ExpiresIn = expirationMinutes * 60,
-                ExpiresAtUtc = expiresAtUtc,
-                Email = user.Email ?? string.Empty,
-                Roles = roles.ToList()
-            });
+            return IssueLogin(user, roles, configuration);
         })
         .AllowAnonymous()
         .WithName("Login");
@@ -249,5 +176,83 @@ public static class AuthEndpoints
 .AllowAnonymous()
 .WithName("RegisterMember");
         return app;
+    }
+    internal static IResult IssueLogin(ApplicationUser user, IEnumerable<string> roles, IConfiguration configuration)
+    {
+        var jwtKey = configuration["Jwt:Key"]
+            ?? throw new InvalidOperationException(
+                "JWT signing key is missing.");
+
+        var jwtIssuer = configuration["Jwt:Issuer"]
+            ?? throw new InvalidOperationException(
+                "JWT issuer is missing.");
+
+        var jwtAudience = configuration["Jwt:Audience"]
+            ?? throw new InvalidOperationException(
+                "JWT audience is missing.");
+
+        if (!int.TryParse(
+                configuration["Jwt:ExpirationMinutes"],
+                out var expirationMinutes) ||
+            expirationMinutes <= 0)
+        {
+            throw new InvalidOperationException(
+                "JWT expiration configuration is invalid.");
+        }
+
+        var key = new SymmetricSecurityKey(
+            Convert.FromBase64String(jwtKey));
+
+        var credentials = new SigningCredentials(
+            key,
+            SecurityAlgorithms.HmacSha256);
+
+        var claims = new List<Claim>
+        {
+            new Claim(
+                JwtRegisteredClaimNames.Sub,
+                user.Id.ToString()),
+
+            new Claim(
+                JwtRegisteredClaimNames.Email,
+                user.Email ?? string.Empty),
+
+            new Claim(
+                JwtRegisteredClaimNames.Jti,
+                Guid.NewGuid().ToString()),
+
+            new Claim(
+                "name",
+                user.UserName ?? string.Empty)
+        };
+
+        foreach (var role in roles)
+        {
+            claims.Add(new Claim("role", role));
+        }
+
+        var expiresAtUtc = DateTime.UtcNow.AddMinutes(
+            expirationMinutes);
+
+        var token = new JwtSecurityToken(
+            issuer: jwtIssuer,
+            audience: jwtAudience,
+            claims: claims,
+            expires: expiresAtUtc,
+            signingCredentials: credentials);
+
+        var tokenHandler = new JwtSecurityTokenHandler();
+
+        var accessToken = tokenHandler.WriteToken(token);
+
+        return Results.Ok(new LoginResponse
+        {
+            AccessToken = accessToken,
+            TokenType = "Bearer",
+            ExpiresIn = expirationMinutes * 60,
+            ExpiresAtUtc = expiresAtUtc,
+            Email = user.Email ?? string.Empty,
+            Roles = roles.ToList()
+        });
     }
 }

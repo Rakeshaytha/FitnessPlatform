@@ -1,4 +1,6 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 @inject IJSRuntime Js
 
@@ -12,16 +14,44 @@
         <form class="member-panel mt-2" @onsubmit="SaveAsync" @onsubmit:preventDefault>
             <fieldset disabled="@busy">
                 <legend class="h5">Log @ExerciseName</legend>
-                <p>Enter reps or duration for each set. Weight is optional.</p>
+                <PreviousExerciseSet ExerciseId="ExerciseId" Settings="settings" />
+                <p>@(DurationFirst ? "Log the time you held the exercise." : "Log your reps. Add weight when you used it.")</p>
+                <label class="d-block"><input type="checkbox" class="form-check-input" @bind="autoRest" @bind:after="UpdateRestPreference" /> Automatic rest timer</label>
+                @if (restDeadline is { } deadline)
+                {
+                    <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings"
+                        OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
+                }
+                else
+                {
+                    <p class="catalog-meta">Default rest · @settings.FormatTimer(settings.DefaultRestSeconds)</p>
+                }
                 @if (copyMessage is not null) { <p role="status">@copyMessage</p> }
                 @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
                 @foreach (var row in sets)
                 {
                     <div class="exercise-log-set" @key="row">
                         <strong>Set @(sets.IndexOf(row) + 1)</strong>
-                        <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
-                        <label>Weight (kg) <input class="form-control" type="number" min="0" max="2000" step=".001" @bind="row.WeightKg" /></label>
-                        <label>Duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        @if (DurationFirst)
+                        {
+                            <label>Exercise duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                        }
+                        else
+                        {
+                            <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                        }
+                        <label>Weight (@settings.WeightUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="row.WeightKg" /></label>
+                        <details open="@(DurationFirst ? row.Reps.HasValue : row.DurationSeconds.HasValue)">
+                            <summary>Extra measurement</summary>
+                            @if (DurationFirst)
+                            {
+                                <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="row.Reps" /></label>
+                            }
+                            else
+                            {
+                                <label>Exercise duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
+                            }
+                        </details>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => UseLastAsync(row)">Use last set</button>
                         @if (sets.Count > 1)
                         {
@@ -31,7 +61,7 @@
                 }
                 <div class="catalog-actions mt-3">
                     <button type="submit" class="btn btn-primary">Save to history</button>
-                    <button type="button" class="btn btn-outline-primary" disabled="@(sets.Count >= 50)" @onclick="() => sets.Add(new())">Add set</button>
+                    <button type="button" class="btn btn-outline-primary" disabled="@(sets.Count >= 50)" @onclick="AddSet">Add set</button>
                     <button type="button" class="btn btn-outline-secondary" @onclick="Close">Cancel</button>
                 </div>
             </fieldset>
@@ -40,19 +70,51 @@
     @if (saved)
     {
         <p class="mt-2" role="status">Exercise saved. <a href="workout/history">View workout history</a></p>
+        <WorkoutHighlight Summary="summary" Settings="settings" />
     }
 </div>
 
 @code {
     [Parameter] public Guid ExerciseId { get; set; }
     [Parameter] public string ExerciseName { get; set; } = "";
+    [Parameter] public string? ExerciseType { get; set; }
+    [Parameter] public bool OpenOnLoad { get; set; }
+
+    protected override Task OnInitializedAsync() => OpenOnLoad ? Open() : Task.CompletedTask;
+    private bool DurationFirst => ExerciseLoggingDefaults.PrefersDuration(ExerciseName, ExerciseType);
     private readonly List<SetDraft> sets = [];
     private Guid entryId;
+    private WorkoutSessionSummaryResponse? summary;
     private bool busy, saved;
     private string? error, copyMessage;
 
-    private void Open()
+    private MemberAppSettings settings = new();
+    private bool autoRest;
+    private DateTimeOffset? restDeadline;
+
+    private void UpdateRestPreference()
     {
+        if (!autoRest) restDeadline = null;
+    }
+
+    private void AddSet()
+    {
+        if (sets.Count >= 50) return;
+        var previous = sets.LastOrDefault();
+        if (autoRest && previous is not null && (previous.Reps is > 0 || previous.DurationSeconds is > 0))
+            restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds);
+        sets.Add(new());
+    }
+
+    private async Task Open()
+    {
+        if (busy) return;
+        busy = true;
+        try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+        catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { settings = new(); }
+        finally { busy = false; }
+        autoRest = settings.AutoRestTimer;
         entryId = Guid.NewGuid();
         saved = false;
         sets.Add(new());
@@ -60,6 +122,7 @@
 
     private void Close()
     {
+        restDeadline = null;
         sets.Clear();
         error = copyMessage = null;
     }
@@ -79,7 +142,7 @@
                 return;
             }
             draft.Reps = last.Reps;
-            draft.WeightKg = last.WeightKg;
+            draft.WeightKg = last.WeightKg is decimal weight ? settings.DisplayWeight(weight) : null;
             draft.DurationSeconds = last.DurationSeconds;
             copyMessage = "Last set copied.";
         }
@@ -104,10 +167,21 @@
             await using var zoneModule = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
             var zone = await zoneModule.InvokeAsync<string>("timeZone");
             var request = new LogExerciseRequest(entryId, ExerciseId, zone,
-                sets.Select(set => new LoggedExerciseSet(set.Reps, set.WeightKg, set.DurationSeconds)).ToList());
-            await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", request);
+                sets.Select(set => new LoggedExerciseSet(set.Reps, set.WeightKg is decimal weight ? settings.WeightInKg(weight) : null, set.DurationSeconds)).ToList());
+            var result = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", request);
             Close();
             saved = true;
+            summary = null;
+            if (result is not null)
+            {
+                try
+                {
+                    summary = await Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get,
+                        $"api/member/workout-sessions/{result.Session.Id}/summary");
+                }
+                catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException)
+                { /* The exercise was already saved. */ }
+            }
         }
         catch (WorkoutApiException problem) { error = problem.Message; }
         catch (Exception problem) when (problem is HttpRequestException or JSException or TaskCanceledException)

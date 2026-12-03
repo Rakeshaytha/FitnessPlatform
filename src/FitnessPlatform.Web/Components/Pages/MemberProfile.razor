@@ -7,7 +7,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>My Profile | RepPath Beta 2.0</PageTitle>
+<PageTitle>My Profile | RepPath Beta 3.0</PageTitle>
 
 <section class="member-profile member-workspace">
     <h1 class="member-page-title">My profile</h1>
@@ -33,6 +33,15 @@
     }
     else if (profile is not null)
     {
+        <header class="rep-profile-identity">
+            <span class="rep-avatar" aria-hidden="true">@string.Concat(profile.FirstName.Take(1).Concat(profile.LastName.Take(1))).ToUpperInvariant()</span>
+            <h2>@profile.FirstName @profile.LastName</h2>
+        </header>
+        <nav class="rep-profile-links" aria-label="Member shortcuts">
+            <a href="profile/settings"><span aria-hidden="true">⚙</span> Settings</a>
+            <a href="profile/records"><span aria-hidden="true">★</span> Personal records</a>
+            <a href="profile/gyms"><span aria-hidden="true">⌖</span> Gyms</a>
+        </nav>
         <MemberSetup>@ProfileDetails</MemberSetup>
     }
     else

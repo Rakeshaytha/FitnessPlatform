@@ -111,6 +111,54 @@ public sealed class WorkoutSessionFlowIntegrationTests
         Assert.Equal("ConsiderIncreasingLoad", progression.Recommendation);
         Assert.Equal(session.Session.Id, progression.WorkoutSessionId);
 
+        var analyticsRoute = $"{WorkoutSessionExecutionTestData.Route}/analytics";
+        using var direct = await client.PostAsJsonAsync($"{WorkoutSessionExecutionTestData.Route}/log-exercise",
+            new LogExerciseRequest(Guid.NewGuid(), first.ExerciseId, session.Session.TimeZoneId, [new(5, 10m), new(DurationSeconds: 30)]));
+        direct.EnsureSuccessStatusCode();
+
+        var planReport = await client.GetFromJsonAsync<WorkoutAnalyticsResponse>(
+            $"{analyticsRoute}?grouping=Plan&interval=Day&fromDate={date}&toDate={date}");
+        Assert.NotNull(planReport);
+        Assert.Equal(2, planReport.Totals.Workouts);
+        Assert.Equal(1, planReport.Totals.TrainingDays);
+        Assert.Equal(2, planReport.Totals.ExercisesPerformed);
+        Assert.Equal(Math.Max(5, first.PlannedReps), planReport.Totals.PeakReps);
+        Assert.Equal(planReport.Totals, Assert.Single(planReport.OverallPoints).Totals);
+        var scopedRoute = $"{analyticsRoute}?grouping=Exercise&interval=Day&fromDate={date}&toDate={date}&assignmentId={session.Session.MemberWorkoutPlanAssignmentId}";
+        var scoped = await client.GetFromJsonAsync<WorkoutAnalyticsResponse>(scopedRoute);
+        Assert.NotNull(scoped);
+        Assert.Equal(1, scoped.Totals.Workouts);
+        Assert.Equal(1, scoped.Totals.ExercisesPerformed);
+        Assert.Equal(first.PlannedSets, scoped.Totals.Sets);
+        var adherence = Assert.Single(planReport.PlanAdherence);
+        Assert.Equal(1, adherence.LoggedTrainingDays);
+        Assert.Equal(2, adherence.PlannedExercises);
+        Assert.Equal(1, adherence.CompletedExercises);
+        Assert.Null(adherence.TargetPercent);
+        Assert.Equal(first.PlannedSets + 2, planReport.Totals.Sets);
+        Assert.Equal(first.PlannedSets * first.PlannedReps * 40m + 50m, planReport.Totals.VolumeKg);
+        Assert.Equal(40m, planReport.Totals.PeakWeightKg);
+        Assert.Equal(30L, planReport.Totals.ExerciseSeconds);
+        Assert.Equal(2, planReport.Series.Count);
+        Assert.Equal(2, Assert.Single(planReport.Series, item => item.Key == "standalone").Totals.Sets);
+        Assert.Equal(first.PlannedSets, Assert.Single(planReport.Series, item => item.Key != "standalone").Totals.Sets);
+        Assert.All(planReport.Series, item => Assert.Equal(session.Session.WorkoutDate, Assert.Single(item.Points).PeriodStart));
+
+        foreach (var grouping in new[] { "Exercise", "MuscleGroup", "Equipment", "BodyPart", "Weekday" })
+        {
+            var groupReport = await client.GetFromJsonAsync<WorkoutAnalyticsResponse>(
+                $"{analyticsRoute}?grouping={grouping}&interval=Month&fromDate={date}&toDate={date}");
+            var groupSeries = Assert.Single(groupReport!.Series);
+            Assert.Equal(2, groupSeries.Totals.Workouts);
+            Assert.Equal(1, Assert.Single(groupSeries.Points).PeriodStart.Day);
+        }
+        var sourceReport = await client.GetFromJsonAsync<WorkoutAnalyticsResponse>(
+            $"{analyticsRoute}?grouping=Source&interval=Week&fromDate={date}&toDate={date}");
+        Assert.Equal(new[] { "direct", "plan" }, sourceReport!.Series.Select(item => item.Key).Order());
+        Assert.All(sourceReport.Series, item => Assert.Equal(DayOfWeek.Monday, Assert.Single(item.Points).PeriodStart.DayOfWeek));
+        using var invalidAnalytics = await client.GetAsync($"{analyticsRoute}?fromDate=2020-01-01&toDate={date}");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidAnalytics.StatusCode);
+
         using var other = WorkoutSessionTestData.CreateClient(factory);
         var member = await WorkoutSessionTestData.CreateMemberAsync(factory, createProfile: true);
         await WorkoutSessionTestData.AuthenticateAsync(other, member.Email);
@@ -127,6 +175,11 @@ public sealed class WorkoutSessionFlowIntegrationTests
         var hiddenHistory = await other.GetFromJsonAsync<WorkoutSessionHistoryResponse>(historyRoute);
         Assert.NotNull(hiddenHistory);
         Assert.Empty(hiddenHistory.Sessions);
+        var hiddenAnalytics = await other.GetFromJsonAsync<WorkoutAnalyticsResponse>($"{analyticsRoute}?fromDate={date}&toDate={date}");
+        Assert.Empty(hiddenAnalytics!.Series);
+        using var hiddenPlanRecords = await other.GetAsync(scopedRoute);
+        Assert.Equal(HttpStatusCode.NotFound, hiddenPlanRecords.StatusCode);
+        Assert.Equal(0, hiddenAnalytics.Totals.Workouts);
     }
 
     [Fact]
