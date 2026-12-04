@@ -16,15 +16,24 @@
                 <legend class="h5">Log @ExerciseName</legend>
                 <PreviousExerciseSet ExerciseId="ExerciseId" Settings="settings" />
                 <p>@(DurationFirst ? "Log the time you held the exercise." : "Log your reps. Add weight when you used it.")</p>
-                <label class="d-block"><input type="checkbox" class="form-check-input" @bind="autoRest" @bind:after="UpdateRestPreference" /> Automatic rest timer</label>
-                @if (restDeadline is { } deadline)
+                @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
                 {
-                    <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings"
-                        OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
+                    <WorkoutElapsedTimer Label="Exercise timer" Settings="settings"
+                        ExerciseClock="exerciseClock" OnExerciseToggle="StateHasChanged" />
                 }
-                else
+                @if (settings.ShowsTimer(WorkoutTimerLevels.Rest))
                 {
-                    <p class="catalog-meta">Default rest · @settings.FormatTimer(settings.DefaultRestSeconds)</p>
+                    <label class="d-block"><input type="checkbox" class="form-check-input" @bind="autoRest" @bind:after="UpdateRestPreference" /> Automatic rest timer</label>
+                    @if (restDeadline is { } deadline)
+                    {
+                        <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings"
+                            OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                @onclick="() => restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds)">Start rest</button>
+                    }
                 }
                 @if (copyMessage is not null) { <p role="status">@copyMessage</p> }
                 @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
@@ -52,6 +61,12 @@
                                 <label>Exercise duration (seconds) <input class="form-control" type="number" min="1" max="86400" @bind="row.DurationSeconds" /></label>
                             }
                         </details>
+                        @if (ReferenceEquals(row, sets[^1]) &&
+                            (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep)))
+                        {
+                            <SetTimingControls Timing="row.Timing" Settings="settings" RestUntil="restDeadline"
+                                ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exerciseClock?.IsPaused == true)" />
+                        }
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => UseLastAsync(row)">Use last set</button>
                         @if (sets.Count > 1)
                         {
@@ -84,6 +99,7 @@
     private bool DurationFirst => ExerciseLoggingDefaults.PrefersDuration(ExerciseName, ExerciseType);
     private readonly List<SetDraft> sets = [];
     private Guid entryId;
+    private ExerciseElapsedClock? exerciseClock;
     private WorkoutSessionSummaryResponse? summary;
     private bool busy, saved;
     private string? error, copyMessage;
@@ -101,7 +117,9 @@
     {
         if (sets.Count >= 50) return;
         var previous = sets.LastOrDefault();
-        if (autoRest && previous is not null && (previous.Reps is > 0 || previous.DurationSeconds is > 0))
+        previous?.Timing.Stop();
+        if (autoRest && settings.ShowsTimer(WorkoutTimerLevels.Rest) && previous is not null &&
+            ((previous.Reps ?? previous.Timing.RecordedReps) is > 0 || DurationFor(previous) is > 0))
             restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds);
         sets.Add(new());
     }
@@ -116,6 +134,7 @@
         finally { busy = false; }
         autoRest = settings.AutoRestTimer;
         entryId = Guid.NewGuid();
+        exerciseClock = new ExerciseElapsedClock(DateTime.UtcNow);
         saved = false;
         sets.Add(new());
     }
@@ -155,7 +174,8 @@
     {
         if (busy) return;
         error = null;
-        if (sets.Any(set => set.Reps is not > 0 && set.DurationSeconds is not > 0))
+        foreach (var set in sets) set.Timing.Stop();
+        if (sets.Any(set => (set.Reps ?? set.Timing.RecordedReps) is not > 0 && DurationFor(set) is not > 0))
         {
             error = "Enter reps or duration for every set.";
             return;
@@ -167,7 +187,8 @@
             await using var zoneModule = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
             var zone = await zoneModule.InvokeAsync<string>("timeZone");
             var request = new LogExerciseRequest(entryId, ExerciseId, zone,
-                sets.Select(set => new LoggedExerciseSet(set.Reps, set.WeightKg is decimal weight ? settings.WeightInKg(weight) : null, set.DurationSeconds)).ToList());
+                sets.Select(set => new LoggedExerciseSet(set.Reps ?? set.Timing.RecordedReps,
+                    set.WeightKg is decimal weight ? settings.WeightInKg(weight) : null, DurationFor(set))).ToList());
             var result = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", request);
             Close();
             saved = true;
@@ -189,8 +210,12 @@
         finally { busy = false; }
     }
 
+    private int? DurationFor(SetDraft draft) =>
+        settings.ShowsTimer(WorkoutTimerLevels.Set) ? draft.Timing.ElapsedSeconds ?? draft.DurationSeconds : draft.DurationSeconds;
+
     private sealed class SetDraft
     {
+        public SetTiming Timing { get; } = new();
         public int? Reps { get; set; }
         public decimal? WeightKg { get; set; }
         public int? DurationSeconds { get; set; }

@@ -29,8 +29,8 @@
 		<ApplicationId>com.reppath.beta</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>3.0.0-beta</ApplicationDisplayVersion>
-		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>4.0.0-beta</ApplicationDisplayVersion>
+		<ApplicationVersion>7</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
 		<WindowsPackageType>None</WindowsPackageType>

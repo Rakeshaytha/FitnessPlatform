@@ -2,9 +2,24 @@ using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Contracts.Profiles;
 
+[Flags]
+public enum WorkoutTimerLevels
+{
+    None = 0,
+    Workout = 1,
+    Exercise = 2,
+    Set = 4,
+    Rep = 8,
+    Rest = 16,
+    All = Workout | Exercise | Set | Rep | Rest
+}
+
 public sealed record MemberAppSettings(bool UsePounds = false, bool UseMiles = false, bool TimerInMinutes = false,
     bool AutoRestTimer = false, int DefaultRestSeconds = 60)
 {
+    public WorkoutTimerLevels? TimerLevels { get; init; }
+    public bool ShowsTimer(WorkoutTimerLevels level) => ((TimerLevels ?? WorkoutTimerLevels.Rest) & level) == level;
+
     private const decimal PoundsPerKg = 2.2046226218487757m;
     private const decimal MilesPerMetre = 0.000621371192237334m;
 

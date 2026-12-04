@@ -62,6 +62,13 @@
                 </div>
                 <span class="workout-state member-status" data-status="@current.Session.Status">@StatusLabel(current.Session.Status)</span>
             </div>
+            @if (settings.ShowsTimer(WorkoutTimerLevels.Workout))
+            {
+                <WorkoutElapsedTimer @key="current.Session.Id" Label="Workout time" Settings="settings"
+                    StartedAtUtc="current.Session.StartedAtUtc"
+                    EndedAtUtc="@(current.Session.CompletedAtUtc ?? current.Session.CancelledAtUtc ?? current.Session.PausedAtUtc)"
+                    ExcludedSeconds="current.Session.TotalPausedSeconds" />
+            }
             <div class="member-session-progress">
                 <label for="session-progress">@current.Session.CompletedExercises of @current.Exercises.Count exercises completed</label>
                 <progress id="session-progress" value="@current.Session.CompletedExercises" max="@Math.Max(1, current.Exercises.Count)"></progress>
@@ -186,13 +193,18 @@
             }
 
             <h2 id="session-exercises" class="member-content-title">Exercises</h2>
-            @if (current.Session.Status == "InProgress")
+            @if (current.Session.Status == "InProgress" && settings.ShowsTimer(WorkoutTimerLevels.Rest))
             {
                 <div class="workout-rest-tools" data-countdown="@(restDeadline.HasValue ? "visible" : null)">
                     <label><input type="checkbox" class="form-check-input" @bind="autoRest" /> Start a rest timer after recording a set</label>
                     @if (restDeadline is { } deadline)
                     {
                         <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings" OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                @onclick="() => restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds)">Start rest</button>
                     }
                 </div>
             }
@@ -252,6 +264,13 @@
                         {
                             <p class="workout-note-text">@exercise.Notes</p>
                         }
+                        @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exercise.StartedAtUtc is { } started &&
+                            exercise.Status is "InProgress" or "Completed")
+                        {
+                            <WorkoutElapsedTimer Label="Exercise elapsed time" Settings="settings" StartedAtUtc="started"
+                                ExerciseClock="ExerciseClockFor(exercise.Id, started)" OnExerciseToggle="StateHasChanged"
+                                EndedAtUtc="exercise.CompletedAtUtc" Disabled="@(busy || current.Session.Status != "InProgress")" />
+                        }
                         @if (exercise.Status == "InProgress")
                         {
                             <PreviousExerciseSet @key="exercise.Id" ExerciseId="exercise.ExerciseId" Settings="settings" />
@@ -279,6 +298,14 @@
                                             <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
                                             <label>Weight (@settings.WeightUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step="0.001" @bind="draft.Weight" /></label>
                                             <label>Duration (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Duration" /></label>
+                                            @if (isPending && set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id &&
+                                                current.Session.Status == "InProgress" &&
+                                                (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep)))
+                                            {
+                                                <SetTimingControls Timing="draft.Timing" Settings="settings" RestUntil="restDeadline"
+                                                    ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) &&
+                                                        exerciseClocks.TryGetValue(exercise.Id, out var clock) && clock.IsPaused)" />
+                                            }
                                             <div class="workout-set-tools">
                                                 <button type="submit" class="btn btn-primary workout-icon"
                                                         aria-label="@(editing ? "Save set" : "Record set")" title="@(editing ? "Save set" : "Record set")">
@@ -503,6 +530,14 @@
     private WorkoutSessionSummaryResponse? summary;
     private static readonly string[] SetTypes = ["Warmup", "Working", "Drop", "Failure", "Cooldown"];
     private readonly Dictionary<Guid, SetDraft> drafts = new();
+    private readonly Dictionary<Guid, ExerciseElapsedClock> exerciseClocks = new();
+
+    private ExerciseElapsedClock ExerciseClockFor(Guid id, DateTime startedAtUtc)
+    {
+        if (!exerciseClocks.TryGetValue(id, out var clock))
+            exerciseClocks.Add(id, clock = new ExerciseElapsedClock(startedAtUtc));
+        return clock;
+    }
     private readonly Dictionary<Guid, NotesDraft> notesDrafts = new();
     private readonly Dictionary<Guid, NotesDraft> skipReasons = new();
     private readonly HashSet<Guid> editingSets = new();
@@ -705,12 +740,13 @@
             }, setId, HttpMethod.Put);
         }
 
+        draft.Timing.Stop();
         return MutateAsync(path + "/complete", current => new CompleteWorkoutSessionSetRequest
         {
             RowVersion = current.Session.RowVersion,
-            ActualReps = draft.Reps,
+            ActualReps = draft.Reps ?? draft.Timing.RecordedReps,
             ActualWeightKg = draft.Weight is decimal weight ? settings.WeightInKg(weight) : null,
-            ActualDurationSeconds = draft.Duration,
+            ActualDurationSeconds = settings.ShowsTimer(WorkoutTimerLevels.Set) ? draft.Timing.ElapsedSeconds ?? draft.Duration : draft.Duration,
             ActualDistanceMeters = draft.Distance is decimal distance ? settings.DistanceInMetres(distance) : null,
             ActualRestSeconds = draft.Rest,
             Rpe = draft.Rpe,
@@ -718,7 +754,8 @@
         }, setId, afterSave: () =>
         {
             var seconds = draft.Rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
-            if (autoRest) restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds > 0 ? seconds : settings.DefaultRestSeconds);
+            if (autoRest && settings.ShowsTimer(WorkoutTimerLevels.Rest))
+                restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds > 0 ? seconds : settings.DefaultRestSeconds);
         });
     }
 
@@ -848,6 +885,7 @@
 
     private sealed class SetDraft
     {
+        public SetTiming Timing { get; } = new();
         public int? Reps { get; set; }
         public decimal? Weight { get; set; }
         public int? Duration { get; set; }

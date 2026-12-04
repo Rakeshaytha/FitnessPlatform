@@ -224,6 +224,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
     private readonly MemberAppSettings settings;
     private readonly WorkoutRestCountdown rest = new();
     private readonly bool durationFirst;
+    private readonly FitnessPlatform.Contracts.WorkoutSessions.ExerciseElapsedClock? exerciseClock;
 
     public LibraryExercisePage(MemberTrainingApi api, ExerciseResponse exercise, MemberAppSettings settings) : base(exercise.Name)
     {
@@ -250,13 +251,21 @@ internal sealed class LibraryExercisePage : MemberContentPage
         Body.Add(Card(WorkoutIcon.Header(ExerciseSection.Band("Favourites", "☆", progress: false), favourite)));
         Body.Add(Card(new ExerciseProgressSection(api, exercise.Id, settings)));
         Body.Add(ExerciseSection.Band("Log exercise", "＋", progress: false));
+        if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
+        {
+            exerciseClock = new(DateTime.UtcNow);
+            Body.Add(new WorkoutElapsedControl("Exercise timer", settings, exerciseClock: exerciseClock));
+        }
         Body.Add(TextAction("Add next set", () =>
             {
-                var previousCompleted = sets.Count > 0 && sets[^1].Fields.TryRead(out _);
                 if (sets.Count < 50)
                 {
-                    AddSet();
+                    var previous = sets.LastOrDefault().Fields;
+                    previous?.StopTiming();
+                    var previousCompleted = previous is not null && previous.TryRead(out _);
                     if (previousCompleted) rest.StartIfEnabled();
+                    previous?.SetTimingActive(false);
+                    AddSet();
                 }
                 return Task.CompletedTask;
             }));
@@ -270,6 +279,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
             var values = new List<FitnessPlatform.Contracts.WorkoutSessions.LoggedExerciseSet>();
             foreach (var set in sets)
             {
+                set.Fields.StopTiming();
                 if (!set.Fields.TryRead(out var value))
                 {
                     Results.Children.Clear();
@@ -302,7 +312,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
         if (sets.Count >= 50)
             return;
 
-        var set = new LoggedSetFields(settings: settings, durationFirst: durationFirst);
+        var set = new LoggedSetFields(settings: settings, durationFirst: durationFirst, showTimers: true, isResting: () => rest.IsResting, exerciseClock: exerciseClock);
         var title = Heading($"Set {sets.Count + 1}");
         var remove = WorkoutIcon.Create("×", "Remove draft set", () =>
         {
@@ -311,6 +321,7 @@ internal sealed class LibraryExercisePage : MemberContentPage
             fields.Remove(sets[index].Card);
             sets.RemoveAt(index);
             if (sets.Count == 0) AddSet();
+            else if (index == sets.Count) sets[^1].Fields.SetTimingActive(true);
             for (var i = index; i < sets.Count; i++)
                 sets[i].Title.Text = $"Set {i + 1}";
             return Task.CompletedTask;

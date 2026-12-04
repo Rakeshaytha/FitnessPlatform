@@ -8,19 +8,30 @@ namespace FitnessPlatform.Api.Endpoints;
 
 internal static class MemberAppSettingsEndpoints
 {
+    internal const string PreferenceKey = "member-app-settings";
+
     public static void MapMemberAppSettings(this WebApplication app)
     {
-        const string key = "member-app-settings";
         var members = app.MapGroup("/api/member").RequireAuthorization(policy => policy.RequireRole("Member"));
         var admin = app.MapGroup("/api/admin").RequireAuthorization(policy => policy.RequireRole("Admin"));
 
         members.MapGet("/settings", async (HttpContext http, IAppPreferenceStore store, CancellationToken ct) =>
-            UserId(http) is Guid user ? Results.Ok(await store.ReadAsync<MemberAppSettings>(key, user, ct) ?? new()) : Results.Unauthorized()).WithName("GetMemberAppSettings").Produces<MemberAppSettings>();
+            UserId(http) is Guid user ? Results.Ok(await store.ReadAsync<MemberAppSettings>(PreferenceKey, user, ct) ?? new()) : Results.Unauthorized()).WithName("GetMemberAppSettings").Produces<MemberAppSettings>();
         members.MapPut("/settings", async (MemberAppSettings request, HttpContext http, IAppPreferenceStore store, CancellationToken ct) =>
         {
             if (UserId(http) is not Guid user) return Results.Unauthorized();
             if (request.DefaultRestSeconds is < 5 or > 900) return Results.BadRequest(new { Error = "Choose a rest time between 5 and 900 seconds." });
-            await store.SaveAsync(key, user, request, ct);
+            if (request.TimerLevels is { } levels && (levels & ~WorkoutTimerLevels.All) != 0)
+                return Results.BadRequest(new { Error = "Choose valid workout timer levels." });
+            if (request.TimerLevels is null)
+            {
+                var saved = await store.ReadAsync<MemberAppSettings>(PreferenceKey, user, ct);
+                request = request with
+                {
+                    TimerLevels = request.TimerLevels ?? saved?.TimerLevels
+                };
+            }
+            await store.SaveAsync(PreferenceKey, user, request, ct);
             return Results.NoContent();
         }).AddEndpointFilter<SerializableTransactionFilter>();
 

@@ -10,6 +10,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
     private readonly IDispatcherTimer timer;
     private MemberAppSettings settings = new();
     private DateTimeOffset? deadline;
+    public bool IsResting => deadline > DateTimeOffset.UtcNow;
 
     public WorkoutRestCountdown()
     {
@@ -47,6 +48,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
     public void ApplySettings(MemberAppSettings value)
     {
         settings = value;
+        IsVisible = value.ShowsTimer(WorkoutTimerLevels.Rest);
         automatic.IsToggled = value.AutoRestTimer;
         if (deadline.HasValue) Refresh();
         else Stop();
@@ -54,7 +56,7 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
 
     public void StartIfEnabled(int plannedSeconds = 0)
     {
-        if (!automatic.IsToggled) return;
+        if (!IsVisible || !automatic.IsToggled) return;
         deadline = DateTimeOffset.UtcNow.AddSeconds(plannedSeconds > 0 ? plannedSeconds : settings.DefaultRestSeconds);
         controls.IsVisible = true;
         timer.Start();

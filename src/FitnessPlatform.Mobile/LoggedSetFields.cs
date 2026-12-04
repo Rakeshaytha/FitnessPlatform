@@ -10,8 +10,18 @@ internal sealed class LoggedSetFields : VerticalStackLayout
     private readonly Entry seconds = new() { Keyboard = Keyboard.Numeric, Placeholder = "Duration (sec)" };
 
     private readonly MemberAppSettings settings;
+    private readonly SetTiming? timing;
+    private readonly SetTimingControls? timingControls;
 
-    public LoggedSetFields(int? savedReps = null, decimal? savedWeight = null, int? savedDuration = null, MemberAppSettings? settings = null, bool durationFirst = false)
+    public void SetTimingActive(bool active)
+    {
+        if (timingControls is not null)
+            timingControls.IsVisible = active;
+    }
+
+    public void StopTiming() => timing?.Stop();
+
+    public LoggedSetFields(int? savedReps = null, decimal? savedWeight = null, int? savedDuration = null, MemberAppSettings? settings = null, bool durationFirst = false, bool showTimers = false, Func<bool>? isResting = null, ExerciseElapsedClock? exerciseClock = null)
     {
         reps.Text = savedReps?.ToString();
         this.settings = settings ?? new();
@@ -37,6 +47,12 @@ internal sealed class LoggedSetFields : VerticalStackLayout
         };
         Add(toggle);
         Add(extra);
+        if (showTimers && (this.settings.ShowsTimer(WorkoutTimerLevels.Set) || this.settings.ShowsTimer(WorkoutTimerLevels.Rep)))
+        {
+            timing = new SetTiming();
+            timingControls = new SetTimingControls(timing, this.settings, isResting, exerciseClock);
+            Add(timingControls);
+        }
     }
 
     private static VerticalStackLayout Field(Entry field)
@@ -64,6 +80,10 @@ internal sealed class LoggedSetFields : VerticalStackLayout
             kilograms = settings.WeightInKg(value);
         }
 
+        if (settings.ShowsTimer(WorkoutTimerLevels.Set))
+            duration = timing?.ElapsedSeconds ?? duration;
+        if (repCount is null)
+            repCount = timing?.RecordedReps;
         set = new LoggedExerciseSet(repCount, kilograms, duration);
         return repCount > 0 || duration > 0 || hasRecordedDistance;
     }

@@ -1,0 +1,92 @@
+@implements IDisposable
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+
+<div class="workout-rest-countdown">
+    @if (Settings.ShowsTimer(WorkoutTimerLevels.Set))
+    {
+        <strong>Set time · @Settings.FormatTimer(Timing.ElapsedSeconds ?? 0)</strong>
+    }
+    @if (Settings.ShowsTimer(WorkoutTimerLevels.Rep))
+    {
+        <span>Rep @(Timing.CompletedReps + 1) · @Timing.CurrentRep.TotalSeconds.ToString("0.0") s</span>
+        @if (Timing.LastRep is { } last)
+        {
+            <span>Last rep · @last.TotalSeconds.ToString("0.0") s</span>
+        }
+    }
+    @if (Timing.IsExercisePaused)
+    {
+        <span>Exercise paused</span>
+    }
+    else if (Timing.HasStarted)
+    {
+        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="Toggle">
+            @(Timing.IsRunning ? "Pause" : "Resume")
+        </button>
+    }
+    else
+    {
+        <span>Starts after rest</span>
+    }
+    @if (Timing.HasStarted && !Timing.IsExercisePaused)
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Timing.Reset">Reset</button>
+    }
+    @if (Timing.IsRunning && Settings.ShowsTimer(WorkoutTimerLevels.Rep))
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Timing.CompleteRep">Rep complete</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SetTiming Timing { get; set; } = default!;
+    [Parameter, EditorRequired] public MemberAppSettings Settings { get; set; } = default!;
+    [Parameter] public DateTimeOffset? RestUntil { get; set; }
+    [Parameter] public bool ExercisePaused { get; set; }
+    private readonly CancellationTokenSource disposed = new();
+    private bool ticking;
+
+    protected override void OnParametersSet()
+    {
+        Timing.SetExercisePaused(ExercisePaused);
+        Timing.StartWhenReady(RestUntil > DateTimeOffset.UtcNow);
+        StartRefresh();
+    }
+
+    private void Toggle()
+    {
+        Timing.Toggle();
+        StartRefresh();
+    }
+
+    private void StartRefresh()
+    {
+        if (!ticking && !Timing.IsExercisePaused && (Timing.IsRunning || !Timing.HasStarted))
+            _ = RefreshAsync(disposed.Token);
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        ticking = true;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Settings.ShowsTimer(WorkoutTimerLevels.Rep) ? 100 : 1000));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                Timing.StartWhenReady(RestUntil > DateTimeOffset.UtcNow);
+                StateHasChanged();
+                if (Timing.IsExercisePaused || (Timing.HasStarted && !Timing.IsRunning)) return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { ticking = false; }
+    }
+
+    public void Dispose()
+    {
+        Timing.Stop();
+        disposed.Cancel();
+        disposed.Dispose();
+    }
+}

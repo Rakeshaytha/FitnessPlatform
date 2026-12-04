@@ -12,6 +12,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
     private WorkoutSessionDetailResponse? workout;
     private MemberAppSettings settings = new();
     private readonly WorkoutRestCountdown rest = new();
+    private readonly Dictionary<Guid, ExerciseElapsedClock> exerciseClocks = new();
 
     public PlanWorkoutPage(MemberTrainingApi api, Guid assignmentId = default, Guid dayId = default) : base("Log workout")
     {
@@ -88,6 +89,12 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         if (session.Status != "InProgress") rest.Stop();
         Results.Children.Clear();
         Results.Add(Heading(session.WorkoutDayName, 22));
+        if (settings.ShowsTimer(WorkoutTimerLevels.Workout) && session.Status is "InProgress" or "Paused")
+        {
+            Results.Add(new WorkoutElapsedControl("Workout time", settings,
+                startedAtUtc: session.StartedAtUtc, endedAtUtc: session.PausedAtUtc,
+                excludedSeconds: session.TotalPausedSeconds));
+        }
         if (dayId != Guid.Empty && session.WorkoutPlanDayId != dayId && session.Status is "InProgress" or "Paused")
             Results.Add(Text("You already have an unfinished workout. Finish it before starting another training day."));
 
@@ -169,14 +176,22 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
         if (exercise.Status == "InProgress")
         {
+            ExerciseElapsedClock? clock = null;
+            if (settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exercise.StartedAtUtc is { } started)
+            {
+                if (!exerciseClocks.TryGetValue(exercise.Id, out clock))
+                    exerciseClocks.Add(exercise.Id, clock = new ExerciseElapsedClock(started));
+                body.Add(new WorkoutElapsedControl("Exercise time", settings, exerciseClock: clock));
+            }
             body.Add(new PreviousExerciseSet(api, exercise.ExerciseId, settings));
             var pending = exercise.Sets.FirstOrDefault(item => item.Status == "Pending");
-            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0);
+            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0, showTimers: true, isResting: () => rest.IsResting, exerciseClock: clock);
             var validation = Text("");
             body.Add(fields);
             body.Add(validation);
             var record = TextAction(pending is null ? "Add and record set" : $"Record set {pending.SetNumber}", () =>
             {
+                fields.StopTiming();
                 if (!fields.TryRead(out var values))
                 {
                     validation.Text = "Enter positive reps or duration. Weight is optional.";
@@ -247,8 +262,8 @@ internal sealed class PlanWorkoutPage : MemberContentPage
                     ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds,
                     RowVersion = Version
                 });
-            Show(completed);
             rest.StartIfEnabled(completed.Exercises.Single(item => item.Id == exerciseId).PlannedRestSeconds);
+            Show(completed);
         }
     }, "Could not record the set. Reload the workout before retrying.");
 }

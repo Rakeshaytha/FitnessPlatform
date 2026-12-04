@@ -13,10 +13,20 @@
             <div class="catalog-actions">
                 <label>Weight unit<select class="form-select" @bind="weightChoice"><option value="false">Kilograms (kg)</option><option value="true">Pounds (lb)</option></select></label>
                 <label>Distance unit<select class="form-select" @bind="distanceChoice"><option value="false">Kilometres (km)</option><option value="true">Miles (mi)</option></select></label>
-                <label>Rest timer display<select class="form-select" @bind="timerChoice"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
+                <label>Timer display<select class="form-select" @bind="timerChoice"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
                 <label>Default rest (seconds)<input class="form-control" type="number" required min="5" max="900" @bind="rest" /></label>
             </div>
-            <label class="d-block my-3"><input type="checkbox" @bind="automatic" /> Start the timer automatically after a set</label>
+            <fieldset class="my-3">
+                <legend class="h5">Show timers for</legend>
+                <div class="catalog-actions">
+                    <label><input type="checkbox" @bind="showWorkout" /> Workout</label>
+                    <label><input type="checkbox" @bind="showExercise" /> Exercise</label>
+                    <label><input type="checkbox" @bind="showSet" /> Set</label>
+                    <label><input type="checkbox" @bind="showRep" /> Rep</label>
+                    <label><input type="checkbox" @bind="showRest" /> Rest</label>
+                </div>
+                <label class="d-block mt-2"><input type="checkbox" @bind="automatic" disabled="@(!showRest)" /> Start the rest timer automatically after a set</label>
+            </fieldset>
             <button class="btn btn-primary" disabled="@busy">Save settings</button>
         </form>
     }
@@ -26,7 +36,7 @@
 @code {
     private MemberAppSettings? settings;
     private string weightChoice = "false", distanceChoice = "false", timerChoice = "false";
-    private bool automatic, busy;
+    private bool automatic, busy, showWorkout, showExercise, showSet, showRep, showRest;
     private int rest;
     private string? notice;
     private const string Route = "api/member/settings";
@@ -42,6 +52,11 @@
             distanceChoice = settings.UseMiles ? "true" : "false";
             timerChoice = settings.TimerInMinutes ? "true" : "false";
             automatic = settings.AutoRestTimer;
+            showWorkout = settings.ShowsTimer(WorkoutTimerLevels.Workout);
+            showExercise = settings.ShowsTimer(WorkoutTimerLevels.Exercise);
+            showSet = settings.ShowsTimer(WorkoutTimerLevels.Set);
+            showRep = settings.ShowsTimer(WorkoutTimerLevels.Rep);
+            showRest = settings.ShowsTimer(WorkoutTimerLevels.Rest);
             rest = settings.DefaultRestSeconds;
         }
         catch (Exception error) when (error is WorkoutApiException or HttpRequestException or TaskCanceledException)
@@ -55,7 +70,17 @@
         busy = true;
         try
         {
-            await Api.SendAsync<object>(HttpMethod.Put, Route, new MemberAppSettings(weightChoice == "true", distanceChoice == "true", timerChoice == "true", automatic, rest));
+            var levels = (showWorkout ? WorkoutTimerLevels.Workout : WorkoutTimerLevels.None) |
+                (showExercise ? WorkoutTimerLevels.Exercise : WorkoutTimerLevels.None) |
+                (showSet ? WorkoutTimerLevels.Set : WorkoutTimerLevels.None) |
+                (showRep ? WorkoutTimerLevels.Rep : WorkoutTimerLevels.None) |
+                (showRest ? WorkoutTimerLevels.Rest : WorkoutTimerLevels.None);
+            var request = new MemberAppSettings(weightChoice == "true", distanceChoice == "true",
+                timerChoice == "true", automatic, rest)
+            {
+                TimerLevels = levels
+            };
+            await Api.SendAsync<object>(HttpMethod.Put, Route, request);
             notice = "Settings saved.";
         }
         catch (WorkoutApiException issue) { notice = issue.Message; }
