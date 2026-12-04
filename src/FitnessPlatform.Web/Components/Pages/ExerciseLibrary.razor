@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Exercises
 @inject MemberWorkoutApi Api
 
-<PageTitle>Exercise Library | RepPath Beta 3.0</PageTitle>
+<PageTitle>Exercise Library | RepPath Beta 4.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Exercise library</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -28,6 +28,13 @@
                 <button class="btn btn-outline-primary" type="button" @onclick="() => creating = true">＋ Custom exercise</button>
             }
         </div>
+        @if (!creating)
+        {
+            <label class="form-check form-switch rep-wearable-filter">
+                <input type="checkbox" role="switch" class="form-check-input" disabled="@busy"
+                       checked="@wearableOnly" @onchange="ToggleWearableAsync" /> Wearable sync only
+            </label>
+        }
         @if (creating)
         {
             <form class="member-panel catalog-card member-request-form" @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
@@ -39,7 +46,7 @@
                 <label>Training location <select class="form-select" @bind="customLocation"><option>Mixed</option><option>Home</option><option>Gym</option></select></label>
                 <label>Exercise type <select class="form-select" @bind="customType"><option>Strength</option><option>Cardio</option><option>Mobility</option></select></label>
                 <label>Instructions (optional) <textarea class="form-control" maxlength="1000" @bind="customInstructions"></textarea></label>
-                <label>Image URL (optional) <input class="form-control" type="url" maxlength="1000" @bind="customImage" /></label>
+                <PhotoUploadField Label="Exercise photo" @bind-Value="customImage" Disabled="busy" />
                 <button class="btn btn-primary" disabled="@busy">Save exercise</button>
             </form>
         }
@@ -81,7 +88,7 @@
 
         @if (results is { } exercises)
         {
-            @if (exercises.Count == 0) { <p role="status">No exercises match these filters.</p> }
+            @if (exercises.Count == 0) { <p role="status">@(wearableOnly ? "No exercises with wearable sync match these filters." : "No exercises match these filters.")</p> }
             else
             {
                 <div class="exercise-library-results" aria-label="Exercise results">
@@ -104,6 +111,10 @@
                                 <div class="exercise-library-card-title">
                                     <span class="exercise-library-category">@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "Other exercises" : exercise.MuscleGroup)</span>
                                     <h2>@exercise.Name</h2>
+                                    @if (exercise.WearableActivity is not null)
+                                    {
+                                        <span class="rep-wearable-badge">Wearable sync</span>
+                                    }
                                     <p class="catalog-meta">@exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
                                 </div>
                                 <button class="btn exercise-library-favourite @(exercise.IsFavourite ? "btn-primary" : "btn-outline-primary")"
@@ -114,7 +125,7 @@
                                 </button>
                             </header>
                             <div class="exercise-library-actions">
-                                <LibraryExerciseLog @key="exercise.Id" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" OpenOnLoad="@(exercise.Id == newExercise)" />
+                                <LibraryExerciseLog @key="exercise.Id" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" />
                                 <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
                                         @onclick="() => ToggleProgress(exercise.Id)">
                                     <span aria-hidden="true">↗</span> Exercise progress
@@ -191,11 +202,12 @@
     private string appliedQuery = "";
     private string bodyPart = "";
     private int searchRevision;
-    private bool browsing, creating;
+    private bool browsing, creating, wearableOnly;
     private Guid? newExercise;
     private List<ExerciseGroupTile> groups = [];
     private string customName = "", customMuscle = "", customEquipment = "", customLocation = "Mixed",
-        customType = "Strength", customInstructions = "", customImage = "";
+        customType = "Strength", customInstructions = "";
+    private string? customImage;
 
     private async Task LoadGroupsAsync() => groups = await Api.SendAsync<List<ExerciseGroupTile>>(
         HttpMethod.Get, "api/exercise-library/groups") ?? [];
@@ -203,7 +215,7 @@
     private Task ShowGroupsAsync() => RunAsync(async () =>
     {
         searchRevision++;
-        browsing = creating = false;
+        browsing = creating = wearableOnly = false;
         newExercise = null;
         results = null;
         await LoadGroupsAsync();
@@ -215,7 +227,7 @@
         newExercise = null;
         search = bodyPart = exerciseType = equipment = difficulty = location = "";
         muscle = group;
-        favouritesOnly = false;
+        favouritesOnly = wearableOnly = false;
         results = null;
         await LoadAsync(1, new ExerciseDiscoveryQuery(MuscleGroup: muscle).ToQueryString());
     });
@@ -228,7 +240,9 @@
         creating = false;
         browsing = true;
         newExercise = saved.Id;
-        customName = customMuscle = customEquipment = customInstructions = customImage = "";
+        wearableOnly = false;
+        customName = customMuscle = customEquipment = customInstructions = "";
+        customImage = null;
         muscle = "";
         results = [];
         hasNext = false;
@@ -273,8 +287,20 @@
             await SearchAsync();
     }
 
+    private Task ToggleWearableAsync(ChangeEventArgs args)
+    {
+        wearableOnly = args.Value is true;
+        if (!browsing)
+        {
+            search = bodyPart = muscle = exerciseType = equipment = difficulty = location = "";
+            favouritesOnly = false;
+            browsing = true;
+        }
+        return SearchAsync();
+    }
+
     private Task SearchAsync() => RunAsync(() => LoadAsync(1, new ExerciseDiscoveryQuery(
-        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty).ToQueryString()));
+        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty, wearableOnly).ToQueryString()));
 
     private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 

@@ -1,10 +1,11 @@
+using FitnessPlatform.Contracts.Exercises;
 using System.Net;
 using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
 
-internal sealed class PlanWorkoutPage : MemberContentPage
+internal sealed class PlanWorkoutPage : KineticLogPage
 {
     private readonly MemberTrainingApi api;
     private readonly Guid assignmentId;
@@ -22,6 +23,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         Body.Add(rest);
         Body.Add(TextAction("Reload workout", OpenAsync));
         AddResults();
+        SetLogLayout(rest);
     }
 
     protected override async void OnAppearing()
@@ -61,6 +63,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         {
             Results.Children.Clear();
             Results.Add(Text("No unfinished workout."));
+            StyleLog(Results);
             return;
         }
 
@@ -88,6 +91,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         var session = value.Session;
         if (session.Status != "InProgress") rest.Stop();
         Results.Children.Clear();
+        Results.Add(Text(session.WorkoutDate.ToString("ddd, d MMM yyyy")));
         Results.Add(Heading(session.WorkoutDayName, 22));
         if (settings.ShowsTimer(WorkoutTimerLevels.Workout) && session.Status is "InProgress" or "Paused")
         {
@@ -100,7 +104,8 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
         if (session.Status == "Paused")
         {
-            Results.Add(TextAction("Resume workout", () => ChangeAsync("resume")));
+            Results.Add(WorkoutIcon.Header(Text("Resume workout"), WorkoutIcon.Create("▶", "Resume workout", () => ChangeAsync("resume"), primary: true)));
+            StyleLog(Results);
             return;
         }
 
@@ -109,6 +114,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
             Results.Add(Text(session.Status == "Completed" ? "Workout saved to history." : "Workout cancelled."));
             if (session.Status == "Completed")
                 Results.Add(new WorkoutHighlight(api, session.Id, () => Navigation.PushAsync(new WorkoutAnalyticsPage(api)), settings));
+            StyleLog(Results);
             return;
         }
 
@@ -117,31 +123,41 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
         if (value.Exercises.Any(exercise => exercise.Status == "Completed")
             && value.Exercises.All(exercise => exercise.Status is "Completed" or "Skipped"))
-            Results.Add(TextAction("Finish workout", () => ChangeAsync("complete")));
+            Results.Add(TextAction("Complete workout", () => ChangeAsync("complete")));
 
-        Results.Add(TextAction("Pause workout", () => ChangeAsync("pause")));
-        Results.Add(TextAction("Cancel workout", async () =>
-        {
-            if (await DisplayAlertAsync("Cancel workout?", "The session will be marked as cancelled.", "Cancel workout", "Keep workout"))
-                await ChangeAsync("cancel");
-        }));
+        Results.Add(WorkoutIcon.Header(Text("Workout options"),
+            WorkoutIcon.Create("Ⅱ", "Pause workout", () => ChangeAsync("pause")),
+            WorkoutIcon.Create("⋯", "More workout options", async () =>
+            {
+                var choice = await DisplayActionSheetAsync("Workout options", "Back", null, "Cancel workout");
+                if (choice == "Cancel workout" &&
+                    await DisplayAlertAsync("Cancel workout?", "The session will be marked as cancelled.", "Cancel workout", "Keep workout"))
+                    await ChangeAsync("cancel");
+            })));
+        StyleLog(Results);
     }
 
     private Border ExerciseCard(WorkoutSessionExerciseResponse exercise, bool exerciseRunning)
     {
         var path = $"exercises/{exercise.Id}";
+        var mode = ExerciseLoggingDefaults.ResolveMode(exercise.ExerciseName, exercise.ExerciseType, exercise.Equipment, exercise.TrackingMode, exercise.PlannedDurationSeconds);
+        var showDistance = mode.ShowsDistance(exercise.Equipment);
         var body = new VerticalStackLayout { Spacing = 8 };
         body.Add(Text(exercise.PlannedDurationSeconds is > 0
-            ? $"Target · {exercise.PlannedSets} sets · {exercise.PlannedDurationSeconds} sec"
+            ? $"Target · {exercise.PlannedSets} sets · {settings.FormatTimer(exercise.PlannedDurationSeconds.Value)}"
             : $"Target · {exercise.PlannedSets} sets · {exercise.PlannedReps} reps"));
         body.Add(Text(exercise.Status == "InProgress" ? "In progress" : exercise.Status));
+        if (exercise.ImportedHealthSource is { } source)
+            body.Add(Text($"Synced from {source}"));
+        if (exercise.WearableActivity is not null && exercise.CompletedSets == 0 &&
+            exercise.Status is "Pending" or "InProgress")
+            body.Add(TextAction("Use synced workout", () => UseSyncedWorkoutAsync(exercise.Id)));
+
         foreach (var set in exercise.Sets.Where(item => item.Status == "Completed"))
         {
-            var metrics = new List<string>();
-            if (set.ActualReps is int reps) metrics.Add($"{reps} reps");
-            if (set.ActualWeightKg is decimal weight) metrics.Add($"{settings.DisplayWeight(weight):0.###} {settings.WeightUnit}");
-            if (set.ActualDurationSeconds is int duration) metrics.Add($"{duration} sec");
-            var summary = Text($"Set {set.SetNumber} · {string.Join(" · ", metrics)}");
+            var metrics = FormatSet(settings, new LoggedExerciseSet(set.ActualReps, set.ActualWeightKg,
+                set.ActualDurationSeconds, set.ActualDistanceMeters));
+            var summary = new HorizontalStackLayout { Spacing = 8, Children = { CompletedMark(), Text($"Set {set.SetNumber} · {metrics}") } };
             if (exercise.Status != "InProgress")
             {
                 body.Add(summary);
@@ -149,30 +165,29 @@ internal sealed class PlanWorkoutPage : MemberContentPage
             }
 
             var editor = new VerticalStackLayout { Spacing = 6, IsVisible = false };
-            var fields = new LoggedSetFields(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0);
+            var fields = new LoggedSetFields(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, settings, mode, showDistance: showDistance, savedDistance: set.ActualDistanceMeters);
             var error = Text("");
             editor.Add(fields);
             editor.Add(error);
-            editor.Add(TextAction($"Update set {set.SetNumber}", () =>
+            editor.Add(fields.SetActions(this, $"Update set {set.SetNumber}", () =>
             {
-                if (!fields.TryRead(out var values, set.ActualDistanceMeters > 0))
+                if (!fields.TryRead(out var values))
                 {
                     error.Text = "Check the set measurements and try again.";
                     return Task.CompletedTask;
                 }
                 return UpdateSetAsync(exercise.Id, set, values);
             }));
-            body.Add(summary);
-            body.Add(TextAction($"Edit set {set.SetNumber}", () =>
+            body.Add(WorkoutIcon.Header(summary, WorkoutIcon.Create("✎", $"Edit set {set.SetNumber}", () =>
             {
                 editor.IsVisible = !editor.IsVisible;
                 return Task.CompletedTask;
-            }));
+            })));
             body.Add(editor);
         }
 
         if (exercise.Status == "Pending" && !exerciseRunning)
-            body.Add(TextAction("Start exercise", () => ChangeAsync($"{path}/start")));
+            body.Add(WorkoutIcon.Header(Text("Start exercise"), WorkoutIcon.Create("▶", "Start exercise", () => ChangeAsync($"{path}/start"), primary: true)));
 
         if (exercise.Status == "InProgress")
         {
@@ -183,33 +198,93 @@ internal sealed class PlanWorkoutPage : MemberContentPage
                     exerciseClocks.Add(exercise.Id, clock = new ExerciseElapsedClock(started));
                 body.Add(new WorkoutElapsedControl("Exercise time", settings, exerciseClock: clock));
             }
-            body.Add(new PreviousExerciseSet(api, exercise.ExerciseId, settings));
+            var previous = new PreviousExerciseSet(api, exercise.ExerciseId, settings, compact: !mode.UsesDuration());
             var pending = exercise.Sets.FirstOrDefault(item => item.Status == "Pending");
-            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, exercise.PlannedDurationSeconds is > 0, showTimers: true, isResting: () => rest.IsResting, exerciseClock: clock);
+            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, mode, showTimers: true, rest: rest, exerciseClock: clock, showDistance: showDistance, savedDistance: pending?.ActualDistanceMeters, previous: previous);
             var validation = Text("");
-            body.Add(fields);
-            body.Add(validation);
-            var record = TextAction(pending is null ? "Add and record set" : $"Record set {pending.SetNumber}", () =>
+            var entry = new VerticalStackLayout { Spacing = 6, Children = { fields, validation } };
+            var canFinish = exercise.CompletedSets > 0 && exercise.PendingSets == 0;
+            var target = exercise.PlannedSets;
+            var progress = new ProgressBar
             {
-                fields.StopTiming();
+                Progress = target > 0 ? Math.Min(1d, exercise.CompletedSets / (double)target) : 0,
+                ProgressColor = Color.FromArgb("#A4402A")
+            };
+            var progressLabel = target > 0 ? $"{exercise.CompletedSets} of {target} sets logged" : $"{exercise.CompletedSets} sets logged";
+            var progressView = new VerticalStackLayout { Spacing = 5, Children = { Text(progressLabel), progress } };
+            body.Add(canFinish
+                ? WorkoutIcon.Header(progressView, TextAction("Complete", () => ChangeAsync($"{path}/complete")))
+                : progressView);
+            var reachedTarget = canFinish && exercise.CompletedSets >= target;
+            entry.IsVisible = !reachedTarget;
+            fields.SetTimingActive(!reachedTarget);
+            entry.Add(fields.SetActions(this, pending is null ? "Record set" : $"Record set {pending.SetNumber}", () =>
+            {
                 if (!fields.TryRead(out var values))
                 {
-                    validation.Text = "Enter positive reps or duration. Weight is optional.";
+                    validation.Text = mode.ValidateSet(null, null, null) ?? "Check the set measurements.";
                     return Task.CompletedTask;
                 }
+                fields.StopTiming();
                 return RecordSetAsync(exercise.Id, pending?.Id, values);
-            });
-            body.Add(record);
-            if (pending is not null)
-                body.Add(TextAction($"Delete pending set {pending.SetNumber}", () => DeleteSetAsync(exercise.Id, pending.Id)));
-            if (exercise.CompletedSets > 0 && exercise.PendingSets == 0)
-                body.Add(TextAction("Finish exercise", () => ChangeAsync($"{path}/complete")));
+            }, () => ExerciseOptionsAsync(path, exercise.Id, pending?.Id), showLabel: true));
+            if (reachedTarget)
+            {
+                var addSet = new Button { Text = "Add New Set", HorizontalOptions = LayoutOptions.Start, MinimumHeightRequest = 48 };
+                addSet.Clicked += (_, _) =>
+                {
+                    addSet.IsVisible = false;
+                    entry.IsVisible = true;
+                    fields.SetTimingActive(true);
+                };
+                body.Add(addSet);
+            }
+            body.Add(entry);
+        }
+        else if (exercise.Status == "Pending")
+        {
+            body.Add(WorkoutIcon.Create("⋯", "More exercise actions", () => ExerciseOptionsAsync(path, exercise.Id, null)));
         }
 
-        if (exercise.Status is "Pending" or "InProgress")
-            body.Add(TextAction("Skip exercise", () => ChangeAsync($"{path}/skip")));
+        var card = Card(Heading(exercise.ExerciseName, 21), body, new ExerciseProgressSection(api, exercise.ExerciseId, settings, kinetic: true));
+        if (exercise.Status == "InProgress")
+            card.StrokeThickness = 2;
+        return card;
+    }
 
-        return Card(Heading(exercise.ExerciseName), new ExerciseProgressSection(api, exercise.ExerciseId, settings), body);
+    private Task UseSyncedWorkoutAsync(Guid exerciseId) => RunAsync(async () =>
+    {
+        var path = $"{SessionPath}/exercises/{exerciseId}/synced-workouts";
+        var candidates = await api.GetAsync<List<SyncedWorkoutOption>>(path);
+        if (candidates.Count == 0)
+        {
+            await DisplayAlertAsync("No matching workout", "Import a matching workout for this day from Connected workouts, or continue with manual logging.", "OK");
+            return;
+        }
+
+        var choices = candidates.Select((item, index) =>
+            $"{index + 1}. {item.Source} · {DateTime.SpecifyKind(item.StartedAtUtc, DateTimeKind.Utc).ToLocalTime():t} · " +
+            settings.FormatTimer(item.DurationSeconds) +
+            (item.DistanceMeters is decimal distance ? $" · {settings.FormatDistance(distance)}" : "")).ToArray();
+        var choice = await DisplayActionSheetAsync("Use synced workout", "Cancel", null, choices);
+        var selected = Array.IndexOf(choices, choice);
+        if (selected < 0) return;
+
+        var updated = await api.PostAsync<WorkoutSessionDetailResponse>(path,
+            new UseSyncedWorkoutRequest(candidates[selected].Id, Version));
+        rest.Stop();
+        Show(updated);
+    }, "Could not apply the synced workout. Reload the plan and try again.");
+
+    private async Task ExerciseOptionsAsync(string path, Guid exerciseId, Guid? pendingSetId)
+    {
+        var options = new List<string> { "Skip exercise" };
+        if (pendingSetId.HasValue) options.Add("Delete pending set");
+        var choice = await DisplayActionSheetAsync("Exercise options", "Cancel", null, options.ToArray());
+        if (choice == "Skip exercise")
+            await ChangeAsync($"{path}/skip");
+        else if (choice == "Delete pending set" && pendingSetId is Guid setId)
+            await DeleteSetAsync(exerciseId, setId);
     }
 
     private string SessionPath => $"{MemberTrainingApi.SessionsPath}/{workout!.Session.Id}";
@@ -217,8 +292,10 @@ internal sealed class PlanWorkoutPage : MemberContentPage
 
     private Task ChangeAsync(string action) => RunAsync(async () =>
     {
-        Show(await api.PostAsync<WorkoutSessionDetailResponse>($"{SessionPath}/{action}",
-            new WorkoutSessionConcurrencyRequest { RowVersion = Version }));
+        var updated = await api.PostAsync<WorkoutSessionDetailResponse>($"{SessionPath}/{action}",
+            new WorkoutSessionConcurrencyRequest { RowVersion = Version });
+        Show(updated);
+        if (action == "complete") await api.HealthWorkoutSync.ExportAfterCompletionAsync(updated.Session);
     }, "Could not update the workout. Reload it and try again.");
 
     private Task UpdateSetAsync(Guid exerciseId, WorkoutSessionSetResponse set, LoggedExerciseSet values) => RunAsync(async () =>
@@ -226,7 +303,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         Show(await api.PutAsync<WorkoutSessionDetailResponse>($"{SessionPath}/exercises/{exerciseId}/sets/{set.Id}", new UpdateWorkoutSessionSetRequest
         {
             SetType = set.SetType, ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds,
-            ActualDistanceMeters = set.ActualDistanceMeters, ActualRestSeconds = set.ActualRestSeconds, Rpe = set.Rpe,
+            ActualDistanceMeters = values.DistanceMeters ?? set.ActualDistanceMeters, ActualRestSeconds = set.ActualRestSeconds, Rpe = set.Rpe,
             Notes = set.Notes, RowVersion = Version
         }));
     }, "Could not update the set. Reload the workout and try again.");
@@ -246,7 +323,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
         {
             var updated = await api.PostAsync<WorkoutSessionDetailResponse>(setsPath, new AddWorkoutSessionSetRequest
             {
-                ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds,
+                ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds, ActualDistanceMeters = values.DistanceMeters,
                 RowVersion = Version
             });
             Show(updated);
@@ -259,7 +336,7 @@ internal sealed class PlanWorkoutPage : MemberContentPage
             var completed = await api.PostAsync<WorkoutSessionDetailResponse>($"{setsPath}/{setId}/complete",
                 new CompleteWorkoutSessionSetRequest
                 {
-                    ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds,
+                    ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds, ActualDistanceMeters = values.DistanceMeters,
                     RowVersion = Version
                 });
             rest.StartIfEnabled(completed.Exercises.Single(item => item.Id == exerciseId).PlannedRestSeconds);

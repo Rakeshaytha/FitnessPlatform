@@ -71,7 +71,7 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
             Results.Add(Text("No approved templates matched your search."));
         foreach (var plan in result.Items)
         {
-            Results.Add(Card(Heading(plan.Name), Text($"{plan.TrainingLocation} · {plan.DaysPerWeek} training days/week · {plan.DurationWeeks} weeks"),
+            Results.Add(Card(WorkoutThumbnail.NextTo(plan.CoverPhoto, Heading(plan.Name)), Text($"{plan.TrainingLocation} · {plan.DaysPerWeek} training days/week · {plan.DurationWeeks} weeks"),
                 Text(plan.Description),
                 Action("Preview plan", () => Navigation.PushAsync(new TemplatePreviewPage(api, plan)))));
         }
@@ -94,6 +94,8 @@ internal sealed class TemplatePreviewPage : MemberContentPage
     {
         this.api = api;
         this.plan = plan;
+        if (MemberPhotoPicker.PhotoSource(plan.CoverPhoto) is { } photo)
+            Body.Add(new Image { Source = photo, HeightRequest = 160, Aspect = Aspect.AspectFill });
         if (!string.IsNullOrWhiteSpace(plan.Description))
             Body.Add(Text(plan.Description));
         Body.Add(Action("Load training days", LoadAsync));
@@ -109,6 +111,7 @@ internal sealed class TemplatePreviewPage : MemberContentPage
 
     private Task LoadAsync() => RunAsync(async () =>
     {
+        var settings = await api.ReadSettingsAsync();
         var days = await api.GetAsync<List<WorkoutPlanDayDetailResponse>>($"{MemberTrainingApi.PlansPath}/{plan.Id}/preview");
         Results.Children.Clear();
         foreach (var day in days.OrderBy(day => day.DayNumber))
@@ -118,17 +121,23 @@ internal sealed class TemplatePreviewPage : MemberContentPage
                 rows.Add(Text("Rest day"));
             foreach (var exercise in day.Exercises.OrderBy(exercise => exercise.ExerciseOrder))
                 rows.Add(Text(exercise.DurationSeconds is > 0
-                    ? $"{exercise.ExerciseName} · {exercise.Sets} sets · {exercise.DurationSeconds} sec"
+                    ? $"{exercise.ExerciseName} · {exercise.Sets} sets · {settings.FormatTimer(exercise.DurationSeconds.Value)}"
                     : $"{exercise.ExerciseName} · {exercise.Sets} sets · {exercise.Reps} reps"));
             Results.Add(Card(rows.ToArray()));
         }
 
         Results.Add(MemberNavigationTile.Create("＋", "Copy and customize", () =>
-            Navigation.PushAsync(new CreateTrainingPlanPage(api, plan, days))));
+            Navigation.PushAsync(new CreateTrainingPlanPage(api, settings, plan, days))));
         if (plan.IsSaved)
             Results.Add(Text("This template is already in My workout plans."));
         else
-            Results.Add(Card(Text("Start date"), startDate, Action("Add to my workout plans", SaveAsync)));
+        {
+            var start = TextAction("Start Plan", SaveAsync);
+            start.MinimumHeightRequest = 48;
+            start.CornerRadius = 24;
+            Results.Add(Card(Text("Start date"), FilledControl.Columns(FilledControl.Surface(startDate), start)));
+            SemanticProperties.SetDescription(startDate, "Start date");
+        }
         loaded = true;
     }, "Could not load the training days. Try again.");
 

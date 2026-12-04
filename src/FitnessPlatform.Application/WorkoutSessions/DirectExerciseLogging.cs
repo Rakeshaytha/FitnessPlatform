@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.WorkoutSessions;
 using FitnessPlatform.Domain.Constants;
 using FitnessPlatform.Domain.Entities;
@@ -16,8 +17,8 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
         foreach (var set in request.Sets)
         {
             if (set is null) return WorkoutSessionChangeResult.BadRequest(new { Error = "Enter values for every set." });
-            var error = WorkoutSessionSetValidator.ValidateMeasurements(set.Reps, set.WeightKg, set.DurationSeconds, null, null, null)
-                ?? WorkoutSessionSetValidator.ValidateCompletedPerformance(set.Reps, set.DurationSeconds, null);
+            var error = WorkoutSessionSetValidator.ValidateMeasurements(set.Reps, set.WeightKg, set.DurationSeconds, set.DistanceMeters, null, null)
+                ?? WorkoutSessionSetValidator.ValidateCompletedPerformance(set.Reps, set.DurationSeconds, set.DistanceMeters);
             if (error is not null) return WorkoutSessionChangeResult.BadRequest(new { Error = error });
         }
 
@@ -33,7 +34,7 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
         {
             var recorded = existing.WorkoutPlanId is null ? existing.Exercises.SingleOrDefault() : null;
             if (recorded?.ExerciseId != request.ExerciseId || existing.TimeZoneId != request.TimeZoneId ||
-                !recorded.Sets.OrderBy(set => set.SetNumber).Select(set => new LoggedExerciseSet(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds))
+                !recorded.Sets.OrderBy(set => set.SetNumber).Select(set => new LoggedExerciseSet(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, set.ActualDistanceMeters))
                     .SequenceEqual(request.Sets))
                 return WorkoutSessionChangeResult.Conflict(new { Error = "This entry ID was already used for a different workout log." });
             return WorkoutSessionChangeResult.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(existing));
@@ -41,6 +42,15 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
 
         var exercise = await store.ReadMemberExerciseAsync(request.ExerciseId, userId.Value, ct);
         if (exercise is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Exercise not found in your library." });
+
+        if (exercise.TrackingMode is not null)
+        {
+            var mode = ExerciseLoggingDefaults.ResolveMode(exercise.Name, exercise.ExerciseType, exercise.Equipment, exercise.TrackingMode);
+            var measurementError = request.Sets.Select(set => mode.ValidateSet(set.Reps, set.WeightKg, set.DurationSeconds))
+                .FirstOrDefault(error => error is not null);
+            if (measurementError is not null)
+                return WorkoutSessionChangeResult.BadRequest(new { Error = measurementError });
+        }
 
         var now = clock.GetUtcNow().UtcDateTime;
         var loggedExercise = new WorkoutSessionExercise
@@ -64,6 +74,7 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
                 ActualReps = set.Reps,
                 ActualWeightKg = set.WeightKg,
                 ActualDurationSeconds = set.DurationSeconds,
+                ActualDistanceMeters = set.DistanceMeters,
                 Status = WorkoutSessionSetStatuses.Completed,
                 CompletedAtUtc = now,
                 CreatedAtUtc = now,
@@ -88,6 +99,7 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
         };
 
         await store.AddSessionAsync(session, ct);
+        loggedExercise.Exercise = exercise;
         return WorkoutSessionChangeResult.Created(session.Id, WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
     }
 }

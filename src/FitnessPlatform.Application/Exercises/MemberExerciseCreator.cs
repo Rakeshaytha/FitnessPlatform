@@ -17,9 +17,8 @@ public sealed class MemberExerciseCreator(IExerciseCatalogStore store, TimeProvi
             request.TrainingLocation is not ("Gym" or "Home" or "Mixed") ||
             request.ExerciseType is not ("Strength" or "Cardio" or "Mobility"))
             return (Guid.Empty, "Enter a name, muscle group, equipment, location and exercise type.");
-        if (!string.IsNullOrEmpty(image) && (image.Length > 1000 ||
-            !Uri.TryCreate(image, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
-            return (Guid.Empty, "Enter an HTTPS image URL or leave it blank.");
+        if (!string.IsNullOrEmpty(image) && PhotoReference.Display(image) is null)
+            return (Guid.Empty, "Choose a valid exercise photo.");
 
         var id = Guid.NewGuid();
         var now = clock.GetUtcNow().UtcDateTime;

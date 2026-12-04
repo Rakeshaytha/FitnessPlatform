@@ -2,47 +2,25 @@ using FitnessPlatform.Contracts.Profiles;
 
 namespace FitnessPlatform.Mobile;
 
-internal sealed class WorkoutRestCountdown : VerticalStackLayout
+internal sealed class WorkoutRestCountdown : HorizontalStackLayout
 {
     private readonly Switch automatic = new();
-    private readonly Label status = new();
-    private readonly VerticalStackLayout controls = new() { Spacing = 8, IsVisible = false };
-    private readonly IDispatcherTimer timer;
     private MemberAppSettings settings = new();
     private DateTimeOffset? deadline;
-    public bool IsResting => deadline > DateTimeOffset.UtcNow;
+    private int totalSeconds;
+    private Action? refreshDock;
+
+    public int Remaining => deadline is { } end
+        ? Math.Max(0, (int)Math.Ceiling((end - DateTimeOffset.UtcNow).TotalSeconds)) : 0;
+    public double Progress => totalSeconds > 0 ? Math.Clamp((double)Remaining / totalSeconds, 0, 1) : 0;
 
     public WorkoutRestCountdown()
     {
         Spacing = 8;
-        timer = Dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(1);
-        timer.Tick += (_, _) => Refresh();
-        automatic.Toggled += (_, args) =>
-        {
-            if (!args.Value) Stop();
-        };
+        automatic.Toggled += (_, args) => { if (!args.Value) Stop(); };
         SemanticProperties.SetDescription(automatic, "Automatic rest timer");
-        Add(new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "Automatic rest timer" }, automatic } });
-        Add(status);
-        controls.Add(MemberContentPage.TextAction("Add 15 seconds", () =>
-        {
-            if (deadline is { } end)
-            {
-                var now = DateTimeOffset.UtcNow;
-                deadline = (end > now ? end : now).AddSeconds(15);
-                timer.Start();
-                Refresh();
-            }
-            return Task.CompletedTask;
-        }));
-        controls.Add(MemberContentPage.TextAction("Skip rest", () =>
-        {
-            Stop();
-            return Task.CompletedTask;
-        }));
-        Add(controls);
-        Stop();
+        Add(new Label { Text = "Automatic rest timer", VerticalOptions = LayoutOptions.Center });
+        Add(automatic);
     }
 
     public void ApplySettings(MemberAppSettings value)
@@ -50,32 +28,78 @@ internal sealed class WorkoutRestCountdown : VerticalStackLayout
         settings = value;
         IsVisible = value.ShowsTimer(WorkoutTimerLevels.Rest);
         automatic.IsToggled = value.AutoRestTimer;
-        if (deadline.HasValue) Refresh();
-        else Stop();
+        if (!IsVisible) Stop();
+        else refreshDock?.Invoke();
     }
 
     public void StartIfEnabled(int plannedSeconds = 0)
     {
         if (!IsVisible || !automatic.IsToggled) return;
-        deadline = DateTimeOffset.UtcNow.AddSeconds(plannedSeconds > 0 ? plannedSeconds : settings.DefaultRestSeconds);
-        controls.IsVisible = true;
-        timer.Start();
-        Refresh();
+        totalSeconds = plannedSeconds > 0 ? plannedSeconds : settings.DefaultRestSeconds;
+        deadline = DateTimeOffset.UtcNow.AddSeconds(totalSeconds);
+        refreshDock?.Invoke();
+    }
+
+    public void Extend()
+    {
+        if (Remaining <= 0) return;
+        deadline = deadline?.AddSeconds(15);
+        totalSeconds += 15;
+        refreshDock?.Invoke();
     }
 
     public void Stop()
     {
-        timer.Stop();
         deadline = null;
-        controls.IsVisible = false;
-        status.Text = $"Default rest · {settings.FormatTimer(settings.DefaultRestSeconds)}";
+        refreshDock?.Invoke();
     }
 
-    private void Refresh()
+    public View CreateDock()
     {
-        if (deadline is not { } end) return;
-        var seconds = (int)Math.Ceiling((end - DateTimeOffset.UtcNow).TotalSeconds);
-        status.Text = seconds > 0 ? $"Rest remaining · {settings.FormatTimer(seconds)}" : "Rest complete";
-        if (seconds <= 0) timer.Stop();
+        var countdown = new Label
+        {
+            TextColor = KineticLogPage.Lime, FontAttributes = FontAttributes.Bold,
+            VerticalOptions = LayoutOptions.Center, FontFamily = "monospace"
+        };
+        var extend = MemberContentPage.TextAction("+15 s", () => { Extend(); return Task.CompletedTask; });
+        var skip = MemberContentPage.TextAction("Skip", () => { Stop(); return Task.CompletedTask; });
+        foreach (var button in new[] { extend, skip })
+        {
+            button.BackgroundColor = KineticLogPage.Raised;
+            button.TextColor = KineticLogPage.Ink;
+            button.CornerRadius = 10;
+            button.MinimumHeightRequest = 44;
+        }
+
+        var progress = new ProgressBar { ProgressColor = KineticLogPage.Lime };
+        var dock = new Border
+        {
+            Content = new VerticalStackLayout { Spacing = 6, Children = { WorkoutIcon.Header(countdown, extend, skip), progress } },
+            BackgroundColor = KineticLogPage.Surface, Stroke = new SolidColorBrush(KineticLogPage.Lime),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+            Margin = new Thickness(16, 0, 16, 8), Padding = new Thickness(10, 6), IsVisible = false
+        };
+        var timer = Dispatcher.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(250);
+        void Refresh()
+        {
+            var remaining = Remaining;
+            dock.IsVisible = remaining > 0;
+            if (!dock.IsVisible)
+            {
+                timer.Stop();
+                return;
+            }
+
+            countdown.Text = $"Rest · {settings.FormatTimer(remaining)}";
+            extend.Text = $"+{settings.FormatTimer(15)}";
+            progress.Progress = Progress;
+            if (!timer.IsRunning && dock.IsLoaded) timer.Start();
+        }
+        refreshDock = Refresh;
+        timer.Tick += (_, _) => Refresh();
+        dock.Loaded += (_, _) => Refresh();
+        dock.Unloaded += (_, _) => timer.Stop();
+        return dock;
     }
 }

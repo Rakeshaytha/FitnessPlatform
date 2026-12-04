@@ -5,7 +5,7 @@
 @using System.Text.Json.Nodes
 @inject MemberWorkoutApi Api
 
-<PageTitle>Nutrition | RepPath Beta 3.0</PageTitle>
+<PageTitle>Nutrition | RepPath Beta 4.0</PageTitle>
 <section class="member-workspace nutrition-workspace">
     <h1 class="member-page-title">Nutrition</h1>
     @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
@@ -100,7 +100,7 @@
                 <h2 id="nutrition-profile-title">Planning profile</h2>
                 <dl class="nutrition-intake">
                     <div><dt>Height</dt><dd>@(intake.HeightCm is decimal height ? $"{height:0.##} cm" : "Not provided")</dd></div>
-                    <div><dt>Weight</dt><dd>@(intake.WeightKg is decimal weight ? $"{weight:0.##} kg" : "Not provided")</dd></div>
+                    <div><dt>Weight</dt><dd>@(intake.WeightKg is decimal weight ? settings.FormatWeight(weight) : "Not provided")</dd></div>
                     <div><dt>BMI</dt><dd>@(intake.Bmi?.ToString("0.0") ?? "Not available")</dd></div>
                     <div><dt>Food allergies</dt><dd>@(intake.Allergies ?? "Not confirmed")</dd></div>
                 </dl>
@@ -174,6 +174,7 @@
     private List<NutritionProfessionalOption> professionals = [];
     [SupplyParameterFromQuery(Name = "professional")] public Guid? PreferredProfessional { get; set; }
     private Guid? reviewDraft;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
     private int? minCalories, maxCalories;
     private int page = 1;
     private bool signedIn, ready, busy, reviewOnly, shareProfile;
@@ -186,6 +187,7 @@
         {
             signedIn = await Api.RestoreAsync();
             if (!signedIn) return;
+            settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
             intake = await Api.SendAsync<NutritionIntake>(HttpMethod.Get, Route + "/intake", allowMissing: true);
             if (intake is not { AdultEligible: true }) return;
             options = await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [];

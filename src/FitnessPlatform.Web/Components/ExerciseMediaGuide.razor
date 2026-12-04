@@ -58,7 +58,5 @@ else
     private string? VideoSource => MediaUrl(Exercise.VideoUrl);
     private string? Active => selected ?? (ImageSource is not null ? "image" : null);
 
-    internal static string? MediaUrl(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
-            ? uri.AbsoluteUri : null;
+    internal static string? MediaUrl(string? value) => FitnessPlatform.Contracts.Exercises.PhotoReference.Display(value);
 }

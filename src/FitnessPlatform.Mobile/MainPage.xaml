@@ -1,23 +1,59 @@
-<ContentPage x:Class="FitnessPlatform.Mobile.MainPage">
+<ContentPage x:Class="FitnessPlatform.Mobile.MainPage" BackgroundColor="{StaticResource Canvas}">
+    <ContentPage.Resources>
+        <Style x:Key="AccountLink" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="TextColor" Value="#94A3B8" />
+            <Setter Property="BorderWidth" Value="0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinimumHeightRequest" Value="44" />
+        </Style>
+    </ContentPage.Resources>
     <ScrollView>
-        <VerticalStackLayout Padding="28,48" Spacing="18" MaximumWidthRequest="480">
-            <Label Text="RepPath Beta 3.0" Style="{StaticResource Headline}" SemanticProperties.HeadingLevel="Level1" />
-            <Label Text="Sign in to your member account" HorizontalTextAlignment="Center" />
+        <VerticalStackLayout Padding="24,40,24,24" Spacing="22" MaximumWidthRequest="480">
+            <VerticalStackLayout Spacing="8">
+                <HorizontalStackLayout Spacing="9" HorizontalOptions="Center">
+                    <Label Text="RepPath" FontSize="38" FontAttributes="Bold" SemanticProperties.HeadingLevel="Level1" />
+                    <Border BackgroundColor="{StaticResource Secondary}" StrokeThickness="0" StrokeShape="RoundRectangle 8"
+                            Padding="7,3" VerticalOptions="Center">
+                        <Label Text="BETA 4.0" TextColor="#94A3B8" FontSize="11" />
+                    </Border>
+                </HorizontalStackLayout>
+                <Label Text="Sign in to your member account" TextColor="#94A3B8" HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
 
-            <Label Text="Email address" />
-            <Entry x:Name="EmailEntry" Placeholder="you@example.com" Keyboard="Email"
-                   ReturnType="Next" SemanticProperties.Description="Email address" />
+            <VerticalStackLayout Spacing="7">
+                <Label Text="Email address" />
+                <Border x:Name="EmailSurface" BackgroundColor="#1F2430" Stroke="#262C3A" StrokeShape="RoundRectangle 12" Padding="12,0">
+                    <Entry x:Name="EmailEntry" Placeholder="you@example.com" Keyboard="Email" MinimumHeightRequest="52"
+                           ReturnType="Next" Completed="OnEmailCompleted" SemanticProperties.Description="Email address" />
+                </Border>
+            </VerticalStackLayout>
 
-            <Label Text="Password" />
-            <Entry x:Name="PasswordEntry" Placeholder="Enter your password" IsPassword="True"
-                   ReturnType="Go" Completed="OnSignInClicked" SemanticProperties.Description="Password" />
+            <VerticalStackLayout Spacing="7">
+                <Label Text="Password" />
+                <Border x:Name="PasswordSurface" BackgroundColor="#1F2430" Stroke="#262C3A" StrokeShape="RoundRectangle 12" Padding="12,0,4,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Entry x:Name="PasswordEntry" Placeholder="Enter your password" IsPassword="True" MinimumHeightRequest="52"
+                               ReturnType="Go" Completed="OnSignInClicked" SemanticProperties.Description="Password" />
+                        <ImageButton x:Name="PasswordToggle" Grid.Column="1" Source="password_show.png" BackgroundColor="Transparent"
+                                     WidthRequest="48" HeightRequest="48" Padding="12" VerticalOptions="Center"
+                                     Clicked="OnPasswordVisibilityClicked" SemanticProperties.Description="Show password" />
+                    </Grid>
+                </Border>
+            </VerticalStackLayout>
 
-            <Button x:Name="SignInButton" Text="Sign in" Clicked="OnSignInClicked" />
-            <Button Text="Continue with Google" Clicked="OnGoogleClicked" />
-            <Label x:Name="SignInMessage" />
-            <Button Text="Create member account" Clicked="OnRegisterClicked" />
-            <Button Text="Forgot password?" Clicked="OnForgotClicked" />
-            <Button Text="Resend verification email" Clicked="OnResendClicked" />
+            <VerticalStackLayout Spacing="10">
+                <Button x:Name="SignInButton" Text="Sign in" CornerRadius="26" MinimumHeightRequest="52" FontAttributes="Bold" Clicked="OnSignInClicked" />
+                <Button Text="Continue with Google" BackgroundColor="#1F2430" TextColor="#F8FAFC" BorderColor="#262C3A" BorderWidth="1"
+                        CornerRadius="26" MinimumHeightRequest="52" Clicked="OnGoogleClicked" />
+                <Label x:Name="SignInMessage" TextColor="#94A3B8" IsVisible="False" PropertyChanged="OnMessageChanged" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="0">
+                <Button Text="Forgot password?" Style="{StaticResource AccountLink}" Clicked="OnForgotClicked" />
+                <Button Text="Create member account" Style="{StaticResource AccountLink}" Clicked="OnRegisterClicked" />
+                <Button Text="Resend verification email" Style="{StaticResource AccountLink}" Clicked="OnResendClicked" />
+            </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

@@ -3,7 +3,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Settings | RepPath Beta 3.0</PageTitle>
+<PageTitle>Settings | RepPath Beta 4.0</PageTitle>
 <section class="member-workspace">
     <h1 class="member-page-title">Settings</h1>
     <a href="profile">Back to my profile</a>
@@ -13,8 +13,8 @@
             <div class="catalog-actions">
                 <label>Weight unit<select class="form-select" @bind="weightChoice"><option value="false">Kilograms (kg)</option><option value="true">Pounds (lb)</option></select></label>
                 <label>Distance unit<select class="form-select" @bind="distanceChoice"><option value="false">Kilometres (km)</option><option value="true">Miles (mi)</option></select></label>
-                <label>Timer display<select class="form-select" @bind="timerChoice"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
-                <label>Default rest (seconds)<input class="form-control" type="number" required min="5" max="900" @bind="rest" /></label>
+                <label>Timer display<select class="form-select" @bind="timerChoice" @bind:after="UpdateRestFormat"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
+                <label>Default rest (@TimerFormat.DurationInputUnit)<input class="form-control" type="text" required maxlength="12" @bind="rest" /></label>
             </div>
             <fieldset class="my-3">
                 <legend class="h5">Show timers for</legend>
@@ -37,7 +37,13 @@
     private MemberAppSettings? settings;
     private string weightChoice = "false", distanceChoice = "false", timerChoice = "false";
     private bool automatic, busy, showWorkout, showExercise, showSet, showRep, showRest;
-    private int rest;
+    private string? rest;
+    private MemberAppSettings TimerFormat => new(TimerInMinutes: timerChoice == "true");
+    private void UpdateRestFormat()
+    {
+        if (FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.TryParseDuration(rest, out var seconds) && seconds.HasValue)
+            rest = TimerFormat.FormatDurationInput(seconds.Value);
+    }
     private string? notice;
     private const string Route = "api/member/settings";
 
@@ -57,7 +63,7 @@
             showSet = settings.ShowsTimer(WorkoutTimerLevels.Set);
             showRep = settings.ShowsTimer(WorkoutTimerLevels.Rep);
             showRest = settings.ShowsTimer(WorkoutTimerLevels.Rest);
-            rest = settings.DefaultRestSeconds;
+            rest = settings.FormatDurationInput(settings.DefaultRestSeconds);
         }
         catch (Exception error) when (error is WorkoutApiException or HttpRequestException or TaskCanceledException)
         { notice = "Settings could not be loaded."; }
@@ -70,13 +76,18 @@
         busy = true;
         try
         {
+            if (!FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.TryParseDuration(rest, out var seconds) || seconds is not (>= 5 and <= 900))
+            {
+                notice = $"Enter a rest time from {TimerFormat.FormatTimer(5)} to {TimerFormat.FormatTimer(900)}.";
+                return;
+            }
             var levels = (showWorkout ? WorkoutTimerLevels.Workout : WorkoutTimerLevels.None) |
                 (showExercise ? WorkoutTimerLevels.Exercise : WorkoutTimerLevels.None) |
                 (showSet ? WorkoutTimerLevels.Set : WorkoutTimerLevels.None) |
                 (showRep ? WorkoutTimerLevels.Rep : WorkoutTimerLevels.None) |
                 (showRest ? WorkoutTimerLevels.Rest : WorkoutTimerLevels.None);
             var request = new MemberAppSettings(weightChoice == "true", distanceChoice == "true",
-                timerChoice == "true", automatic, rest)
+                timerChoice == "true", automatic, seconds.Value)
             {
                 TimerLevels = levels
             };

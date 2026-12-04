@@ -18,8 +18,13 @@ internal sealed class TrainerDirectoryPage : MemberContentPage
         this.requestPlan = requestPlan;
         if (requestPlan)
             Body.Add(Heading("Choose a fitness trainer"));
-        Body.Add(search);
-        Body.Add(Action("Search trainers", () => LoadAsync(1, search.Text?.Trim() ?? "")));
+        var find = WorkoutIcon.Create("⌕", "Search trainers", () => LoadAsync(1, search.Text?.Trim() ?? ""), primary: true);
+        find.BackgroundColor = KineticLogPage.Lime;
+        if (find.Source is FontImageSource icon) icon.Color = KineticLogPage.Canvas;
+        search.ReturnType = ReturnType.Search;
+        search.Completed += async (_, _) => await LoadAsync(1, search.Text?.Trim() ?? "");
+        FilledControl.RemoveUnderline(search);
+        Body.Add(FilledControl.Surface(WorkoutIcon.Header(search, find)));
         AddResults();
         if (requestPlan)
         {

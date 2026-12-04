@@ -2,8 +2,8 @@ namespace FitnessPlatform.Mobile;
 
 internal static class MemberNavigationTile
 {
-    private static readonly Color Ink = Color.FromArgb("#29231F");
-    private static readonly Color Surface = Color.FromArgb("#F8ECE3");
+    private static readonly Color Ink = Color.FromArgb("#F8FAFC");
+    private static readonly Color Surface = Color.FromArgb("#1F2430");
 
     public static Button Create(string icon, string label, Func<Task> navigate)
     {

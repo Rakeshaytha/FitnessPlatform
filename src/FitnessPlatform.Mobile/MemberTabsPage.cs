@@ -15,28 +15,47 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         AddTab("Plans", new WorkoutPlansPage(api));
         AddTab("Exercises", new ExerciseLibraryPage(api));
         AddTab("History", new WorkoutHistoryPage(api));
-        AddTab("Analytics", new WorkoutAnalyticsPage(api));
+        AddTab("Milestones", new WorkoutAnalyticsPage(api));
         foreach (var navigation in Children.OfType<NavigationPage>())
         {
             var avatar = new ToolbarItem { Text = "My profile", IconImageSource = ImageSource.FromFile("tab_avatar") };
             avatar.Clicked += async (_, _) =>
             {
-                if (openingProfile || navigation.CurrentPage is MemberProfilePage) return;
+                if (openingProfile || Navigation.ModalStack.Count > 0) return;
                 openingProfile = true;
-                try { await navigation.PushAsync(new MemberProfilePage(api), animated: true); }
+                try
+                {
+                    var profile = new MemberProfilePage(api, () => RefreshAvatarsAsync(api));
+                    var modal = new NavigationPage(profile)
+                    {
+                        BarBackgroundColor = KineticLogPage.Canvas,
+                        BarTextColor = KineticLogPage.Ink
+                    };
+                    await Navigation.PushModalAsync(modal, animated: true);
+                }
                 finally { openingProfile = false; }
             };
             profileButtons.Add(avatar);
             var root = navigation.RootPage;
             root.ToolbarItems.Add(avatar);
-            navigation.Popped += async (_, args) =>
-            {
-                if (args.Page is MemberProfilePage)
-                    await RefreshAvatarsAsync(api);
-            };
         }
 
-        Loaded += async (_, _) => await RefreshAvatarsAsync(api);
+        Window? activeWindow = null;
+        async void SyncOnActivated(object? sender, EventArgs args) =>
+            await api.HealthWorkoutSync.CheckOnForegroundAsync();
+
+        Loaded += async (_, _) =>
+        {
+            if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
+            activeWindow = Window;
+            if (activeWindow is not null) activeWindow.Activated += SyncOnActivated;
+            await Task.WhenAll(RefreshAvatarsAsync(api), api.HealthWorkoutSync.CheckOnForegroundAsync());
+        };
+        Unloaded += (_, _) =>
+        {
+            if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
+            activeWindow = null;
+        };
 #if ANDROID
         Loaded += (_, _) =>
         {
@@ -53,10 +72,9 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         try
         {
             var profile = await api.GetAsync<UserProfileResponse>("api/profiles/me");
-            var photo = Uri.TryCreate(profile.ImageUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-                ? uri : null;
+            var photo = MemberPhotoPicker.PhotoSource(profile.ImageUrl);
             foreach (var button in profileButtons)
-                button.IconImageSource = photo is null ? ImageSource.FromFile("tab_avatar") : ImageSource.FromUri(photo);
+                button.IconImageSource = photo ?? ImageSource.FromFile("tab_avatar");
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
         {
@@ -68,7 +86,7 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         Children.Add(new Microsoft.Maui.Controls.NavigationPage(page) { Title = title });
 
 #if ANDROID
-    private static readonly string[] TabDrawables = ["tab_plans", "tab_exercises", "tab_history", "tab_analytics"];
+    private static readonly string[] TabDrawables = ["tab_plans", "tab_exercises", "tab_history", "tab_milestones"];
 
     private void StyleAndroidTabs()
     {
@@ -89,7 +107,7 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
 
         var states = new[] { new[] { global::Android.Resource.Attribute.StateChecked }, Array.Empty<int>() };
         tabBar.ItemIconTintList = new global::Android.Content.Res.ColorStateList(states,
-            [unchecked((int)0xFFA4402A), unchecked((int)0xFF695B53)]);
+            [unchecked((int)0xFFC6F432), unchecked((int)0xFF94A3B8)]);
 
         var menu = tabBar.Menu;
         var resources = tabBar.Resources;
@@ -103,8 +121,8 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
                 var border = new global::Android.Graphics.Drawables.GradientDrawable();
                 border.SetColor(global::Android.Graphics.Color.Transparent);
                 border.SetCornerRadius(12 * density);
-                border.SetStroke(Math.Max(1, (int)density), global::Android.Graphics.Color.ParseColor("#E6D9CE"));
-                var ripple = global::Android.Content.Res.ColorStateList.ValueOf(global::Android.Graphics.Color.ParseColor("#F4C9B7"));
+                border.SetStroke(Math.Max(1, (int)density), global::Android.Graphics.Color.ParseColor("#303848"));
+                var ripple = global::Android.Content.Res.ColorStateList.ValueOf(global::Android.Graphics.Color.ParseColor("#354322"));
                 var inset = new global::Android.Graphics.Drawables.InsetDrawable(border, (int)Math.Round(3 * density));
                 tab.Background = new global::Android.Graphics.Drawables.RippleDrawable(ripple, inset, null);
             }

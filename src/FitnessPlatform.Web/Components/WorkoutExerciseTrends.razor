@@ -20,7 +20,7 @@
                 <select class="form-select" @bind="metric">
                     <option value="weight">Weight (@settings.WeightUnit)</option>
                     <option value="reps">Reps</option>
-                    <option value="duration">Duration (seconds)</option>
+                    <option value="duration">Duration</option>
                 </select>
             </label>
         </div>
@@ -42,8 +42,8 @@
                         var percent = maximum == 0 ? 0 : Math.Round(value / maximum * 100, 0);
                         <li>
                             <span>@point.Date.ToString("d MMM yyyy")</span>
-                            <meter min="0" max="100" value="@percent" aria-label="@($"{point.Date:d MMM yyyy}, {value:0.###} {Unit}")"></meter>
-                            <strong>@value.ToString("0.###") @Unit</strong>
+                            <meter min="0" max="100" value="@percent" aria-label="@($"{point.Date:d MMM yyyy}, {FormatValue(value)}")"></meter>
+                            <strong>@FormatValue(value)</strong>
                             <small>@(point.FromPlan ? "Plan" : "Direct log")</small>
                         </li>
                     }
@@ -105,5 +105,10 @@
         _ => point.WeightKg is decimal kg ? settings.DisplayWeight(kg) : null
     };
 
-    private string Unit => metric switch { "reps" => "reps", "duration" => "s", _ => settings.WeightUnit };
+    private string FormatValue(decimal value) => metric switch
+    {
+        "duration" => settings.FormatTimer((int)value),
+        "reps" => $"{value:0.###} reps",
+        _ => $"{value:0.###} {settings.WeightUnit}"
+    };
 }

@@ -6,6 +6,8 @@ internal static class WorkoutIcon
     {
         button.Text = null;
         button.ImageSource = Image(glyph, primary);
+        if (button.ImageSource is FontImageSource image)
+            image.Color = Color.FromArgb("#0B0D10");
         button.HorizontalOptions = LayoutOptions.Start;
         button.MinimumWidthRequest = button.MinimumHeightRequest = 48;
         SemanticProperties.SetDescription(button, label);
@@ -44,7 +46,7 @@ internal static class WorkoutIcon
 
     public static ImageSource Image(string glyph, bool primary = false) => new FontImageSource
     {
-        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#29231F")
+        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#F8FAFC")
     };
 
     public static ImageButton Create(string glyph, string label, Func<Task> action, bool primary = false)
@@ -53,8 +55,10 @@ internal static class WorkoutIcon
         {
             Source = Image(glyph, primary),
             WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12,
-            BackgroundColor = primary ? Color.FromArgb("#A4402A") : Color.FromArgb("#F8ECE3")
+            BackgroundColor = primary ? Color.FromArgb("#C6F432") : Color.FromArgb("#1F2430")
         };
+        if (primary && button.Source is FontImageSource image)
+            image.Color = Color.FromArgb("#0B0D10");
         Describe(button, label);
         AddMotion(button, button);
         button.Clicked += async (_, _) =>

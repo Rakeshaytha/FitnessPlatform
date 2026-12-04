@@ -11,7 +11,7 @@
 @inject IJSRuntime Js
 @inject NavigationManager Navigation
 
-<PageTitle>Workout | RepPath Beta 3.0</PageTitle>
+<PageTitle>Workout | RepPath Beta 4.0</PageTitle>
 
 <section class="workout member-workspace">
     <header class="workout-header">
@@ -184,7 +184,7 @@
                             {
                                 <details class="mb-2" @key="option.Id">
                                     <summary>@option.Name · @option.Equipment</summary>
-                                    <LibraryExerciseLog ExerciseId="option.Id" ExerciseName="@option.Name" />
+                                    <LibraryExerciseLog ExerciseId="option.Id" ExerciseName="@option.Name" ExerciseType="@option.ExerciseType" Equipment="@option.Equipment" TrackingMode="@option.TrackingMode" />
                                 </details>
                             }
                         }
@@ -196,16 +196,8 @@
             @if (current.Session.Status == "InProgress" && settings.ShowsTimer(WorkoutTimerLevels.Rest))
             {
                 <div class="workout-rest-tools" data-countdown="@(restDeadline.HasValue ? "visible" : null)">
-                    <label><input type="checkbox" class="form-check-input" @bind="autoRest" /> Start a rest timer after recording a set</label>
-                    @if (restDeadline is { } deadline)
-                    {
-                        <WorkoutRestTimer @key="deadline" Deadline="deadline" Settings="settings" OnExtend="() => restDeadline = deadline.AddSeconds(15)" OnDismiss="() => restDeadline = null" />
-                    }
-                    else
-                    {
-                        <button type="button" class="btn btn-sm btn-outline-secondary"
-                                @onclick="() => restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds)">Start rest</button>
-                    }
+                    <label><input type="checkbox" class="form-check-input" @bind="autoRest" @bind:after="ClearDisabledRest" /> Start a rest timer after recording a set</label>
+
                 </div>
             }
             <ol class="workout-exercises workout-exercise-list">
@@ -234,7 +226,7 @@
                                         <span aria-hidden="true">📖︎</span>
                                     </button>
                                 </div>
-                                <p class="workout-target"><span>Target</span> <strong>@exercise.PlannedSets</strong> @(exercise.PlannedSets == 1 ? "set" : "sets") × <strong>@exercise.PlannedReps</strong> reps</p>
+                                <p class="workout-target"><span>Target</span> <strong>@exercise.PlannedSets</strong> @(exercise.PlannedSets == 1 ? "set" : "sets") × <strong>@(exercise.PlannedDurationSeconds is > 0 ? settings.FormatTimer(exercise.PlannedDurationSeconds.Value) : $"{exercise.PlannedReps} reps")</strong></p>
                             </div>
                             <span class="workout-state member-status" data-status="@exercise.Status">@StatusLabel(exercise.Status)</span>
                         </div>
@@ -275,65 +267,104 @@
                         {
                             <PreviousExerciseSet @key="exercise.Id" ExerciseId="exercise.ExerciseId" Settings="settings" />
                         }
+                        @if (exercise.ImportedHealthSource is { } source)
+                        {
+                            <span class="member-status">Synced from @source</span>
+                        }
+                        @if (current.Session.Status == "InProgress" && exercise.WearableActivity is not null &&
+                            exercise.CompletedSets == 0 && exercise.Status is "Pending" or "InProgress")
+                        {
+                            <div class="compact-logger-actions">
+                                <button type="button" class="btn btn-outline-primary" disabled="@busy"
+                                        @onclick="() => LoadSyncedOptionsAsync(current.Session.Id, exercise.Id)">Use synced workout</button>
+                                @if (syncedExerciseId == exercise.Id)
+                                {
+                                    @if (syncedOptions.Count == 0)
+                                    {
+                                        <span role="status">No matching workout for this day. Import it from Connected workouts on your phone.</span>
+                                    }
+                                    @foreach (var option in syncedOptions)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary" disabled="@busy"
+                                                @onclick="() => ApplySyncedWorkoutAsync(exercise.Id, option.Id)">
+                                            @option.Source · @option.StartedAtUtc.ToString("HH:mm 'UTC'") · @settings.FormatTimer(option.DurationSeconds)
+                                            @if (option.DistanceMeters is decimal distance) { <span> · @settings.FormatDistance(distance)</span> }
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
                         @foreach (var set in exercise.Sets)
                         {
                             <div class="workout-set" @key="set.Id">
                                 <strong>Set @set.SetNumber</strong>
                                 <span class="workout-set-type">@set.SetType</span>
-                                @if (exercise.Status == "InProgress" && (set.Status == "Pending" || (set.Status == "Completed" && editingSets.Contains(set.Id))))
+                                @if (exercise.Status == "InProgress" && (set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id || (set.Status == "Completed" && editingSets.Contains(set.Id))))
                                 {
+                                    var mode = ModeFor(exercise);
                                     var draft = DraftFor(set);
                                     var isPending = set.Status == "Pending";
                                     var editing = editingSets.Contains(set.Id);
-                                    @if (!editing && isPending)
-                                    {
-                                        <div class="workout-last-set">
-                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(busy || current.Session.Status != "InProgress")"
-                                                    @onclick="() => UseLastSetAsync(exercise, set.Id, draft)">Use last set</button>
-                                            @if (lastSetMessages.TryGetValue(set.Id, out var message)) { <span role="status">@message</span> }
-                                        </div>
-                                    }
+                                    @if (lastSetMessages.TryGetValue(set.Id, out var message)) { <span role="status">@message</span> }
                                     <form class="workout-set-inputs workout-set-entry" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
                                         <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
-                                            <label>Reps <input class="form-control" type="number" min="0" max="10000" @bind="draft.Reps" /></label>
-                                            <label>Weight (@settings.WeightUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step="0.001" @bind="draft.Weight" /></label>
-                                            <label>Duration (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Duration" /></label>
+                                            <div class="compact-set-fields">
+                                                @if (mode.UsesDuration())
+                                                {
+                                                    <label>Duration (@settings.DurationInputUnit) <input class="form-control" type="text" placeholder="@(settings.TimerInMinutes ? "25:00" : "1500")" maxlength="12" @bind="draft.DurationText" @bind:event="oninput" /></label>
+                                                    @if (mode.ShowsDistance(exercise.Equipment))
+                                                    {
+                                                        <label>Distance (@settings.DistanceUnit, optional) <input class="form-control" type="number" min="0" max="@settings.DisplayDistance(500000)" step="any" @bind="draft.Distance" @bind:event="oninput" /></label>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <label>Reps <input class="form-control" type="number" min="1" max="10000" @bind="draft.Reps" @bind:event="oninput" /></label>
+                                                    <label>@(mode == ExerciseSetMode.Bodyweight ? $"Added weight ({settings.WeightUnit}, optional)" : $"Weight ({settings.WeightUnit})")
+                                                        <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="draft.Weight" @bind:event="oninput" />
+                                                    </label>
+                                                }
+                                            </div>
                                             @if (isPending && set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id &&
                                                 current.Session.Status == "InProgress" &&
-                                                (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep)))
+                                                (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
                                             {
                                                 <SetTimingControls Timing="draft.Timing" Settings="settings" RestUntil="restDeadline"
+                                                    OnExtend="ExtendRest" OnSkip="() => restDeadline = null" RestSeconds="@restTotal"
+                                                    DurationChanged="StateHasChanged" OnUseTime="@(mode.UsesDuration() ? seconds => draft.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
                                                     ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) &&
                                                         exerciseClocks.TryGetValue(exercise.Id, out var clock) && clock.IsPaused)" />
                                             }
                                             <div class="workout-set-tools">
-                                                <button type="submit" class="btn btn-primary workout-icon"
-                                                        aria-label="@(editing ? "Save set" : "Record set")" title="@(editing ? "Save set" : "Record set")">
-                                                    <span aria-hidden="true">✓</span>
+                                                <button type="submit" class="btn btn-primary" disabled="@(!editing && SetError(mode, draft) is not null)">
+                                                    @(editing ? "Save set" : "Record set")
                                                 </button>
-                                                @if (!editing && isPending)
+                                                <button type="button" class="btn btn-outline-secondary workout-icon" popovertarget="@($"set-details-{set.Id}")" aria-label="Set details" title="Set details">ⓘ</button>
+                                                @if (isPending)
                                                 {
-                                                    <button type="button" class="btn btn-outline-secondary workout-icon"
-                                                            aria-label="Skip set" title="Skip set"
-                                                            @onclick="() => SkipSetAsync(exercise.Id, set.Id, draft.Notes)">
-                                                        <span aria-hidden="true">⏭︎</span>
-                                                    </button>
+                                                    <details class="compact-logger-menu">
+                                                        <summary class="btn btn-outline-secondary workout-icon" aria-label="More set actions">⋯</summary>
+                                                        <div>
+                                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => UseLastSetAsync(exercise, set.Id, draft)">Use last set</button>
+                                                            @if (!editing)
+                                                            {
+                                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => editingSets.Add(set.Id)">Edit set</button>
+                                                            }
+                                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SkipSetAsync(exercise.Id, set.Id, draft.Notes)">Skip set</button>
+                                                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDeleteAsync(exercise.Id, set.Id)">Delete set</button>
+                                                        </div>
+                                                    </details>
                                                 }
                                                 @if (editing)
                                                 {
-                                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Close set editor" title="Close set editor" @onclick="() => editingSets.Remove(set.Id)"><span aria-hidden="true">×</span></button>
-                                                }
-                                                else if (isPending)
-                                                {
-                                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Edit set" title="Edit set" @onclick="() => editingSets.Add(set.Id)"><span aria-hidden="true">✎</span></button>
-                                                }
-                                                @if (isPending)
-                                                {
-                                                    <button type="button" class="btn btn-outline-danger workout-icon" aria-label="Delete set" title="Delete set" @onclick="() => ConfirmDeleteAsync(exercise.Id, set.Id)"><span aria-hidden="true">🗑︎</span></button>
+                                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Close set editor" @onclick="() => editingSets.Remove(set.Id)">×</button>
                                                 }
                                             </div>
-                                            <details class="workout-set-options">
-                                                <summary><span aria-hidden="true">⚙</span> Optional set details</summary>
+                                            <div class="compact-set-popover" id="@($"set-details-{set.Id}")" popover="auto" role="dialog" aria-label="Set details">
+                                                <div class="compact-logger-actions">
+                                                    <strong>Set details</strong>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary workout-icon" popovertarget="@($"set-details-{set.Id}")" popovertargetaction="hide" aria-label="Close set details">×</button>
+                                                </div>
                                                 <div class="workout-set-option-fields">
                                                     @if (editing)
                                                     {
@@ -343,12 +374,15 @@
                                                             </select>
                                                         </label>
                                                     }
-                                                    <label>Distance (@settings.DistanceUnit) <input class="form-control" type="number" min="0" max="@settings.DisplayDistance(500000)" step="any" @bind="draft.Distance" /></label>
-                                                    <label>Rest (s) <input class="form-control" type="number" min="0" max="86400" @bind="draft.Rest" /></label>
+                                                    @if (!mode.UsesDuration())
+                                                    {
+                                                        <label>Duration (@settings.DurationInputUnit, optional) <input class="form-control" @bind="draft.DurationText" @bind:event="oninput" /></label>
+                                                    }
+                                                    <label>Rest (@settings.DurationInputUnit) <input class="form-control" maxlength="12" @bind="draft.RestText" /></label>
                                                     <label>RPE (1–10) <input class="form-control" type="number" min="1" max="10" step="0.1" @bind="draft.Rpe" /></label>
                                                     <label class="set-notes">Set notes <input class="form-control" maxlength="1000" @bind="draft.Notes" /></label>
                                                 </div>
-                                            </details>
+                                            </div>
                                         </fieldset>
                                     </form>
                                 }
@@ -357,9 +391,9 @@
                                     <span class="member-status" data-status="@set.Status">@StatusLabel(set.Status)</span>
                                     @if (set.ActualReps is int reps) { <span class="workout-set-metric"><span>Reps</span> <strong>@reps</strong></span> }
                                     @if (set.ActualWeightKg is decimal weight) { <span class="workout-set-metric"><span>Weight</span> <strong>@settings.DisplayWeight(weight).ToString("0.###") @settings.WeightUnit</strong></span> }
-                                    @if (set.ActualDurationSeconds is int duration) { <span class="workout-set-metric"><span>Duration</span> <strong>@duration s</strong></span> }
-                                    @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.DisplayDistance(distance).ToString("0.######") @settings.DistanceUnit</span> }
-                                    @if (set.ActualRestSeconds is int rest) { <span>@rest s rest</span> }
+                                    @if (set.ActualDurationSeconds is int duration) { <span class="workout-set-metric"><span>Duration</span> <strong>@settings.FormatTimer(duration)</strong></span> }
+                                    @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.FormatDistance(distance)</span> }
+                                    @if (set.ActualRestSeconds is int rest) { <span>@settings.FormatTimer(rest) rest</span> }
                                     @if (set.Rpe is decimal rpe) { <span>RPE @rpe.ToString("0.#")</span> }
                                     @if (!string.IsNullOrWhiteSpace(set.Notes)) { <span class="workout-note-text">@set.Notes</span> }
                                     @if (current.Session.Status == "InProgress" && exercise.Status == "InProgress" && set.Status == "Completed")
@@ -371,23 +405,34 @@
                         }
                         @if (current.Session.Status == "InProgress" && exercise.Status is "Pending" or "InProgress")
                         {
-                            <div class="workout-actions">
+                            <div class="compact-logger-actions">
                                 @if (exercise.Status == "Pending")
                                 {
-                                    <button class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'>Start exercise</button>
+                                    <button type="button" class="btn btn-primary workout-icon" aria-label="Start exercise" title="Start exercise" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'>▶</button>
                                 }
                                 else
                                 {
-                                    <button class="btn btn-outline-primary" disabled="@busy" @onclick="() => AddSetAsync(exercise.Id)">Add set</button>
-                                    <button class="btn btn-primary" disabled="@(busy || exercise.CompletedSets == 0 || exercise.PendingSets != 0)" @onclick='() => MoveExerciseAsync(exercise.Id, "complete")'>Finish exercise</button>
+                                    var target = Math.Max(1, exercise.PlannedSets);
+                                    <div class="compact-exercise-progress">
+                                        <span>@exercise.CompletedSets of @exercise.PlannedSets sets logged</span>
+                                        <progress max="@target" value="@Math.Min(target, exercise.CompletedSets)" aria-label="Planned sets logged"></progress>
+                                    </div>
+                                    @if (exercise.CompletedSets > 0 && exercise.PendingSets == 0)
+                                    {
+                                        <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "complete")'>Complete</button>
+                                    }
                                 }
-                                <details class="workout-notes skip-exercise">
-                                    <summary>Skip exercise</summary>
-                                    @{ var reason = NotesFor(exercise.Id, null, skipReasons); }
-                                    <form @onsubmit="() => SkipExerciseAsync(exercise.Id, reason.Text)" @onsubmit:preventDefault>
-                                        <label>Reason (optional) <input class="form-control" maxlength="1000" @bind="reason.Text" /></label>
-                                        <button class="btn btn-outline-secondary" disabled="@busy">Confirm skip</button>
-                                    </form>
+                                <details class="compact-logger-menu">
+                                    <summary class="btn btn-outline-secondary workout-icon" aria-label="More exercise actions">⋯</summary>
+                                    <div>
+                                        @if (exercise.Status == "InProgress")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(busy || exercise.PendingSets > 0)" @onclick="() => AddSetAsync(exercise.Id)">Add New Set</button>
+                                        }
+                                        @{ var reason = NotesFor(exercise.Id, null, skipReasons); }
+                                        <label>Skip reason (optional) <input class="form-control" maxlength="1000" @bind="reason.Text" /></label>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => SkipExerciseAsync(exercise.Id, reason.Text)">Skip exercise</button>
+                                    </div>
                                 </details>
                             </div>
                         }
@@ -686,7 +731,23 @@
         current => new SkipWorkoutSessionExerciseRequest { RowVersion = current.Session.RowVersion, SkipReason = reason },
         afterSave: () => skipReasons.Remove(id));
 
-    private Task AddSetAsync(Guid exerciseId) => MutateAsync($"exercises/{exerciseId}/sets",
+    private Guid? syncedExerciseId;
+    private List<SyncedWorkoutOption> syncedOptions = [];
+
+    private Task LoadSyncedOptionsAsync(Guid sessionId, Guid exerciseId) => RunAsync(async () =>
+    {
+        syncedOptions = await Api.SendAsync<List<SyncedWorkoutOption>>(HttpMethod.Get,
+            $"{Sessions}/{sessionId}/exercises/{exerciseId}/synced-workouts") ?? [];
+        syncedExerciseId = exerciseId;
+    });
+
+    private Task ApplySyncedWorkoutAsync(Guid exerciseId, Guid importedWorkoutId) =>
+        MutateAsync($"exercises/{exerciseId}/synced-workouts",
+            current => new UseSyncedWorkoutRequest(importedWorkoutId, current.Session.RowVersion),
+            afterSave: () => { syncedExerciseId = null; restDeadline = null; });
+
+    private Task AddSetAsync(Guid exerciseId) => session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PendingSets != 0
+        ? Task.CompletedTask : MutateAsync($"exercises/{exerciseId}/sets",
         current => new AddWorkoutSessionSetRequest { RowVersion = current.Session.RowVersion });
 
     private Task SkipSetAsync(Guid exerciseId, Guid setId, string? notes) => MutateAsync($"exercises/{exerciseId}/sets/{setId}/skip",
@@ -717,12 +778,47 @@
         }
         draft.Reps = values.Reps;
         draft.Weight = values.WeightKg is decimal weight ? settings.DisplayWeight(weight) : null;
-        draft.Duration = values.DurationSeconds;
+        draft.DurationText = values.DurationSeconds is int lastDuration ? settings.FormatDurationInput(lastDuration) : null;
         lastSetMessages[setId] = "Last set copied.";
     });
 
+    private int restTotal;
+
+    private void ClearDisabledRest()
+    {
+        if (!autoRest) restDeadline = null;
+    }
+
+    private void ExtendRest()
+    {
+        if (restDeadline is not { } deadline || deadline <= DateTimeOffset.UtcNow) return;
+        restDeadline = deadline.AddSeconds(15);
+        restTotal += 15;
+    }
+
+    private static ExerciseSetMode ModeFor(WorkoutSessionExerciseResponse exercise) =>
+        ExerciseLoggingDefaults.ResolveMode(exercise.ExerciseName, exercise.ExerciseType, exercise.Equipment, exercise.TrackingMode, exercise.PlannedDurationSeconds);
+
+    private string? SetError(ExerciseSetMode mode, SetDraft draft)
+    {
+        if (!ExerciseLoggingDefaults.TryParseDuration(draft.DurationText, out var duration) ||
+            draft.Distance < 0 || draft.Distance > settings.DisplayDistance(500000))
+            return "Check the duration and distance.";
+        return mode.ValidateSet(draft.Reps, draft.Weight is decimal weight ? settings.WeightInKg(weight) : null, duration);
+    }
+
     private Task SubmitSetAsync(Guid exerciseId, Guid setId, SetDraft draft, bool edit)
     {
+        if (!ExerciseLoggingDefaults.TryParseDuration(draft.DurationText, out var duration))
+        {
+            error = "Enter time as seconds, minutes:seconds, or hours:minutes:seconds.";
+            return Task.CompletedTask;
+        }
+        if (!ExerciseLoggingDefaults.TryParseDuration(draft.RestText, out var rest) || rest > 86400)
+        {
+            error = "Enter a valid rest duration.";
+            return Task.CompletedTask;
+        }
         var path = $"exercises/{exerciseId}/sets/{setId}";
         if (edit)
         {
@@ -732,30 +828,39 @@
                 SetType = draft.SetType,
                 ActualReps = draft.Reps,
                 ActualWeightKg = draft.Weight is decimal weight ? settings.WeightInKg(weight) : null,
-                ActualDurationSeconds = draft.Duration,
+                ActualDurationSeconds = duration,
                 ActualDistanceMeters = draft.Distance is decimal distance ? settings.DistanceInMetres(distance) : null,
-                ActualRestSeconds = draft.Rest,
+                ActualRestSeconds = rest,
                 Rpe = draft.Rpe,
                 Notes = draft.Notes
             }, setId, HttpMethod.Put);
         }
 
+        var exercise = session?.Exercises.FirstOrDefault(item => item.Id == exerciseId);
+        if (exercise is null || exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id != setId)
+            return Task.CompletedTask;
+        error = SetError(ModeFor(exercise), draft);
+        if (error is not null) return Task.CompletedTask;
+
         draft.Timing.Stop();
         return MutateAsync(path + "/complete", current => new CompleteWorkoutSessionSetRequest
         {
             RowVersion = current.Session.RowVersion,
-            ActualReps = draft.Reps ?? draft.Timing.RecordedReps,
+            ActualReps = draft.Reps,
             ActualWeightKg = draft.Weight is decimal weight ? settings.WeightInKg(weight) : null,
-            ActualDurationSeconds = settings.ShowsTimer(WorkoutTimerLevels.Set) ? draft.Timing.ElapsedSeconds ?? draft.Duration : draft.Duration,
+            ActualDurationSeconds = duration ?? (settings.ShowsTimer(WorkoutTimerLevels.Set) ? draft.Timing.ElapsedSeconds : null),
             ActualDistanceMeters = draft.Distance is decimal distance ? settings.DistanceInMetres(distance) : null,
-            ActualRestSeconds = draft.Rest,
+            ActualRestSeconds = rest,
             Rpe = draft.Rpe,
             Notes = draft.Notes
         }, setId, afterSave: () =>
         {
-            var seconds = draft.Rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
+            var seconds = rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
             if (autoRest && settings.ShowsTimer(WorkoutTimerLevels.Rest))
-                restDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds > 0 ? seconds : settings.DefaultRestSeconds);
+            {
+                restTotal = seconds > 0 ? seconds : settings.DefaultRestSeconds;
+                restDeadline = DateTimeOffset.UtcNow.AddSeconds(restTotal);
+            }
         });
     }
 
@@ -847,8 +952,8 @@
         if (!drafts.TryGetValue(set.Id, out var draft))
         {
             draft = new SetDraft { Reps = set.ActualReps, Weight = set.ActualWeightKg is decimal weight ? settings.DisplayWeight(weight) : null,
-                Duration = set.ActualDurationSeconds, Distance = set.ActualDistanceMeters is decimal distance ? settings.DisplayDistance(distance) : null,
-                Rest = set.ActualRestSeconds, Rpe = set.Rpe, Notes = set.Notes, SetType = set.SetType };
+                DurationText = set.ActualDurationSeconds is int duration ? settings.FormatDurationInput(duration) : null, Distance = set.ActualDistanceMeters is decimal distance ? settings.DisplayDistance(distance) : null,
+                RestText = set.ActualRestSeconds is int rest ? settings.FormatDurationInput(rest) : null, Rpe = set.Rpe, Notes = set.Notes, SetType = set.SetType };
             drafts.Add(set.Id, draft);
         }
 
@@ -860,8 +965,8 @@
 
     private static string StatusLabel(string status) => status == "InProgress" ? "In progress" : status;
 
-    private static string FormatDuration(int? seconds) =>
-        seconds is int value ? $"{value / 60}m {value % 60}s" : "—";
+    private string FormatDuration(int? seconds) =>
+        seconds is int value ? settings.FormatTimer(value) : "—";
 
     private NotesDraft NotesFor(Guid id, string? value, Dictionary<Guid, NotesDraft>? collection = null)
     {
@@ -888,9 +993,9 @@
         public SetTiming Timing { get; } = new();
         public int? Reps { get; set; }
         public decimal? Weight { get; set; }
-        public int? Duration { get; set; }
+        public string? DurationText { get; set; }
         public decimal? Distance { get; set; }
-        public int? Rest { get; set; }
+        public string? RestText { get; set; }
         public decimal? Rpe { get; set; }
         public string? Notes { get; set; }
         public string SetType { get; set; } = "Working";

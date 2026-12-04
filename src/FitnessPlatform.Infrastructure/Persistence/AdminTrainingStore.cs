@@ -145,6 +145,7 @@ public sealed class AdminTrainingStore(FitnessPlatformDbContext db) : IAdminTrai
             .Select(p => new WorkoutPlanDetailResponse
             {
                 Id = p.Id,
+                CoverPhoto = p.CoverPhoto,
                 Name = p.Name,
                 Description = p.Description,
                 GoalCode = p.GoalCode,

@@ -7,8 +7,9 @@
     <strong>@Label · @DisplayTime</strong>
     @if (ExerciseClock is { } clock && EndedAtUtc is null)
     {
-        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="Toggle">
-            @(clock.IsPaused ? "Resume" : "Pause")
+        var action = clock.IsPaused ? "Resume exercise timer" : "Pause exercise timer";
+        <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="@action" title="@action" disabled="@Disabled" @onclick="Toggle">
+            @(clock.IsPaused ? "▶" : "Ⅱ")
         </button>
     }
     else if (StartedAtUtc is null)

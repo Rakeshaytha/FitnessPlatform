@@ -23,6 +23,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,
@@ -103,6 +104,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = exercise.Description,
                 MuscleGroup = exercise.MuscleGroup,
                 ExerciseType = exercise.ExerciseType,
+            TrackingMode = exercise.TrackingMode,
                 ExerciseSubcategory = exercise.ExerciseSubcategory,
                 PrimaryMuscles = exercise.PrimaryMuscles,
                 SecondaryMuscles = exercise.SecondaryMuscles,
@@ -122,6 +124,21 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 IsActive = exercise.IsActive,
                 ReviewStatus = exercise.ReviewStatus
             });
+    }
+
+    public async Task<ExerciseCatalogResult> SetTrackingModeAsync(Guid id, string? mode, CancellationToken cancellationToken)
+    {
+        if (mode is not null && !ExerciseLoggingDefaults.TrackingModes.ContainsKey(mode))
+            return ExerciseCatalogResult.BadRequest(new { Error = "Choose a valid exercise tracking mode." });
+
+        var exercise = await store.FindForUpdateAsync(id, cancellationToken);
+        if (exercise is null || exercise.OwnerUserId.HasValue)
+            return ExerciseCatalogResult.NotFound(new { Error = "Exercise not found." });
+
+        exercise.TrackingMode = mode;
+        exercise.UpdatedAtUtc = DateTime.UtcNow;
+        await store.SaveChangesAsync(cancellationToken);
+        return ExerciseCatalogResult.NoContent();
     }
 
     public async Task<ExerciseCatalogResult> UpdateAsync(
@@ -186,6 +203,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             Description = exercise.Description,
             MuscleGroup = exercise.MuscleGroup,
             ExerciseType = exercise.ExerciseType,
+            TrackingMode = exercise.TrackingMode,
             ExerciseSubcategory = exercise.ExerciseSubcategory,
             PrimaryMuscles = exercise.PrimaryMuscles,
             SecondaryMuscles = exercise.SecondaryMuscles,
@@ -320,6 +338,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,

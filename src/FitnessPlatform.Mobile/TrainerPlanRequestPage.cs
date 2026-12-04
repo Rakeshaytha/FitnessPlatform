@@ -20,14 +20,25 @@ internal sealed class TrainerPlanRequestPage : MemberContentPage
     {
         this.api = api;
         this.trainer = trainer;
+        Body.Children.RemoveAt(0);
+        share.OnColor = KineticLogPage.Lime;
+        SemanticProperties.SetDescription(share, "Share these profile details with your trainer");
         Body.Add(Heading(trainer.Name));
-        Body.Add(Card(Heading("From your profile"), profile, Text("Share these profile details with your trainer"), share));
-        Body.Add(Card(Text("Goals"), goals, Text("Training days per week"), days,
-            Text("Workout location"), location, Text("Equipment available (optional)"), equipment));
+        Body.Add(Card(Heading("From your profile"), profile, WorkoutIcon.Header(Text("Share these profile details with your trainer"), share)));
+        Body.Add(Card(FilledControl.Field("Goals", goals), FilledControl.Field("Training days per week", days),
+            FilledControl.Field("Workout location", location), FilledControl.Field("Equipment available (optional)", equipment)));
         Body.Add(Text("Your trainer receives your account email so they can reply."));
-        send = TextAction("Send request", SubmitAsync);
-        Body.Add(send);
         AddResults();
+        send = TextAction("Send Request", SubmitAsync);
+        send.CornerRadius = 26;
+        send.MinimumHeightRequest = 52;
+        var layout = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
+        var form = Content;
+        Content = null;
+        layout.Add(form);
+        layout.Add(new Border { Padding = new Thickness(20, 8, 20, 12), StrokeThickness = 0,
+            BackgroundColor = KineticLogPage.Canvas, Content = send }, 0, 1);
+        Content = layout;
     }
 
     protected override async void OnAppearing()
@@ -38,7 +49,8 @@ internal sealed class TrainerPlanRequestPage : MemberContentPage
         {
             var member = await api.GetOptionalAsync<UserProfileResponse>("api/profiles/me");
             var intake = await api.GetOptionalAsync<MemberPlanningIntake>("api/member/planning-intake/");
-            profile.Text = $"Height · {Metric(member?.HeightCm, "cm")}\nWeight · {Metric(member?.WeightKg, "kg")}\nAllergies · {intake?.Allergies ?? "Not provided"}\nInjuries · {intake?.Injuries ?? "Not provided"}";
+            var settings = await api.ReadSettingsAsync();
+            profile.Text = $"Height · {Metric(member?.HeightCm, "cm")}\nWeight · {(member?.WeightKg is decimal kg ? settings.FormatWeight(kg) : "Not provided")}\nAllergies · {intake?.Allergies ?? "Not provided"}\nInjuries · {intake?.Injuries ?? "Not provided"}";
             loaded = true;
         }, "Profile details could not be loaded.");
         share.IsEnabled = loaded;

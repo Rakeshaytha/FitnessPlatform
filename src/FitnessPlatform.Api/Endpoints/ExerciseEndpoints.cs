@@ -16,6 +16,11 @@ public static class ExerciseEndpoints
             .RequireAuthorization(policy =>
                 policy.RequireRole("Admin"));
 
+        group.MapPut("/{id:guid}/tracking-mode", async (Guid id, ExerciseTrackingModeRequest request,
+            ExerciseCatalogAdminService catalog, CancellationToken cancellationToken) =>
+            (await catalog.SetTrackingModeAsync(id, request.TrackingMode, cancellationToken)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
         group.MapGet("/filter-options", async (ExerciseCatalogAdminService catalog, CancellationToken cancellationToken) =>
             Results.Ok(await catalog.FilterOptionsAsync(cancellationToken)));
 
@@ -30,7 +35,11 @@ public static class ExerciseEndpoints
             SaveExerciseRequest request,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.CreateAsync(request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
+            return (await catalog.CreateAsync(request, cancellationToken)).ToHttpResult();
+        })
         .WithName("CreateExercise");
 
         group.MapPut("/{id:guid}", async (
@@ -38,7 +47,11 @@ public static class ExerciseEndpoints
             SaveExerciseRequest request,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.UpdateAsync(id, request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
+            return (await catalog.UpdateAsync(id, request, cancellationToken)).ToHttpResult();
+        })
         .WithName("UpdateExercise").AddEndpointFilter<SerializableTransactionFilter>();
 
         group.MapGet("/", async (

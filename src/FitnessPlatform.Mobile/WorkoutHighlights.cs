@@ -5,7 +5,7 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class PreviousExerciseSet : Label
 {
-    public PreviousExerciseSet(MemberTrainingApi api, Guid exerciseId, MemberAppSettings settings)
+    public PreviousExerciseSet(MemberTrainingApi api, Guid exerciseId, MemberAppSettings settings, bool compact = false)
     {
         async void Load(object? sender, EventArgs args)
         {
@@ -15,7 +15,7 @@ internal sealed class PreviousExerciseSet : Label
                 var sets = await api.GetAsync<List<WorkoutExerciseTrendPoint>>(
                     $"{MemberTrainingApi.SessionsPath}/exercises/{exerciseId}/trend");
                 Text = sets.FirstOrDefault() is { } previous
-                    ? $"Last workout · {settings.DescribeSet(previous)} · {previous.Date:d MMM yyyy}"
+                    ? compact ? settings.DescribeSet(previous) : $"Last workout · {settings.DescribeSet(previous)} · {previous.Date:d MMM yyyy}"
                     : "First session";
             }
             catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)

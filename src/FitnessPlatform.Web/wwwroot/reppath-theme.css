@@ -60,7 +60,7 @@ a, .btn-link {
     outline-offset: 2px;
 }
 
-/* Shared Beta 3.0 layout and controls */
+/* Shared Beta 4.0 layout and controls */
 :root {
     --rep-muted: #695b53;
     --rep-radius: 1rem;
@@ -221,4 +221,41 @@ a, .btn-link {
     --bs-alert-bg: var(--rep-tint);
     --bs-alert-border-color: var(--rep-line);
     --bs-alert-color: var(--rep-ink);
+}
+
+.workout-rest-countdown progress {
+    flex: 1 1 5rem;
+    min-width: 4rem;
+    height: .45rem;
+    accent-color: var(--bs-primary);
+}
+
+.rep-wearable-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    margin-block: .75rem 1rem;
+    padding: .5rem .8rem;
+    border: 1px solid var(--rep-line);
+    border-radius: var(--rep-radius);
+    background-color: var(--rep-tint);
+    color: var(--rep-ink);
+    font-weight: 700;
+}
+
+.rep-wearable-filter .form-check-input {
+    float: none;
+    margin: 0;
+}
+
+.rep-wearable-badge {
+    display: inline-block;
+    margin-block: .2rem .35rem;
+    padding: .2rem .55rem;
+
+    border-radius: 999px;
+    background-color: var(--rep-primary);
+    color: white;
+    font-size: .8rem;
+    font-weight: 700;
 }

@@ -6,6 +6,7 @@ namespace FitnessPlatform.Contracts.WorkoutPlans;
 
 public class UpdateWorkoutPlanRequest
 {
+    public string? CoverPhoto { get; set; }
     public string Name { get; set; } = string.Empty;
 
     public string Description { get; set; } = string.Empty;

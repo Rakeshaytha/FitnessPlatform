@@ -54,21 +54,17 @@ internal sealed class WorkoutPlansPage : ContentPage
 
         loading = true;
         content.Children.Clear();
-        content.Add(Heading(selectedPlan?.Name ?? "Workout plans", 28));
+        if (selectedPlan is not null)
+            content.Add(Heading(selectedPlan.Name, 28));
         if (selectedPlan is null)
         {
-            var tabs = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) } };
-            foreach (var saved in new[] { false, true })
+            var tabs = new SegmentedPills(["Discover", "My plans"], async index =>
             {
-                var button = new Button { Text = saved ? "My plans" : "Discover", IsEnabled = saved != showSavedPlans };
-                button.Clicked += async (_, _) =>
-                {
-                    if (loading) return;
-                    showSavedPlans = saved;
-                    await LoadAsync();
-                };
-                tabs.Add(button, saved ? 1 : 0);
-            }
+                if (loading || showSavedPlans == (index == 1)) return;
+                showSavedPlans = index == 1;
+                await LoadAsync();
+            });
+            tabs.Select(showSavedPlans ? 1 : 0);
             content.Add(tabs);
             if (!showSavedPlans)
             {
@@ -139,7 +135,7 @@ internal sealed class WorkoutPlansPage : ContentPage
             BrowseTile.Create("Powerlifting", BrowseTile.ExercisePhoto("Barbell_Squat"), "◆", () => Navigation.PushAsync(new ApprovedTemplatesPage(api, focus: "Powerlifting")))
         ]));
         content.Add(Heading("Custom workout plan", 22));
-        content.Add(BrowseTile.Create("Build your own plan", null, "+", () => Navigation.PushAsync(new CreateTrainingPlanPage(api))));
+        content.Add(BrowseTile.Create("Build your own plan", null, "+", async () => await Navigation.PushAsync(new CreateTrainingPlanPage(api, await api.ReadSettingsAsync()))));
         content.Add(Heading("Professional assistance", 22));
         content.Add(BrowseTile.Create("Get professional assistance", null, "◎",
             () => Navigation.PushAsync(new TrainerDirectoryPage(api, requestPlan: true))));
@@ -165,14 +161,29 @@ internal sealed class WorkoutPlansPage : ContentPage
                 try { await Navigation.PushAsync(new WorkoutPlansPage(api, plan)); }
                 finally { openingPlan = false; }
             });
-            var planInfo = new VerticalStackLayout { Spacing = 4,
-                Children = { Heading(plan.Name, 20), new Label { Text = $"{plan.Status} · Starts {plan.StartDate:d MMM yyyy}" } } };
+            var active = string.Equals(plan.Status, "Active", StringComparison.OrdinalIgnoreCase);
+            var metadata = new HorizontalStackLayout { Spacing = 7 };
+            if (active)
+                metadata.Add(new Border
+                {
+                    BackgroundColor = Color.FromArgb("#163624"), StrokeThickness = 0,
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+                    Padding = new Thickness(8, 3),
+                    Content = new Label { Text = "Active", TextColor = KineticLogPage.Green, FontSize = 12, FontAttributes = FontAttributes.Bold }
+                });
+            metadata.Add(new Label
+            {
+                Text = active ? $"Starts {plan.StartDate:d MMM yyyy}" : $"{plan.Status} · Starts {plan.StartDate:d MMM yyyy}",
+                TextColor = KineticLogPage.Muted, FontSize = 13, VerticalOptions = LayoutOptions.Center
+            });
+            var planInfo = new VerticalStackLayout { Spacing = 5, Children = { Heading(plan.Name, 20), metadata } };
             content.Add(Card(WorkoutThumbnail.NextTo(plan.ThumbnailUrl, WorkoutIcon.Header(planInfo, open))));
         }
     }
 
     private async Task ShowDetailsAsync(Guid assignmentId)
     {
+        var settings = await api.ReadSettingsAsync();
         var plan = await api.GetAsync(assignmentId);
         var assignment = plan.Assignment;
         var overview = new List<View>
@@ -222,15 +233,20 @@ internal sealed class WorkoutPlansPage : ContentPage
 
             foreach (var exercise in day.Exercises.OrderBy(exercise => exercise.ExerciseOrder))
             {
-                var target = exercise.DurationSeconds is > 0
-                    ? $"{exercise.Sets} sets · {exercise.DurationSeconds} sec"
-                    : $"{exercise.Sets} sets · {exercise.Reps} reps";
+                var measurement = exercise.DurationSeconds is > 0
+                    ? settings.FormatTimer(exercise.DurationSeconds.Value)
+                    : $"{exercise.Reps} reps";
+                var target = new Label { FontSize = 13, FormattedText = new FormattedString
+                {
+                    Spans = { new Span { Text = $"{WorkoutHistoryPage.FormatSetCount(exercise.Sets)} · ", TextColor = KineticLogPage.Muted },
+                        new Span { Text = measurement, TextColor = KineticLogPage.Lime } }
+                } };
                 var nameAndTarget = new VerticalStackLayout
                 {
                     Spacing = 2,
-                    Children = { Heading(exercise.ExerciseName, 15), new Label { Text = target, FontSize = 13 } }
+                    Children = { Heading(exercise.ExerciseName, 15), target }
                 };
-                items.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#E6D9CE") });
+                items.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#303848") });
                 items.Add(nameAndTarget);
             }
 
@@ -245,10 +261,10 @@ internal sealed class WorkoutPlansPage : ContentPage
         {
             var column = grid.ColumnDefinitions.Count;
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            var tile = Card(new Label { Text = item.Item1, TextColor = Color.FromArgb("#29231F"), FontSize = 16, FontAttributes = FontAttributes.Bold },
-                new Label { Text = item.Item2, TextColor = Color.FromArgb("#695B53"), FontSize = 11 });
+            var tile = Card(new Label { Text = item.Item1, TextColor = column == 0 ? KineticLogPage.Ink : KineticLogPage.Lime, FontSize = 16, FontAttributes = FontAttributes.Bold },
+                new Label { Text = item.Item2, TextColor = Color.FromArgb("#A3AEC0"), FontSize = 11 });
             tile.Padding = 8;
-            tile.BackgroundColor = Color.FromArgb("#F8ECE3");
+            tile.BackgroundColor = Color.FromArgb("#1F2430");
             tile.StrokeThickness = 0;
             grid.Add(tile, column);
         }

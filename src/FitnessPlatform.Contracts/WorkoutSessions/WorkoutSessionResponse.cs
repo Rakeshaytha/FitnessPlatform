@@ -8,6 +8,13 @@ public sealed class WorkoutSessionResponse
 {
     public Guid Id { get; set; }
 
+    public string? HealthSource { get; set; }
+    public decimal? HealthDistanceMeters { get; set; }
+    public bool IncludesSyncedWorkout { get; set; }
+    public string? ExportActivity { get; set; }
+    public decimal? ExportDistanceMeters { get; set; }
+    public bool CanExportToHealth => Status == "Completed" && HealthSource is null && !IncludesSyncedWorkout;
+
     public string? ThumbnailUrl { get; set; }
 
     public Guid UserProfileId { get; set; }

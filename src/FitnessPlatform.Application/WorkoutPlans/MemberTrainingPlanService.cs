@@ -104,6 +104,7 @@ public sealed class MemberTrainingPlanService(
 
         var plan = new WorkoutPlan
         {
+            CoverPhoto = FitnessPlatform.Contracts.Exercises.PhotoReference.Display(request.CoverPhoto),
             OwnerProfileId = profile.Id,
             Name = request.Name.Trim(),
             Description = request.Description?.Trim() ?? "",

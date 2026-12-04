@@ -18,7 +18,8 @@ public static class ExerciseLibraryEndpoints
             MemberExerciseCreator creator, CancellationToken ct) =>
         {
             if (GetUserId(principal) is not Guid userId) return Results.Unauthorized();
-            var result = await creator.CreateAsync(userId, request, ct);
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            var result = await creator.CreateAsync(userId, request with { ImageUrl = photo }, ct);
             return result.Error is { } error
                 ? Results.BadRequest(new { Error = error })
                 : Results.Created($"/api/exercise-library/{result.Id}", new MemberExerciseCreated(result.Id));
@@ -48,12 +49,13 @@ public static class ExerciseLibraryEndpoints
             string? trainingLocation,
             bool? favouritesOnly,
             bool? favouritesFirst,
+            bool? wearableOnly,
             ClaimsPrincipal principal,
             int? page,
             int? pageSize,
             ExerciseCatalogLibraryService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart)).ToHttpResult())
+            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart, wearableOnly == true)).ToHttpResult())
         .WithName("GetExerciseLibrary");
 
         group.MapGet("/{id:guid}", async (

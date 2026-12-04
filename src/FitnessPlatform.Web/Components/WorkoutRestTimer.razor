@@ -6,10 +6,10 @@
     <span class="visually-hidden" role="status">@(remaining == 0 ? "Rest complete." : "")</span>
     @if (remaining > 0)
     {
-        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnExtend.InvokeAsync()">+15 sec</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary workout-icon" aria-label="Add 15 seconds to rest" title="Add 15 seconds to rest" @onclick="() => OnExtend.InvokeAsync()">+15</button>
     }
-    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnDismiss.InvokeAsync()">
-        @(remaining > 0 ? "Skip rest" : "Dismiss")
+    <button type="button" class="btn btn-sm btn-outline-secondary workout-icon" aria-label="@(remaining > 0 ? "Skip rest" : "Dismiss rest timer")" @onclick="() => OnDismiss.InvokeAsync()">
+        @(remaining > 0 ? "»" : "×")
     </button>
 </div>
 

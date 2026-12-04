@@ -5,7 +5,7 @@ namespace FitnessPlatform.Application.WorkoutSessions;
 
 public sealed record WorkoutAnalyticsSet(Guid SessionId, Guid ExerciseSessionId, DateOnly Date, Guid? PlanId, string PlanName,
     Guid ExerciseId, string ExerciseName, string MuscleGroup, string Equipment, int? Reps, decimal? WeightKg,
-    int? DurationSeconds);
+    int? DurationSeconds, string? ExerciseType = null, string? TrackingMode = null, string? HealthSource = null);
 
 internal static class WorkoutAnalytics
 {
@@ -33,13 +33,16 @@ internal static class WorkoutAnalytics
 
     private static (string Key, string Label) Group(WorkoutAnalyticsSet set, WorkoutAnalyticsGrouping grouping) => grouping switch
     {
+        WorkoutAnalyticsGrouping.Plan when set.PlanId is null && set.HealthSource is { } provider => Category(provider, "Imported workout"),
         WorkoutAnalyticsGrouping.Plan => set.PlanId is Guid plan
             ? (plan.ToString(), Fallback(set.PlanName, "Unnamed plan")) : ("standalone", "Standalone exercises"),
+        WorkoutAnalyticsGrouping.Exercise when set.ExerciseId == Guid.Empty && set.HealthSource is not null => Category(set.ExerciseName, "Imported cardio"),
         WorkoutAnalyticsGrouping.Exercise => (set.ExerciseId.ToString(), Fallback(set.ExerciseName, "Unnamed exercise")),
         WorkoutAnalyticsGrouping.MuscleGroup => Category(set.MuscleGroup, "Unspecified muscle group"),
         WorkoutAnalyticsGrouping.BodyPart => Category(ExerciseBodyRegion.FromMuscleGroup(set.MuscleGroup), "Other or unspecified"),
         WorkoutAnalyticsGrouping.Weekday => (set.Date.DayOfWeek.ToString(), set.Date.DayOfWeek.ToString()),
         WorkoutAnalyticsGrouping.Equipment => Category(set.Equipment, "Unspecified equipment"),
+        WorkoutAnalyticsGrouping.Source when set.HealthSource is { } source => Category(source, "Imported workout"),
         WorkoutAnalyticsGrouping.Source => set.PlanId.HasValue ? ("plan", "Workout plan") : ("direct", "Direct exercise log"),
         _ => ("all", "All workouts")
     };
@@ -66,21 +69,29 @@ internal static class WorkoutAnalytics
         var sets = 0;
         long? reps = null;
         long? seconds = null;
+        long cardioSeconds = 0;
         decimal? volume = null;
         decimal? peakWeight = null;
         foreach (var set in source)
         {
             sessions.Add(set.SessionId);
             dates.Add(set.Date);
-            exercises.Add(set.ExerciseSessionId);
-            sets++;
+            if (set.ExerciseSessionId != Guid.Empty)
+            {
+                exercises.Add(set.ExerciseSessionId);
+                sets++;
+            }
             if (set.Reps is int count)
             {
                 reps = (reps ?? 0) + count;
                 peakReps = Math.Max(peakReps ?? count, count);
             }
             if (set.DurationSeconds is int duration)
+            {
                 seconds = (seconds ?? 0) + duration;
+                if (ExerciseLoggingDefaults.IsCardio(set.ExerciseName, set.ExerciseType, set.TrackingMode))
+                    cardioSeconds += duration;
+            }
             if (set.WeightKg is decimal weight)
             {
                 peakWeight = Math.Max(peakWeight ?? weight, weight);
@@ -89,6 +100,6 @@ internal static class WorkoutAnalytics
             }
         }
 
-        return new WorkoutAnalyticsTotals(sessions.Count, sets, reps, volume, peakWeight, seconds) { TrainingDays = dates.Count, ExercisesPerformed = exercises.Count, PeakReps = peakReps };
+        return new WorkoutAnalyticsTotals(sessions.Count, sets, reps, volume, peakWeight, seconds) { TrainingDays = dates.Count, ExercisesPerformed = exercises.Count, PeakReps = peakReps, CardioSeconds = cardioSeconds };
     }
 }

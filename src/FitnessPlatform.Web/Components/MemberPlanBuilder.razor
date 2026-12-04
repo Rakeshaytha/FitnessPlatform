@@ -37,6 +37,7 @@
                         <h3>Plan details</h3>
                         <div class="admin-fields">
                             <label>Plan name<input class="form-control" required maxlength="200" @bind="edit.Name" /></label>
+                            <PhotoUploadField Label="Cover photo" @bind-Value="edit.CoverPhoto" Disabled="busy" />
                             <label>Duration (weeks)<input class="form-control" type="number" required min="1" max="52" @bind="edit.DurationWeeks" /></label>
                             <ExerciseCategorySelect Label="Training location" Options="@(new[] { "Gym", "Home", "Mixed" })" @bind-Value="edit.TrainingLocation" />
                             <label class="wide">Description (optional)<textarea class="form-control" rows="2" maxlength="2000" @bind="edit.Description"></textarea></label>
@@ -96,7 +97,8 @@
                                         <div class="builder-set-fields">
                                             <label>Sets<input class="form-control" required type="number" min="1" max="20" @bind="exercise.Sets" /></label>
                                             <label>Reps<input class="form-control" required type="number" min="0" max="500" @bind="exercise.Reps" /></label>
-                                            <label>Duration (s)<input class="form-control" type="number" min="1" max="14400" @bind="exercise.DurationSeconds" /></label>
+                                            <label>Duration (@settings.DurationInputUnit)<input class="form-control" type="text" maxlength="12"
+                                                @bind:get="GetDurationDraft(exercise)" @bind:set="value => durationDrafts[exercise] = value" /></label>
                                         </div>
                                         @if (exercise.ExerciseId != Guid.Empty)
                                         {
@@ -154,7 +156,7 @@
                                         {
                                             <li>@ExerciseName(exercise.ExerciseId) · @exercise.Sets sets
                                                 @if (exercise.Reps > 0) { <text> · @exercise.Reps reps</text> }
-                                                @if (exercise.DurationSeconds is int seconds) { <text> · @(seconds)s</text> }
+                                                @if (exercise.DurationSeconds is int seconds) { <text> · @settings.FormatTimer(seconds)</text> }
                                             </li>
                                         }
                                     </ul>
@@ -237,6 +239,10 @@
                 <article class="training-template-card" @key="plan.Id">
                     <header class="catalog-row">
                         <div>
+                            @if (ExerciseMediaGuide.MediaUrl(plan.CoverPhoto) is { } cover)
+                            {
+                                <img src="@cover" alt="" width="88" height="66" style="object-fit: cover; border-radius: .75rem" />
+                            }
                             <h3>@plan.Name</h3>
                             <span class="member-status" data-status="@(plan.IsPersonal ? "Pending" : "Completed")">
                                 @(plan.IsPersonal ? "Private plan" : "Approved template")
@@ -405,6 +411,9 @@
             case BuilderStep.Training when days.Any(day => day.Exercises!.Select(exercise => exercise.ExerciseId).Distinct().Count() != day.Exercises!.Count):
                 error = "Choose a different exercise for each row on the same day.";
                 break;
+            case BuilderStep.Training when !ApplyDurationDrafts():
+                error = "Enter a valid exercise duration up to four hours.";
+                break;
             case BuilderStep.Training when days.Any(day => day.Exercises!.Any(exercise => exercise.Reps == 0 && exercise.DurationSeconds is null)):
                 error = "Enter reps or a duration for every exercise.";
                 break;
@@ -420,6 +429,22 @@
     private string ExerciseName(Guid id) => id == Guid.Empty ? "" : exercises.FirstOrDefault(exercise => exercise.Id == id)?.Name ?? "Selected exercise";
     private MealTemplateOption? selectedMeal;
     private readonly List<CreateWorkoutPlanDayRequest> days = [];
+    private readonly Dictionary<AddWorkoutPlanExerciseRequest, string?> durationDrafts = new();
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
+
+    private string? GetDurationDraft(AddWorkoutPlanExerciseRequest exercise) => durationDrafts.TryGetValue(exercise, out var text)
+        ? text : exercise.DurationSeconds is int duration ? settings.FormatDurationInput(duration) : null;
+
+    private bool ApplyDurationDrafts()
+    {
+        foreach (var exercise in days.SelectMany(day => day.Exercises ?? []))
+        {
+            if (!ExerciseLoggingDefaults.TryParseDuration(GetDurationDraft(exercise), out var duration) || duration is < 1 or > 14400)
+                return false;
+            exercise.DurationSeconds = duration;
+        }
+        return true;
+    }
     private List<ExerciseResponse> exercises = [];
     private bool exerciseFavouritesOnly;
     private AddWorkoutPlanExerciseRequest? alternativeRow;
@@ -428,6 +453,7 @@
 
     protected override Task OnInitializedAsync() => RunAsync(async () =>
     {
+        settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
         masterOptions = await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [];
         filterOptions = await Api.SendAsync<ExerciseFilterOptions>(HttpMethod.Get,
             "api/exercise-library/filter-options") ?? new([], [], [], []);
@@ -601,8 +627,8 @@
         row.ExerciseId = item.Id;
         pickerRevision++;
     }
-    private static void AddExercise(CreateWorkoutPlanDayRequest day) =>
-        day.Exercises!.Add(new AddWorkoutPlanExerciseRequest { Sets = 3, Reps = 10, RestSeconds = 60 });
+    private void AddExercise(CreateWorkoutPlanDayRequest day) =>
+        day.Exercises!.Add(new AddWorkoutPlanExerciseRequest { Sets = 3, Reps = 10, RestSeconds = settings.DefaultRestSeconds });
 
     private Task SaveAsync() => RunAsync(async () =>
     {
@@ -624,6 +650,7 @@
         var request = new CreateWorkoutPlanRequest
         {
             Name = plan.Name,
+            CoverPhoto = plan.CoverPhoto,
             Description = plan.Description,
             TrainingLocation = plan.TrainingLocation,
             DurationWeeks = plan.DurationWeeks,

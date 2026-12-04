@@ -11,7 +11,7 @@ internal sealed class CreateMemberExercisePage : MemberContentPage
     private readonly Picker location = new() { Title = "Training location", ItemsSource = new[] { "Gym", "Home", "Mixed" }, SelectedIndex = 2 };
     private readonly Picker type = new() { Title = "Exercise type", ItemsSource = new[] { "Strength", "Cardio", "Mobility" }, SelectedIndex = 0 };
     private readonly Editor instructions = new() { Placeholder = "Instructions (optional)", MaxLength = 1000, AutoSize = EditorAutoSizeOption.TextChanges };
-    private readonly Entry image = new() { Placeholder = "Image URL (optional)", Keyboard = Keyboard.Url, MaxLength = 1000 };
+    private readonly MemberPhotoPicker image = new("Exercise photo");
 
     public CreateMemberExercisePage(MemberTrainingApi api) : base("Add custom exercise")
     {
@@ -31,14 +31,9 @@ internal sealed class CreateMemberExercisePage : MemberContentPage
             Results.Add(Text("Enter an exercise name, muscle group and equipment, then choose a location and type."));
             return;
         }
-        if (!string.IsNullOrWhiteSpace(image.Text) && (!Uri.TryCreate(image.Text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
-        {
-            Results.Add(Text("Enter an HTTPS image URL or leave it blank."));
-            return;
-        }
 
         var saved = await api.PostAsync<MemberExerciseCreated>("api/exercise-library/custom",
-            new CreateMemberExercise(name.Text, muscle.Text, equipment.Text, place, kind, instructions.Text, image.Text));
+            new CreateMemberExercise(name.Text, muscle.Text, equipment.Text, place, kind, instructions.Text, image.Value));
         var exercise = await api.GetAsync<ExerciseResponse>($"api/exercise-library/{saved.Id}");
         var navigation = Navigation;
         var logger = new LibraryExercisePage(api, exercise, await api.ReadSettingsAsync());

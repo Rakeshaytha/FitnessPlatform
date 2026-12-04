@@ -27,3 +27,19 @@
 
 .member-saved-plan { display: flex; gap: .8rem; align-items: start; }
 .member-plan-thumbnail { width: 5rem; height: 4rem; object-fit: cover; border-radius: .6rem; }
+.compact-set-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: .5rem; inline-size: 100%; }
+.compact-set-fields label { min-inline-size: 0; font-size: .85rem; }
+.compact-set-fields .form-control { min-inline-size: 0; }
+.compact-set-fields.duration-first .duration-field { order: -1; }
+.compact-logger-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.compact-logger-actions strong { margin-inline-end: auto; }
+.compact-logger-actions .workout-icon, .exercise-log-set .workout-icon { display: inline-grid; place-items: center; min-inline-size: 2.5rem; min-block-size: 2.5rem; padding: .25rem; }
+.compact-logger-menu { position: relative; }
+.compact-logger-menu summary { list-style: none; }
+.compact-logger-menu summary::-webkit-details-marker { display: none; }
+.compact-logger-menu > div { display: grid; gap: .4rem; inset-inline-end: 0; position: absolute; z-index: 2; min-inline-size: 10rem; width: max-content; max-inline-size: min(13rem, 80vw); padding: .55rem; border: 1px solid var(--rep-line); border-radius: .75rem; background: var(--rep-surface, #fffaf6); box-shadow: 0 .5rem 1rem #35241622; }
+.compact-set-popover { inline-size: min(29rem, calc(100vw - 2rem)); max-block-size: 85vh; padding: 1rem; border: 1px solid var(--rep-line); border-radius: 1rem; background: var(--rep-surface, #fffaf6); color: var(--rep-ink); box-shadow: 0 .5rem 2rem #35241640; }
+.compact-set-popover p { margin: .75rem 0 0; }
+.compact-exercise-progress { flex: 1 1 10rem; display: grid; gap: .3rem; }
+.compact-exercise-progress progress { inline-size: 100%; }
+.exercise-log-set > .compact-set-fields, .exercise-log-set > .compact-logger-actions, .exercise-log-set > .workout-rest-countdown { grid-column: 1 / -1; }

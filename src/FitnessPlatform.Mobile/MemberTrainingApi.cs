@@ -13,6 +13,8 @@ internal sealed class MemberTrainingApi(string accessToken)
     internal const string SessionsPath = "api/member/workout-sessions";
 
     private MemberAppSettings? lastSettings;
+    private MobileHealthWorkoutSync? healthWorkoutSync;
+    internal MobileHealthWorkoutSync HealthWorkoutSync => healthWorkoutSync ??= new(this);
 
     public async Task<MemberAppSettings> ReadSettingsAsync()
     {
@@ -53,6 +55,9 @@ internal sealed class MemberTrainingApi(string accessToken)
     {
         using var response = await SendAsync(HttpMethod.Post, path, body);
     }
+
+    public async Task<T> PatchAsync<T>(string path, object body) where T : class =>
+        await ReadAsync<T>(await SendAsync(HttpMethod.Patch, path, body));
 
     public async Task<T> PutAsync<T>(string path, object body) where T : class =>
         await ReadAsync<T>(await SendAsync(HttpMethod.Put, path, body));
@@ -114,9 +119,23 @@ internal static class RepPathApi
 {
     public static HttpClient Client { get; } = new()
     {
-#if DEBUG
-        BaseAddress = new Uri("http://127.0.0.1:5192/"),
-#endif
+        BaseAddress = ApiAddress(),
         Timeout = TimeSpan.FromSeconds(15)
     };
+
+    private static Uri? ApiAddress()
+    {
+        var configured = typeof(RepPathApi).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "RepPathApiBaseUrl")?.Value;
+        if (Uri.TryCreate(configured?.TrimEnd('/') + "/", UriKind.Absolute, out var address) &&
+            address.Scheme == Uri.UriSchemeHttps)
+            return address;
+#if DEBUG && ANDROID
+        return new Uri("http://127.0.0.1:5192/");
+#else
+        return null;
+#endif
+    }
 }

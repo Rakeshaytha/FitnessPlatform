@@ -10,6 +10,7 @@ internal static class BrowseTile
             icon.Source = ImageSource.FromUri(photo);
             icon.Padding = 0;
             icon.Aspect = Aspect.AspectFill;
+            icon.Clip = new Microsoft.Maui.Controls.Shapes.RoundRectangleGeometry(new CornerRadius(12), new Rect(0, 0, 88, 66));
         }
         icon.WidthRequest = 88;
         icon.HeightRequest = 66;

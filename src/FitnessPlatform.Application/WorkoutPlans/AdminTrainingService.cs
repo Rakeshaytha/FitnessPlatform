@@ -654,6 +654,7 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
         var duplicatePlan = new WorkoutPlan
         {
             Id = duplicatePlanId,
+            CoverPhoto = sourcePlan.CoverPhoto,
 
             VersionNumber = 1,
             VersionGroupId = duplicatePlanId,
@@ -688,6 +689,7 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
             new WorkoutPlanResponse
             {
                 Id = duplicatePlan.Id,
+                CoverPhoto = duplicatePlan.CoverPhoto,
                 Name = duplicatePlan.Name,
                 Description = duplicatePlan.Description,
                 GoalCode = duplicatePlan.GoalCode,

@@ -5,40 +5,54 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class SetTimingControls : VerticalStackLayout
 {
-    public SetTimingControls(SetTiming timing, MemberAppSettings settings, Func<bool>? isResting,
-        ExerciseElapsedClock? exerciseClock)
+    public SetTimingControls(SetTiming timing, MemberAppSettings settings, WorkoutRestCountdown? rest,
+        ExerciseElapsedClock? exerciseClock, Action<int>? useTime)
     {
         Spacing = 4;
-        var showsSet = settings.ShowsTimer(WorkoutTimerLevels.Set);
+        var showSet = settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep);
+        var use = new Button { Text = "Use time", MinimumHeightRequest = 48, IsVisible = false };
+        use.Clicked += (_, _) =>
+        {
+            if (timing.ElapsedSeconds is int seconds) useTime?.Invoke(seconds);
+        };
         var showsRep = settings.ShowsTimer(WorkoutTimerLevels.Rep);
-        var setTime = new Label { IsVisible = showsSet, FontAttributes = FontAttributes.Bold };
-        var repTime = new Label { IsVisible = showsRep };
-        var lastRep = new Label();
-        var waiting = new Label { Text = "Starts after rest" };
-        var toggle = new Button();
-        var reset = new Button { Text = "Reset" };
-        var complete = new Button { Text = "Rep complete" };
+        var setTime = new Label { FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
+        var toggle = new ImageButton { WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12 };
+        var more = WorkoutIcon.Create("⋯", "Set timer options", async () =>
+        {
+            if (Window?.Page is not Page page) return;
+            if (await page.DisplayActionSheetAsync("Set timer", "Cancel", null, "Reset timer") == "Reset timer")
+            {
+                timing.Reset();
+                RefreshReadout();
+            }
+        });
         var timer = Dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(showsRep ? 100 : 1000);
 
+        void RefreshReadout()
+        {
+            var elapsed = showsRep ? settings.FormatTimerWithTenths(timing.Elapsed.TotalSeconds) : settings.FormatTimer(timing.ElapsedSeconds ?? 0);
+            var remaining = rest?.Remaining ?? 0;
+            var resting = remaining > 0;
+            setTime.IsVisible = showSet && !resting;
+            setTime.Text = timing.IsExercisePaused ? "Exercise paused" : $"Set time · {elapsed}";
+            use.IsVisible = showSet && !resting && useTime is not null && timing.ElapsedSeconds is > 0;
+        }
+
         void Refresh()
         {
-            setTime.Text = $"Set time · {settings.FormatTimer(timing.ElapsedSeconds ?? 0)}";
-            repTime.Text = $"Rep {timing.CompletedReps + 1} · {timing.CurrentRep.TotalSeconds:0.0} s";
-            lastRep.IsVisible = showsRep && timing.LastRep.HasValue;
-            lastRep.Text = timing.LastRep is { } last ? $"Last rep · {last.TotalSeconds:0.0} s" : "";
-            toggle.Text = timing.IsRunning ? "Pause" : "Resume";
-            toggle.IsVisible = timing.HasStarted && !timing.IsExercisePaused;
-            waiting.Text = timing.IsExercisePaused ? "Exercise paused" : "Starts after rest";
-            waiting.IsVisible = timing.IsExercisePaused || !timing.HasStarted;
-            reset.IsVisible = timing.HasStarted && !timing.IsExercisePaused;
-            complete.IsVisible = showsRep && timing.IsRunning;
-            if (!IsVisible || timing.IsExercisePaused || (timing.HasStarted && !timing.IsRunning)) timer.Stop();
+            RefreshReadout();
+            toggle.Source = WorkoutIcon.Image(timing.IsRunning ? "Ⅱ" : "▶", primary: true);
+            toggle.BackgroundColor = KineticLogPage.Raised;
+            WorkoutIcon.Describe(toggle, timing.IsRunning ? "Pause set timer" : "Resume set timer");
+            toggle.IsVisible = more.IsVisible = showSet && timing.HasStarted && !timing.IsExercisePaused && (rest?.Remaining ?? 0) == 0;
+            if (!IsVisible || ((rest?.Remaining ?? 0) == 0 && (!showSet || timing.IsExercisePaused || (timing.HasStarted && !timing.IsRunning)))) timer.Stop();
         }
 
         void UpdateTiming()
         {
-            if (IsVisible) timing.StartWhenReady(isResting?.Invoke() == true);
+            if (IsVisible && showSet) timing.StartWhenReady((rest?.Remaining ?? 0) > 0);
             Refresh();
         }
 
@@ -47,7 +61,7 @@ internal sealed class SetTimingControls : VerticalStackLayout
         {
             timing.SetExercisePaused(exerciseClock?.IsPaused == true);
             UpdateTiming();
-            if (IsVisible && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted))
+            if (IsVisible && ((rest?.Remaining ?? 0) > 0 || (showSet && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted))))
                 timer.Start();
         }
 
@@ -61,7 +75,7 @@ internal sealed class SetTimingControls : VerticalStackLayout
             if (args.PropertyName != nameof(IsVisible)) return;
             if (!IsVisible) timing.Stop();
             UpdateTiming();
-            if (IsLoaded && IsVisible && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted)) timer.Start();
+            if (IsLoaded && IsVisible && ((rest?.Remaining ?? 0) > 0 || (showSet && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted)))) timer.Start();
         };
         Unloaded += (_, _) =>
         {
@@ -75,13 +89,8 @@ internal sealed class SetTimingControls : VerticalStackLayout
             if (timing.IsRunning) timer.Start();
             Refresh();
         };
-        reset.Clicked += (_, _) => { timing.Reset(); Refresh(); };
-        complete.Clicked += (_, _) => { timing.CompleteRep(); Refresh(); };
-        Add(setTime);
-        Add(repTime);
-        Add(lastRep);
-        Add(waiting);
-        Add(new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Children = { toggle, reset, complete } });
+        Add(WorkoutIcon.Header(setTime, toggle, more));
+        Add(use);
         Refresh();
     }
 }

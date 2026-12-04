@@ -3,6 +3,7 @@ namespace FitnessPlatform.Contracts.WorkoutPlans;
 
 public class WorkoutPlanResponse
 {
+    public string? CoverPhoto { get; set; }
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;

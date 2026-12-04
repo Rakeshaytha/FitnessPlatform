@@ -62,7 +62,7 @@
                 <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
                 <ExerciseCategorySelect Label="Training location" Required="true" Options="@filterOptions.TrainingLocations" StandardOptions="@TrainingLocations" @bind-Value="edit.TrainingLocation" />
-                <label>Image URL<input class="form-control" type="url" maxlength="1000" @bind="edit.ImageUrl" /></label>
+                <PhotoUploadField Label="Exercise photo" @bind-Value="edit.ImageUrl" />
                 <label>Short video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
                 <label>GIF URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
             <label class="wide">Description <textarea class="form-control" required maxlength="2000" @bind="edit.Description"></textarea></label>
@@ -87,6 +87,18 @@
         @if (audit is null)
         {
         <p>@item.Code · @(item.ExerciseType ?? "Uncategorized") · @item.MuscleGroup · @item.Equipment · @item.DifficultyLevel · @item.TrainingLocation</p>
+        <form class="admin-actions" @onsubmit="() => SaveTrackingModeAsync(item)" @onsubmit:preventDefault>
+            <label>Tracking mode
+                <select class="form-select" @bind="item.TrackingMode" disabled="@Busy">
+                    <option value="">Automatic</option>
+                    @foreach (var mode in ExerciseLoggingDefaults.TrackingModes)
+                    {
+                        <option value="@mode.Key">@mode.Value</option>
+                    }
+                </select>
+            </label>
+            <button class="btn btn-outline-primary" disabled="@Busy">Save tracking mode</button>
+        </form>
         <h4>Description</h4>
         <p>@item.Description</p>
         @if (item.IsActive && item.ReviewStatus == "In Review")
@@ -268,6 +280,14 @@
         filterOptionsLoaded = false;
         await LoadAsync(PendingOnly ? 1 : results?.Page ?? 1);
         await LoadFilterOptionsAsync();
+    });
+
+    private Task SaveTrackingModeAsync(ExerciseResponse item) => RunAsync(async () =>
+    {
+        await SendAsync(HttpMethod.Put, $"{Route}/{item.Id}/tracking-mode",
+            new ExerciseTrackingModeRequest(string.IsNullOrEmpty(item.TrackingMode) ? null : item.TrackingMode));
+        selected = await GetAsync<ExerciseResponse>($"{Route}/{item.Id}");
+        Notice = "Tracking mode saved.";
     });
 
     private Task OpenAsync(Guid id) => RunAsync(async () =>

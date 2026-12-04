@@ -17,28 +17,39 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
     private readonly Border progressCard;
     private readonly VerticalStackLayout overview = new() { Spacing = 10 };
     private WorkoutAnalyticsResponse? report;
-    private static readonly Color Ink = Color.FromArgb("#29231F");
-    private static readonly Color PeachFill = Color.FromArgb("#FBEDE5");
-    private static readonly Color SandFill = Color.FromArgb("#F7F1EB");
-    private static readonly Color Stroke = Color.FromArgb("#E6D9CE");
+    private static readonly Color Ink = Color.FromArgb("#F8FAFC");
+    private static readonly Color PeachFill = Color.FromArgb("#151921");
+    private static readonly Color SandFill = Color.FromArgb("#1F2430");
+    private static readonly Color Stroke = Color.FromArgb("#303848");
 
     private MemberAppSettings settings = new();
+    private readonly SegmentedPills periods;
 
-    public WorkoutAnalyticsPage(MemberTrainingApi api) : base("Workout analytics")
+    public WorkoutAnalyticsPage(MemberTrainingApi api) : base("Personal Milestones")
     {
         this.api = api;
         interval.ItemsSource = Enum.GetNames<WorkoutAnalyticsInterval>();
         interval.SelectedIndex = 1;
-        metric.ItemsSource = new[] { "Workouts", "Working sets", "Reps", "Training volume", "Heaviest set", "Recorded exercise time (sec)", "Training days", "Exercises completed", "Most reps in a set" };
+        metric.ItemsSource = new[] { "Workouts", "Working sets", "Reps", "Training volume", "Heaviest set", "Recorded exercise time", "Training days", "Exercises completed", "Most reps in a set", "Cardio time" };
         metric.SelectedIndex = 3;
         metric.SelectedIndexChanged += (_, _) => DrawChart();
         series.SelectedIndexChanged += (_, _) => DrawChart();
-        Body.Add(new HorizontalStackLayout
+        var ranges = new[] { 7, 30, 365 };
+        periods = new SegmentedPills(["Week", "Month", "Year"], async index =>
         {
-            Spacing = 8,
-            Children = { Action("Week", () => SetRangeAsync(7)), Action("Month", () => SetRangeAsync(30)),
-                Action("Year", () => SetRangeAsync(365)) }
+            periods!.Select(index);
+            await SetRangeAsync(ranges[index]);
         });
+        void SyncPeriod()
+        {
+            var today = DateTime.Today;
+            periods.Select(to.Date == today && from.Date is DateTime start
+                ? Array.IndexOf(ranges, (today - start.Date).Days + 1) : -1);
+        }
+        from.DateSelected += (_, _) => SyncPeriod();
+        to.DateSelected += (_, _) => SyncPeriod();
+        Body.Children.RemoveAt(0);
+        Body.Add(periods);
         Body.Add(overview);
         var filters = new VerticalStackLayout
         {
@@ -90,8 +101,8 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         foreach (var (value, chip) in groupButtons)
         {
             var selected = value == grouping;
-            chip.BackgroundColor = selected ? Color.FromArgb("#A4402A") : PeachFill;
-            chip.TextColor = selected ? Colors.White : Ink;
+            chip.BackgroundColor = selected ? Color.FromArgb("#C6F432") : PeachFill;
+            chip.TextColor = selected ? KineticLogPage.Canvas : Ink;
             SemanticProperties.SetDescription(chip, selected ? $"{chip.Text}, selected" : chip.Text);
         }
     }
@@ -153,7 +164,7 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         var heading = Heading($"{result.Totals.TrainingDays:N0} training days", 28);
         heading.TextColor = Colors.White;
         var dates = Text($"{result.FromDate:d MMM yyyy} – {result.ToDate:d MMM yyyy}");
-        dates.TextColor = Color.FromArgb("#F9E2D7");
+        dates.TextColor = Color.FromArgb("#A3AEC0");
         var content = new VerticalStackLayout { Spacing = 8, Children = { heading, dates } };
 
         if (result.Interval == WorkoutAnalyticsInterval.Day && result.ToDate.DayNumber - result.FromDate.DayNumber is >= 0 and < 7)
@@ -166,8 +177,8 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
                 var date = DateOnly.FromDayNumber(number);
                 var logged = activity.Contains(date);
                 var day = new Label { Text = date.ToString("ddd"), FontSize = 11, HorizontalTextAlignment = TextAlignment.Center,
-                    TextColor = logged ? Color.FromArgb("#522D24") : Colors.White,
-                    BackgroundColor = logged ? Color.FromArgb("#F4C9B7") : Color.FromArgb("#713A30"), Padding = new Thickness(0, 7) };
+                    TextColor = logged ? Color.FromArgb("#0B0D10") : Colors.White,
+                    BackgroundColor = logged ? Color.FromArgb("#C6F432") : Color.FromArgb("#1F2430"), Padding = new Thickness(0, 7) };
                 SemanticProperties.SetDescription(day, $"{date:d MMM yyyy}, {(logged ? "workout logged" : "no workout logged")}");
                 row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
                 row.Add(day, number - result.FromDate.DayNumber);
@@ -176,7 +187,7 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
         }
 
         var card = Card(content);
-        card.BackgroundColor = Color.FromArgb("#723629");
+        card.BackgroundColor = Color.FromArgb("#151921");
         return card;
     }
 
@@ -197,14 +208,14 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
             {
                 var label = $"This plan week · {plan.CurrentWeekCompleted} of {weeklyTarget} training days";
                 rows.Add(Heading(label));
-                var currentWeek = new ProgressBar { Progress = Math.Min(1d, (double)plan.CurrentWeekCompleted / weeklyTarget) };
+                var currentWeek = new ProgressBar { ProgressColor = KineticLogPage.Lime, Progress = Math.Min(1d, (double)plan.CurrentWeekCompleted / weeklyTarget) };
                 SemanticProperties.SetDescription(currentWeek, label);
                 rows.Add(currentWeek);
             }
             if (plan.TargetPercent is int percent)
             {
                 rows.Add(Heading($"Completed plan weeks · {percent}% of target"));
-                var progress = new ProgressBar { Progress = (double)plan.CreditedDays / plan.TargetDays };
+                var progress = new ProgressBar { ProgressColor = KineticLogPage.Lime, Progress = (double)plan.CreditedDays / plan.TargetDays };
                 SemanticProperties.SetDescription(progress, $"{plan.CreditedDays} of {plan.TargetDays} target days met");
                 rows.Add(progress);
                 rows.Add(Text($"{plan.CreditedDays} of {plan.TargetDays} target days met"));
@@ -239,7 +250,7 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
                 ItemsSource = values.Select(point => $"{point.PeriodStart:d MMM yyyy} · {Format(point.Totals, measure)}").ToList(),
                 SelectedIndex = values.Count - 1
             };
-            var plot = new WorkoutAnalyticsPlot(values, measure, scale, axisValue: value => settings.DisplayMetric(value, measure));
+            var plot = new WorkoutAnalyticsPlot(values, measure, scale, selectedColor: KineticLogPage.Cyan, barColor: KineticLogPage.Cyan, axisLabel: value => settings.FormatMetric(value, measure));
             var graph = new GraphicsView { Drawable = plot, HeightRequest = 200, MinimumWidthRequest = plot.MinimumWidth };
             SemanticProperties.SetDescription(graph, "Training progress. Use the recorded period selector to read each value.");
             period.SelectedIndexChanged += (_, _) =>
@@ -267,12 +278,12 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
                     series.SelectedItem = group;
                     return Task.CompletedTask;
                 });
-                row.BackgroundColor = selectedGroup ? Color.FromArgb("#F4C9B7") : PeachFill;
-                row.TextColor = Ink;
+                row.BackgroundColor = selectedGroup ? Color.FromArgb("#C6F432") : PeachFill;
+                row.TextColor = selectedGroup ? KineticLogPage.Canvas : Ink;
                 var bar = new ProgressBar
                 {
                     Progress = (double)((group.Totals.Value(measure) ?? 0) / max),
-                    ProgressColor = Color.FromArgb("#A4402A")
+                    ProgressColor = Color.FromArgb("#C6F432")
                 };
                 chart.Add(new VerticalStackLayout { Spacing = 2, Children = { row, bar } });
             }
@@ -310,6 +321,6 @@ internal sealed class WorkoutAnalyticsPage : MemberContentPage
 
     private string Format(WorkoutAnalyticsTotals totals, WorkoutAnalyticsMetric measure) =>
         totals.Value(measure) is decimal value
-            ? $"{settings.DisplayMetric(value, measure):#,0.##}{(measure is WorkoutAnalyticsMetric.Volume or WorkoutAnalyticsMetric.PeakWeight ? $" {settings.WeightUnit}" : measure == WorkoutAnalyticsMetric.ExerciseTime ? " sec" : "")}"
+            ? settings.FormatMetric(value, measure)
             : "—";
 }

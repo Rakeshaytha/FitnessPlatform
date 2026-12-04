@@ -76,7 +76,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 (exercise.TrainingLocation == "Gym" || exercise.TrainingLocation == "Mixed" ||
                  exercise.TrainingLocation == original.TrainingLocation))
             .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id)
-            .Select(exercise => new GymExerciseOption(exercise.Id, exercise.Name, exercise.Equipment)), ct);
+            .Select(exercise => new GymExerciseOption(exercise.Id, exercise.Name, exercise.Equipment, exercise.ExerciseType, exercise.TrackingMode)), ct);
         var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return options.Where(option => ExerciseEquipment.Fits(option.Equipment, confirmed)).Take(12).ToList();
     }
@@ -97,7 +97,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         int? page,
         int? pageSize,
         CancellationToken cancellationToken,
-        string? bodyPart = null)
+        string? bodyPart = null, bool wearableOnly = false)
     {
         var query = ForMember(userId);
         if (!string.IsNullOrWhiteSpace(bodyPart))
@@ -156,6 +156,15 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             query = query.Where(exercise => exercise.ExerciseType == type);
         }
 
+        if (wearableOnly)
+        {
+            var fragments = WearableExercise.NameFragments();
+            query = query.Where(exercise =>
+                exercise.TrackingMode != "Strength" && exercise.TrackingMode != "Bodyweight" && exercise.TrackingMode != "Hold" &&
+                (exercise.TrackingMode == "Cardio" || exercise.ExerciseType == null || exercise.ExerciseType.ToLower() == "cardio") &&
+                fragments.Any(fragment => exercise.Name.ToLower().Contains(fragment)));
+        }
+
         var favourites = store.Favourites.Where(item => item.UserId == userId);
         if (favouritesOnly == true)
         {
@@ -207,6 +216,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,
@@ -247,6 +257,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,

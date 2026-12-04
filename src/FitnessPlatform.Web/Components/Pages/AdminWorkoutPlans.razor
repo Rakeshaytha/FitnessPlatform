@@ -34,6 +34,7 @@
         <h3>@(plan is null ? "Create workout plan" : "Edit workout plan")</h3>
         <fieldset class="admin-fields" disabled="@Busy">
             <label>Name <input class="form-control" required maxlength="200" @bind="edit.Name" @bind:event="oninput" /></label>
+            <PhotoUploadField Label="Cover photo" @bind-Value="edit.CoverPhoto" />
             <label>Goal
                 <select class="form-select" required @bind="edit.GoalCode">
                     <option value="">Select a goal</option>
@@ -496,7 +497,7 @@
         if (plan is not { } current) return;
         planDraft = new UpdateWorkoutPlanRequest
         {
-            Name = current.Name, Description = current.Description, GoalCode = current.GoalCode,
+            Name = current.Name, CoverPhoto = current.CoverPhoto, Description = current.Description, GoalCode = current.GoalCode,
             NutritionGoal = current.NutritionGoal ?? "", DietType = current.DietType ?? "", Cuisine = current.Cuisine ?? "",
             ExperienceLevel = current.ExperienceLevel, TrainingLocation = current.TrainingLocation,
             DaysPerWeek = current.DaysPerWeek, DurationWeeks = current.DurationWeeks
@@ -527,7 +528,7 @@
         if (!CanCreatePlan || dayDraft is not null || planDraft is not { } draft) return;
         var saved = await SendAsync<WorkoutPlanResponse>(HttpMethod.Post, Route, new CreateWorkoutPlanRequest
         {
-            Name = draft.Name, Description = draft.Description, GoalCode = draft.GoalCode,
+            Name = draft.Name, CoverPhoto = draft.CoverPhoto, Description = draft.Description, GoalCode = draft.GoalCode,
             NutritionGoal = draft.NutritionGoal, DietType = draft.DietType, Cuisine = draft.Cuisine,
             ExperienceLevel = draft.ExperienceLevel, TrainingLocation = draft.TrainingLocation,
             DaysPerWeek = draft.DaysPerWeek, DurationWeeks = draft.DurationWeeks, Days = stagedDays.ToList()

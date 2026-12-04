@@ -4,7 +4,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout Plans | RepPath Beta 3.0</PageTitle>
+<PageTitle>Workout Plans | RepPath Beta 4.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Workout plans</h1>
     <MemberSectionNav Current="plans" />
@@ -73,15 +73,15 @@
                         <summary>Day @day.DayNumber · @day.Name</summary>
                         <p>@day.Description</p>
                         @if (day.IsRestDay) { <p>Rest day</p> }
-                        @if (day.EstimatedDurationMinutes is int minutes) { <p>Estimated time: @minutes min</p> }
+                        @if (day.EstimatedDurationMinutes is int minutes) { <p>Estimated time: @settings.FormatTimer(minutes * 60)</p> }
                         @if (!day.IsRestDay)
                         {
                             <ul>
                                 @foreach (var exercise in day.Exercises)
                                 {
                                     <li @key="exercise.Id">
-                                        <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @exercise.RestSeconds s rest
-                                        @if (exercise.DurationSeconds is int seconds) { <span> · @seconds s</span> }
+                                        <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @settings.FormatTimer(exercise.RestSeconds) rest
+                                        @if (exercise.DurationSeconds is int seconds) { <span> · @settings.FormatTimer(seconds)</span> }
                                         @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                     </li>
                                 }
@@ -175,6 +175,7 @@
     ];
 
     private bool ready, signedIn, busy, missingProfile;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
     private string? error;
     private MemberWorkoutPlanHistoryResponse? history;
     private MemberWorkoutPlanDetailResponse? active;
@@ -198,6 +199,7 @@
             signedIn = await Api.RestoreAsync();
             if (!signedIn) return;
 
+            settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
             var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me", allowMissing: true);
             missingProfile = profile is null;
             if (missingProfile) return;

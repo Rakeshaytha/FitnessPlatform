@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.WorkoutSessions;
 using FitnessPlatform.Domain.Constants;
 using FitnessPlatform.Domain.Entities;
@@ -29,8 +30,18 @@ public static class WorkoutSessionResponseMapper
             x => x.Status ==
                  WorkoutSessionExerciseStatuses.Skipped);
 
+        var finished = exercises.Where(exercise => exercise.Status == WorkoutSessionExerciseStatuses.Completed).ToList();
+        var singleExercise = finished.Count == 1 ? finished[0] : null;
+        var exportActivity = singleExercise is null ? null : WearableExercise.Activity(singleExercise.ExerciseName,
+            singleExercise.Exercise?.ExerciseType, singleExercise.Exercise?.TrackingMode);
         return new WorkoutSessionResponse
         {
+            HealthSource = session.HealthSource,
+            HealthDistanceMeters = session.HealthDistanceMeters,
+            IncludesSyncedWorkout = exercises.Any(exercise => exercise.ImportedHealthSource is not null),
+            ExportActivity = exportActivity,
+            ExportDistanceMeters = exportActivity is not null && sets.Any(set => set.Status == WorkoutSessionSetStatuses.Completed && set.ActualDistanceMeters.HasValue)
+                ? sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed).Sum(set => set.ActualDistanceMeters) : null,
             Id = session.Id,
             ThumbnailUrl = exercises.OrderBy(item => item.ExerciseOrder).Select(item => item.Exercise?.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)),
             UserProfileId = session.UserProfileId,
@@ -157,6 +168,9 @@ public static class WorkoutSessionResponseMapper
 
             ExerciseId = exercise.ExerciseId,
             ImageUrl = exercise.Exercise?.ImageUrl,
+            ExerciseType = exercise.Exercise?.ExerciseType,
+            TrackingMode = exercise.Exercise?.TrackingMode,
+            ImportedHealthSource = exercise.ImportedHealthSource,
 
             ExerciseCode = exercise.ExerciseCode,
             ExerciseName = exercise.ExerciseName,

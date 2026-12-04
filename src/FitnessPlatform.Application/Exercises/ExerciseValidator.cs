@@ -24,13 +24,13 @@ public static class ExerciseValidator
             request.TrainingLocation.Trim().Length > 50 ||
             request.Instructions.Length > 4000 ||
             request.VideoUrl?.Length > 1000 ||
-            request.GifUrl?.Length > 1000 || request.ImageUrl?.Length > 1000)
+            request.GifUrl?.Length > 1000)
         {
             return "One or more fields exceed their maximum length.";
         }
 
         if (!string.IsNullOrWhiteSpace(request.ImageUrl) &&
-            (!Uri.TryCreate(request.ImageUrl.Trim(), UriKind.Absolute, out var image) || image.Scheme != Uri.UriSchemeHttps))
+            (PhotoReference.Display(request.ImageUrl.Trim()) is null))
         {
             return "Enter an HTTPS image URL.";
         }

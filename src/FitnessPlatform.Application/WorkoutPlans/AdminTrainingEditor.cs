@@ -77,6 +77,7 @@ public sealed class AdminTrainingEditor(IAdminTrainingStore store, ExerciseCatal
 
         var plan = new WorkoutPlan
         {
+            CoverPhoto = FitnessPlatform.Contracts.Exercises.PhotoReference.Display(request.CoverPhoto),
             Id = newPlanId,
 
             VersionNumber = 1,
@@ -125,7 +126,7 @@ public sealed class AdminTrainingEditor(IAdminTrainingStore store, ExerciseCatal
             new WorkoutPlanResponse
             {
                 Id = plan.Id,
-               Name = plan.Name,
+               Name = plan.Name,               CoverPhoto = plan.CoverPhoto,
                 Description = plan.Description,
                 GoalCode = plan.GoalCode,
                 NutritionGoal = plan.NutritionGoal,
@@ -224,6 +225,7 @@ public sealed class AdminTrainingEditor(IAdminTrainingStore store, ExerciseCatal
         }
 
         plan.Name = request.Name.Trim();
+        if (request.CoverPhoto is not null) plan.CoverPhoto = FitnessPlatform.Contracts.Exercises.PhotoReference.Display(request.CoverPhoto);
         plan.Description = request.Description?.Trim() ?? string.Empty;
         plan.GoalCode = request.GoalCode.Trim();
         if (request.NutritionGoal is not null) plan.NutritionGoal = WorkoutPlanDraft.OptionalText(request.NutritionGoal);
@@ -240,7 +242,7 @@ public sealed class AdminTrainingEditor(IAdminTrainingStore store, ExerciseCatal
         return AdminTrainingResult.Ok(new WorkoutPlanResponse
         {
             Id = plan.Id,
-            Name = plan.Name,
+            Name = plan.Name,            CoverPhoto = plan.CoverPhoto,
             Description = plan.Description,
             GoalCode = plan.GoalCode,
             NutritionGoal = plan.NutritionGoal,

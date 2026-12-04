@@ -56,7 +56,11 @@ public static class WorkoutPlanEndpoints
             CreateWorkoutPlanRequest request,
             AdminTrainingEditor training,
             CancellationToken cancellationToken) =>
-            (await training.CreateWorkoutPlanAsync(request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.CoverPhoto, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.CoverPhoto = photo;
+            return (await training.CreateWorkoutPlanAsync(request, cancellationToken)).ToHttpResult();
+        })
         .WithName("CreateWorkoutPlan");
 
         // UPDATE WORKOUT PLAN
@@ -65,7 +69,11 @@ public static class WorkoutPlanEndpoints
             UpdateWorkoutPlanRequest request,
             AdminTrainingEditor training,
             CancellationToken cancellationToken) =>
-            (await training.UpdateWorkoutPlanAsync(planId, request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.CoverPhoto, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.CoverPhoto = photo;
+            return (await training.UpdateWorkoutPlanAsync(planId, request, cancellationToken)).ToHttpResult();
+        })
         .WithName("UpdateWorkoutPlan").AddEndpointFilter<SerializableTransactionFilter>();
         // DEACTIVATE WORKOUT PLAN
         group.MapPatch("/{planId:guid}/deactivate", async (

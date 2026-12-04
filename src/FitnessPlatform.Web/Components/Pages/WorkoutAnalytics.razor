@@ -10,7 +10,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
-<PageTitle>@PageHeading | RepPath Beta 3.0</PageTitle>
+<PageTitle>@PageHeading | RepPath Beta 4.0</PageTitle>
 
 <section class="member-workspace analytics">
     @if (ProfileRecords)
@@ -186,7 +186,7 @@
                                 <div><span>Highest period</span><strong>@Format(peak.Totals, metric)</strong></div>
                             </div>
                             <div class="analytics-plot">
-                                <div class="analytics-axis" aria-hidden="true"><span>@settings.DisplayMetric(scale, metric).ToString("0.##")</span><span>@settings.DisplayMetric(scale / 2, metric).ToString("0.##")</span><span>0</span></div>
+                                <div class="analytics-axis" aria-hidden="true"><span>@settings.FormatMetric(scale, metric)</span><span>@settings.FormatMetric(scale / 2, metric)</span><span>@settings.FormatMetric(0, metric)</span></div>
                                 <div class="analytics-scroll">
                                     <ol class="analytics-columns" style="--plot-width: @(values.Count * 44)px" aria-label="@($"{Name(metric)} by {result.Interval.ToString().ToLowerInvariant()}, oldest first")">
                                         @foreach (var point in values)
@@ -407,7 +407,8 @@
         WorkoutAnalyticsMetric.PeakReps => "Most reps in a set",
         WorkoutAnalyticsMetric.Volume => $"Training volume ({settings.WeightUnit})",
         WorkoutAnalyticsMetric.PeakWeight => $"Heaviest set ({settings.WeightUnit})",
-        WorkoutAnalyticsMetric.ExerciseTime => "Recorded exercise time (sec)",
+        WorkoutAnalyticsMetric.ExerciseTime => "Recorded exercise time",
+        WorkoutAnalyticsMetric.CardioMinutes => "Cardio time",
         _ => choice.ToString()
     };
 
@@ -434,6 +435,6 @@
 
     private string Format(WorkoutAnalyticsTotals totals, WorkoutAnalyticsMetric choice) =>
         totals.Value(choice) is decimal value
-            ? $"{settings.DisplayMetric(value, choice):#,0.##}{(choice is WorkoutAnalyticsMetric.Volume or WorkoutAnalyticsMetric.PeakWeight ? $" {settings.WeightUnit}" : choice == WorkoutAnalyticsMetric.ExerciseTime ? " sec" : "")}"
+            ? settings.FormatMetric(value, choice)
             : "—";
 }

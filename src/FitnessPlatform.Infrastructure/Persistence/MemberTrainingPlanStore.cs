@@ -81,7 +81,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
                 db.MemberWorkoutPlanAssignments.Any(assignment => assignment.UserProfileId == profileId &&
                     assignment.WorkoutPlanId == item.Plan.Id &&
                     (assignment.Status == "Active" || assignment.Status == "Saved")))
-            { TrainingLocation = item.Plan.TrainingLocation }).ToListAsync(ct);
+            { TrainingLocation = item.Plan.TrainingLocation, CoverPhoto = item.Plan.CoverPhoto }).ToListAsync(ct);
         return new AdminCatalogPage<MemberPlanOption>(number, rows.Count > size, rows.Take(size).ToList());
     }
 
@@ -99,7 +99,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
             .OrderByDescending(item => item.Status == "Active").ThenBy(item => item.WorkoutPlan.Name).ThenBy(item => item.Id)
             .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status)
             {
-                ThumbnailUrl = db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
+                ThumbnailUrl = item.WorkoutPlan.CoverPhoto ?? db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
                     .SelectMany(day => day.Exercises.Where(exercise => exercise.Exercise.ImageUrl != null && exercise.Exercise.ImageUrl != "")
                         .Select(exercise => new { day.DayNumber, exercise.ExerciseOrder, exercise.Exercise.ImageUrl }))
                     .OrderBy(exercise => exercise.DayNumber).ThenBy(exercise => exercise.ExerciseOrder)

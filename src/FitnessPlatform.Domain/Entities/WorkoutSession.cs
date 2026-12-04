@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -10,6 +10,9 @@ public class WorkoutSession
 {
     // Primary identifier
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string? HealthSource { get; set; }
+    public decimal? HealthDistanceMeters { get; set; }
 
     // Member performing the workout
     public Guid UserProfileId { get; set; }

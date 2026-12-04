@@ -22,6 +22,11 @@ public sealed class WorkoutSessionExerciseResponse
 
     public string MuscleGroup { get; set; } = string.Empty;
 
+    public string? ExerciseType { get; set; }
+    public string? TrackingMode { get; set; }
+    public string? ImportedHealthSource { get; set; }
+    public string? WearableActivity => FitnessPlatform.Contracts.Exercises.WearableExercise.Activity(ExerciseName, ExerciseType, TrackingMode);
+
     public string Equipment { get; set; } = string.Empty;
 
     public string ExerciseInstructions { get; set; } = string.Empty;

@@ -13,6 +13,10 @@ public interface IWorkoutSessionChangeStore
     Task<UnfinishedWorkoutSession?> FindUnfinishedSessionAsync(Guid profileId, CancellationToken cancellationToken);
     Task<WorkoutSession?> ReadActiveSessionAsync(Guid profileId, CancellationToken cancellationToken);
     Task<WorkoutSession?> ReadOwnedSessionAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken);
+    Task<bool> HasMatchingHealthWorkoutAsync(Guid profileId, string activity, DateTime startUtc, DateTime endUtc,
+        CancellationToken ct) => Task.FromResult(false);
+    Task<List<SyncedWorkoutOption>> ReadUnusedHealthWorkoutsAsync(Guid profileId, DateOnly date, string activity, CancellationToken ct);
+    Task<WorkoutSessionExercise?> FindLinkedHealthExerciseAsync(Guid importedWorkoutId, CancellationToken ct);
     Task AddSessionAsync(WorkoutSession session, CancellationToken cancellationToken);
     Task<(int Total, List<WorkoutSession> Sessions)> ReadHistoryAsync(Guid profileId, WorkoutSessionHistoryRequest request,
         CancellationToken cancellationToken);

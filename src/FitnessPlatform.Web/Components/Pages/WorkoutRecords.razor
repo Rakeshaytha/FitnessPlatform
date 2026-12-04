@@ -5,7 +5,7 @@
 @inject MemberWorkoutApi Api
 
 
-<PageTitle>Member Workout Stats | RepPath Beta 3.0</PageTitle>
+<PageTitle>Member Workout Stats | RepPath Beta 4.0</PageTitle>
 <section class="records member-workspace">
     <h1 class="member-page-title">My profile</h1>
     <MemberSectionNav Current="stats" Profile="true" />
@@ -55,7 +55,7 @@
                 <dl class="record-metrics member-stat-grid">
                     @if (result.MaxWeightKg is decimal weight)
                     {
-                        <div><dt>Heaviest set</dt><dd>@weight.ToString("0.###") kg</dd></div>
+                        <div><dt>Heaviest set</dt><dd>@settings.FormatWeight(weight)</dd></div>
                     }
                     @if (result.MaxReps is int reps)
                     {
@@ -63,11 +63,11 @@
                     }
                     @if (result.MaxSetVolumeKg is decimal volume)
                     {
-                        <div><dt>Highest set volume</dt><dd>@volume.ToString("0.###") kg</dd></div>
+                        <div><dt>Highest set volume</dt><dd>@settings.FormatWeight(volume)</dd></div>
                     }
                     @if (result.MaxDurationSeconds is int duration)
                     {
-                        <div><dt>Longest set</dt><dd>@duration s</dd></div>
+                        <div><dt>Longest set</dt><dd>@settings.FormatTimer(duration)</dd></div>
                     }
                     @if (result.MaxDistanceMeters is decimal distance)
                     {
@@ -89,7 +89,7 @@
                     {
                         <p><strong>@RecommendationLabel(advice.Recommendation)</strong></p>
                         <dl class="record-metrics member-stat-grid">
-                            <div><dt>Baseline weight</dt><dd>@advice.BaselineWeightKg.ToString("0.###") kg</dd></div>
+                            <div><dt>Baseline weight</dt><dd>@settings.FormatWeight(advice.BaselineWeightKg)</dd></div>
                             <div><dt>Recorded working sets</dt><dd>@advice.RecordedWorkingSets</dd></div>
                             <div><dt>Plan target</dt><dd>@advice.PlannedSets sets of @advice.PlannedReps reps</dd></div>
                         </dl>
@@ -115,6 +115,7 @@
 @code {
     private const string Sessions = "api/member/workout-sessions";
     private bool ready;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
     private bool signedIn;
     private bool busy;
     private Guid exerciseId;
@@ -138,6 +139,7 @@
         signedIn = await Api.RestoreAsync();
         if (!signedIn) return;
 
+        settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
         exercises = await Api.SendAsync<List<WorkoutPersonalRecordExerciseResponse>>(
             HttpMethod.Get, Sessions + "/personal-records/exercises");
         if (exercises is { Count: > 0 })

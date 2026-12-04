@@ -211,7 +211,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(x => x.WeightKg)
                 .HasPrecision(5, 2);
 
-            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+            entity.Property(x => x.ImageUrl).HasColumnType("nvarchar(max)");
 
             entity.Property(x => x.PlanningAllergies).HasMaxLength(1000);
             entity.Property(x => x.PlanningInjuries).HasMaxLength(1000);
@@ -335,13 +335,14 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
                 .HasMaxLength(1000);
 
             entity.Property(x => x.ExerciseType).HasMaxLength(100);
+            entity.Property(x => x.TrackingMode).HasMaxLength(32);
             entity.Property(x => x.ExerciseSubcategory).HasMaxLength(100);
             entity.Property(x => x.PrimaryMuscles).HasMaxLength(250);
             entity.Property(x => x.SecondaryMuscles).HasMaxLength(250);
             entity.Property(x => x.MovementPattern).HasMaxLength(100);
             entity.Property(x => x.DefaultReps).HasMaxLength(50);
             entity.Property(x => x.MetValue).HasPrecision(5, 2);
-            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+            entity.Property(x => x.ImageUrl).HasColumnType("nvarchar(max)");
 
             entity.Property(x => x.GifUrl)
                 .HasMaxLength(1000);
@@ -626,6 +627,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<WorkoutSession>(entity =>
         {
             entity.ToTable("WorkoutSessions");
+            entity.Property(item => item.HealthDistanceMeters).HasPrecision(12, 2);
 
             entity.HasKey(x => x.Id);
 
@@ -802,6 +804,8 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<WorkoutSessionExercise>(entity =>
         {
             entity.ToTable("WorkoutSessionExercises");
+            entity.Property(item => item.ImportedHealthSource).HasMaxLength(32);
+            entity.HasIndex(item => item.ImportedWorkoutId).IsUnique().HasFilter("[ImportedWorkoutId] IS NOT NULL");
 
             entity.HasKey(x => x.Id);
 

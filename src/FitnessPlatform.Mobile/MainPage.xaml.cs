@@ -6,7 +6,44 @@ public partial class MainPage : ContentPage
     private readonly MemberAuthApi auth = new();
     private bool signingIn;
 
-    public MainPage() => InitializeComponent();
+    public MainPage()
+    {
+        InitializeComponent();
+        FilledControl.RemoveUnderline(EmailEntry);
+        FilledControl.RemoveUnderline(PasswordEntry);
+        FilledControl.HighlightFocus(EmailEntry, EmailSurface);
+        FilledControl.HighlightFocus(PasswordEntry, PasswordSurface);
+    }
+
+    private void OnEmailCompleted(object? sender, EventArgs e) => PasswordEntry.Focus();
+
+    private void OnMessageChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == Label.TextProperty.PropertyName && sender is Label label)
+            label.IsVisible = !string.IsNullOrWhiteSpace(label.Text);
+    }
+
+    private void OnPasswordVisibilityClicked(object? sender, EventArgs e)
+    {
+        if (!signingIn)
+            SetPasswordVisibility(PasswordEntry.IsPassword);
+    }
+
+    protected override void OnDisappearing()
+    {
+        SetPasswordVisibility(false);
+        base.OnDisappearing();
+    }
+
+    private void SetPasswordVisibility(bool show)
+    {
+        if (PasswordEntry.IsPassword == !show) return;
+        var cursor = PasswordEntry.CursorPosition;
+        PasswordEntry.IsPassword = !show;
+        PasswordEntry.CursorPosition = Math.Min(cursor, PasswordEntry.Text?.Length ?? 0);
+        PasswordToggle.Source = show ? "password_hide.png" : "password_show.png";
+        SemanticProperties.SetDescription(PasswordToggle, show ? "Hide password" : "Show password");
+    }
 
     private async void OnRegisterClicked(object? sender, EventArgs e) => await OpenAccountPageAsync(AccountAction.Register);
     private async void OnForgotClicked(object? sender, EventArgs e) => await OpenAccountPageAsync(AccountAction.ForgotPassword);

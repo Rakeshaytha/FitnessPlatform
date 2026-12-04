@@ -45,8 +45,12 @@ internal static class MemberPlanBuilderEndpoints
     };
 
     private static async Task<IResult> CreateAsync(CreateWorkoutPlanRequest request, HttpContext http,
-        MemberTrainingPlanService service, CancellationToken ct) =>
-        ToHttpResult(await service.CreateAsync(ReadUserId(http), request, ct));
+        MemberTrainingPlanService service, CancellationToken ct)
+    {
+        if (!PhotoUpload.TryNormalize(request.CoverPhoto, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+        request.CoverPhoto = photo;
+        return ToHttpResult(await service.CreateAsync(ReadUserId(http), request, ct));
+    }
 
     private static async Task<IResult> SelectAsync(Guid planId, SelectMemberPlanRequest request, HttpContext http,
         MemberTrainingPlanService service, CancellationToken ct) =>

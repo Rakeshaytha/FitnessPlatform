@@ -23,6 +23,7 @@ public class Exercise
     public string TrainingLocation { get; set; } = string.Empty;
 
     public string? ExerciseType { get; set; }
+    public string? TrackingMode { get; set; }
 
     public string? ExerciseSubcategory { get; set; }
 
