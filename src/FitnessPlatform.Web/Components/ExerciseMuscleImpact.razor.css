@@ -1,0 +1,8 @@
+.muscle-impact { background: #151921; color: #f8fafc; padding: 1rem; border-radius: .85rem; }
+.muscle-impact h3 { color: inherit; }
+.muscle-diagrams { display: flex; justify-content: center; gap: 1.5rem; }
+.muscle-diagrams figure { width: min(32%, 6rem); text-align: center; }
+.muscle-diagrams svg { width: 100%; }
+.primary-muscle { color: #c6f432; }
+.supporting-muscle { color: #38bdf8; }
+.muscle-chip { display: inline-block; background: #242c39; border-radius: 1rem; padding: .2rem .55rem; margin: .15rem; }

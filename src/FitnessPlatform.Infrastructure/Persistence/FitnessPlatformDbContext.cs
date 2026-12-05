@@ -344,6 +344,8 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(x => x.MetValue).HasPrecision(5, 2);
             entity.Property(x => x.ImageUrl).HasColumnType("nvarchar(max)");
 
+            entity.Property(x => x.EndImageUrl).HasColumnType("nvarchar(max)");
+
             entity.Property(x => x.GifUrl)
                 .HasMaxLength(1000);
 

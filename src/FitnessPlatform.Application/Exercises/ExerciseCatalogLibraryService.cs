@@ -97,7 +97,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         int? page,
         int? pageSize,
         CancellationToken cancellationToken,
-        string? bodyPart = null, bool wearableOnly = false)
+        string? bodyPart = null, bool wearableOnly = false, string? supportingMuscle = null)
     {
         var query = ForMember(userId);
         if (!string.IsNullOrWhiteSpace(bodyPart))
@@ -123,6 +123,14 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
 
             query = query.Where(x =>
                 x.MuscleGroup == muscleGroupText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(supportingMuscle))
+        {
+            var tag = "," + supportingMuscle.Trim().ToLowerInvariant().Replace("_", " ") + ",";
+            query = query.Where(exercise => exercise.SecondaryMuscles != null &&
+                ("," + exercise.SecondaryMuscles.ToLower().Replace("_", " ").Replace(";", ",")
+                    .Replace(", ", ",").Replace(" ,", ",").Trim() + ",").Contains(tag));
         }
 
         if (!string.IsNullOrWhiteSpace(equipment))
@@ -233,6 +241,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsFavourite = favourites.Any(item => item.ExerciseId == x.Id),
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus
@@ -274,6 +283,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsFavourite = favourites.Any(item => item.ExerciseId == x.Id),
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus

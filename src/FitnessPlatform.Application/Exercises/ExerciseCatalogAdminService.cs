@@ -40,6 +40,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus
             }), cancellationToken);
@@ -85,6 +86,9 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             VideoUrl = request.VideoUrl,
             ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim(),
             GifUrl = request.GifUrl,
+            EndImageUrl = request.EndImageUrl,
+            PrimaryMuscles = request.PrimaryMuscles?.Trim(),
+            SecondaryMuscles = request.SecondaryMuscles?.Trim(),
             IsActive = true,
             ReviewStatus = "Draft",
             CreatedAtUtc = DateTime.UtcNow,
@@ -121,6 +125,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = exercise.VideoUrl,
                 ImageUrl = exercise.ImageUrl,
                 GifUrl = exercise.GifUrl,
+                EndImageUrl = exercise.EndImageUrl,
                 IsActive = exercise.IsActive,
                 ReviewStatus = exercise.ReviewStatus
             });
@@ -185,6 +190,9 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         exercise.Instructions = request.Instructions.Trim();
         exercise.VideoUrl = request.VideoUrl;
         exercise.GifUrl = request.GifUrl;
+        if (request.EndImageUrl is not null) exercise.EndImageUrl = request.EndImageUrl;
+        if (request.PrimaryMuscles is not null) exercise.PrimaryMuscles = request.PrimaryMuscles.Trim();
+        if (request.SecondaryMuscles is not null) exercise.SecondaryMuscles = request.SecondaryMuscles.Trim();
         if (request.ImageUrl is not null)
         {
             exercise.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
@@ -220,6 +228,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             VideoUrl = exercise.VideoUrl,
             ImageUrl = exercise.ImageUrl,
             GifUrl = exercise.GifUrl,
+            EndImageUrl = exercise.EndImageUrl,
             IsActive = exercise.IsActive,
             ReviewStatus = exercise.ReviewStatus
         });
@@ -237,7 +246,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         bool? activeOnly,
         int? page,
         int? pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool summaryOnly = false)
     {
         int currentPage = page ?? 1;
         int currentPageSize = pageSize ?? 20;
@@ -325,11 +334,19 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
 
         int totalCount = await store.CountAsync(query, cancellationToken);
 
-        var exercises = await store.ListAsync(query
+        var pageQuery = query
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
             .Skip((currentPage - 1) * currentPageSize)
-            .Take(currentPageSize)
+            .Take(currentPageSize);
+        // The Back Office opens a separate detail request for media, instructions and muscle tags.
+        var exercises = summaryOnly
+            ? await store.ListAsync(pageQuery.Select(x => new ExerciseResponse
+            {
+                Id = x.Id, Code = x.Code, Name = x.Name, Equipment = x.Equipment,
+                IsActive = x.IsActive, ReviewStatus = x.ReviewStatus
+            }), cancellationToken)
+            : await store.ListAsync(pageQuery
             .Select(x => new ExerciseResponse
             {
                 Id = x.Id,
@@ -355,6 +372,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus
             }), cancellationToken);

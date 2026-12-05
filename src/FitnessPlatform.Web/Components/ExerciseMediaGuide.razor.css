@@ -1,0 +1,4 @@
+.exercise-positions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.exercise-positions figure { margin: 0; }
+.exercise-positions img { width: 100%; border-radius: .7rem; object-fit: contain; }
+.exercise-positions figcaption { margin-top: .35rem; }

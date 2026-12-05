@@ -36,8 +36,9 @@ public static class ExerciseEndpoints
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
         {
-            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo) || !PhotoUpload.TryNormalize(request.EndImageUrl, out var endPhoto)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
             request.ImageUrl = photo;
+            request.EndImageUrl = endPhoto;
             return (await catalog.CreateAsync(request, cancellationToken)).ToHttpResult();
         })
         .WithName("CreateExercise");
@@ -48,8 +49,9 @@ public static class ExerciseEndpoints
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
         {
-            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo) || !PhotoUpload.TryNormalize(request.EndImageUrl, out var endPhoto)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
             request.ImageUrl = photo;
+            request.EndImageUrl = endPhoto;
             return (await catalog.UpdateAsync(id, request, cancellationToken)).ToHttpResult();
         })
         .WithName("UpdateExercise").AddEndpointFilter<SerializableTransactionFilter>();
@@ -66,9 +68,10 @@ public static class ExerciseEndpoints
             bool? activeOnly,
             int? page,
             int? pageSize,
+            bool? summaryOnly,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.SearchAsync(muscleGroup, exerciseType, uncategorizedOnly, equipment, difficultyLevel, trainingLocation, search, reviewStatus, activeOnly, page, pageSize, cancellationToken)).ToHttpResult())
+            (await catalog.SearchAsync(muscleGroup, exerciseType, uncategorizedOnly, equipment, difficultyLevel, trainingLocation, search, reviewStatus, activeOnly, page, pageSize, cancellationToken, summaryOnly == true)).ToHttpResult())
         .WithName("GetExercises");
 
         group.MapPost("/{id:guid}/submit-review", async (

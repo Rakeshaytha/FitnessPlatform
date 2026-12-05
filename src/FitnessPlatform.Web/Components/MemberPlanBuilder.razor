@@ -61,6 +61,7 @@
                             <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="exerciseBodyPart" />
                             <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="exerciseEquipment" />
                             <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="exerciseMuscle" />
+                            <label>Supporting muscle <input class="form-control" maxlength="100" @bind="supportingMuscle" /></label>
                             <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="exerciseLocation" />
                             <label class="form-check"><input class="form-check-input" type="checkbox" @bind="exerciseFavouritesOnly" /> My favourites only</label>
                             <a href="exercises" target="_blank" rel="noopener noreferrer">Manage favourites (new tab)</a>
@@ -89,7 +90,7 @@
                                                 <span aria-hidden="true">×</span>
                                             </button>
                                         </header>
-                                        <SearchableCatalogPicker @key="(exerciseType, exerciseMuscle, exerciseLocation, exerciseFavouritesOnly, pickerRevision)"
+                                        <SearchableCatalogPicker @key="(supportingMuscle, exerciseType, exerciseMuscle, exerciseLocation, exerciseFavouritesOnly, pickerRevision)"
                                             TOption="ExerciseResponse" Label="Exercise" Placeholder="Search approved exercises"
                                             EmptyMessage="No exercises match your search and filters." SelectedName="@ExerciseName(exercise.ExerciseId)"
                                             Name="item => item.Name" Detail="ExerciseChoiceDetail" Thumbnail="item => ExerciseMediaGuide.MediaUrl(item.ImageUrl)" Lookup="FindExercisesAsync"
@@ -555,12 +556,13 @@
         AddDay();
     }
 
-    private bool HasExerciseFilters => exerciseFavouritesOnly || exerciseMuscle.Length > 0 ||
+    private string supportingMuscle = "";
+    private bool HasExerciseFilters => supportingMuscle.Length > 0 || exerciseFavouritesOnly || exerciseMuscle.Length > 0 ||
         exerciseType.Length > 0 || exerciseLocation.Length > 0 || exerciseBodyPart.Length > 0 || exerciseEquipment.Length > 0;
 
     private void ClearExerciseFilters()
     {
-        exerciseMuscle = exerciseLocation = exerciseType = exerciseBodyPart = exerciseEquipment = "";
+        supportingMuscle = exerciseMuscle = exerciseLocation = exerciseType = exerciseBodyPart = exerciseEquipment = "";
         exerciseFavouritesOnly = false;
     }
 
@@ -568,7 +570,7 @@
         await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
             $"api/exercise-library?page=1&pageSize=25&favouritesFirst=true" +
             new ExerciseDiscoveryQuery(term, exerciseLocation, exerciseBodyPart, exerciseMuscle, exerciseType,
-                exerciseEquipment, exerciseFavouritesOnly).ToQueryString()) ?? [];
+                exerciseEquipment, exerciseFavouritesOnly, SupportingMuscle: supportingMuscle).ToQueryString()) ?? [];
 
     private static string ExerciseChoiceDetail(ExerciseResponse item) =>
         string.Join(" · ", new[] { item.IsFavourite ? "Favourite" : "", item.MuscleGroup, item.Equipment }

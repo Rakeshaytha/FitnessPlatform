@@ -7,8 +7,20 @@ public static class PhotoReference
 
     public static bool IsUpload(string? value) => value?.StartsWith("data:image/", StringComparison.Ordinal) == true;
 
+    public const string CatalogDirectory = "/exercise-media/";
+
+    public static bool IsCatalogAsset(string? value)
+    {
+        if (value?.StartsWith(CatalogDirectory, StringComparison.Ordinal) != true) return false;
+        var name = value[CatalogDirectory.Length..];
+        var dot = name.LastIndexOf('.');
+        return dot is > 0 and <= 120 && name[dot..] is ".jpg" or ".gif" &&
+            name[..dot].All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+    }
+
     public static string? Display(string? value)
     {
+        if (IsCatalogAsset(value)) return value;
         if (value?.StartsWith(JpegPrefix, StringComparison.Ordinal) == true && value.Length <= 256_000)
             return value;
         return value is { Length: <= 1000 } &&

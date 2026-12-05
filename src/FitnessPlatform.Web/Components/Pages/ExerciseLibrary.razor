@@ -77,6 +77,7 @@
                 <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="bodyPart" />
                 <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
                 <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
+                <label>Supporting muscle <input class="form-control" maxlength="100" @bind="supportingMuscle" /></label>
                 <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
                 <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
@@ -149,31 +150,16 @@
                                     <p>@exercise.Description</p>
                                 </section>
                             }
-                            @if (exercise.PrimaryMuscles is not null || exercise.SecondaryMuscles is not null || exercise.MovementPattern is not null)
-                            {
-                                <details class="exercise-content-card exercise-content-training">
-                                    <summary>Training details</summary>
-                                    @if (exercise.PrimaryMuscles is not null) { <p><strong>Primary muscles</strong> · @exercise.PrimaryMuscles.Replace('_', ' ')</p> }
-                                    @if (exercise.SecondaryMuscles is not null) { <p><strong>Secondary muscles</strong> · @exercise.SecondaryMuscles.Replace('_', ' ')</p> }
-                                    @if (exercise.MovementPattern is not null) { <p><strong>Movement</strong> · @exercise.MovementPattern.Replace('_', ' ')</p> }
-                                </details>
-                            }
-                            @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is not null ||
-                                ExerciseMediaGuide.MediaUrl(exercise.GifUrl) is not null ||
-                                ExerciseMediaGuide.MediaUrl(exercise.VideoUrl) is not null)
-                            {
-                                <details class="exercise-content-card exercise-content-guide">
-                                    <summary>Visual guide</summary>
-                                    <ExerciseMediaGuide Exercise="exercise" />
-                                </details>
-                            }
-                            @if (!string.IsNullOrWhiteSpace(exercise.Instructions))
-                            {
-                                <details class="exercise-content-card exercise-content-instructions">
-                                    <summary>Exercise instructions</summary>
+                            <details class="exercise-content-card exercise-content-guide">
+                                <summary>Form guide and muscles</summary>
+                                <ExerciseMediaGuide Exercise="exercise" />
+                                <ExerciseMuscleImpact Exercise="exercise" />
+                                @if (!string.IsNullOrWhiteSpace(exercise.Instructions))
+                                {
+                                    <h3>Instructions</h3>
                                     <div class="exercise-content-body"><ExerciseInstructionContent Value="@exercise.Instructions" /></div>
-                                </details>
-                            }
+                                }
+                            </details>
                         </article>
                         }
                     }
@@ -198,6 +184,7 @@
     private bool ready, signedIn, busy, favouritesOnly, hasNext;
     private int page = 1;
     private string? error, search;
+    private string supportingMuscle = "";
     private string muscle = "", exerciseType = "", equipment = "", difficulty = "", location = "";
     private string appliedQuery = "";
     private string bodyPart = "";
@@ -292,7 +279,7 @@
         wearableOnly = args.Value is true;
         if (!browsing)
         {
-            search = bodyPart = muscle = exerciseType = equipment = difficulty = location = "";
+            search = bodyPart = supportingMuscle = muscle = exerciseType = equipment = difficulty = location = "";
             favouritesOnly = false;
             browsing = true;
         }
@@ -300,7 +287,7 @@
     }
 
     private Task SearchAsync() => RunAsync(() => LoadAsync(1, new ExerciseDiscoveryQuery(
-        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty, wearableOnly).ToQueryString()));
+        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty, wearableOnly, supportingMuscle).ToQueryString()));
 
     private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 

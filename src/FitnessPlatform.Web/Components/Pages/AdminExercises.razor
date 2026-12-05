@@ -62,9 +62,12 @@
                 <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
                 <ExerciseCategorySelect Label="Training location" Required="true" Options="@filterOptions.TrainingLocations" StandardOptions="@TrainingLocations" @bind-Value="edit.TrainingLocation" />
-                <PhotoUploadField Label="Exercise photo" @bind-Value="edit.ImageUrl" />
+                <PhotoUploadField Label="Start position photo" @bind-Value="edit.ImageUrl" />
+                <PhotoUploadField Label="End position photo" @bind-Value="edit.EndImageUrl" />
+                <label>Primary muscles (comma separated)<input class="form-control" maxlength="250" @bind="edit.PrimaryMuscles" /></label>
+                <label>Supporting muscles (comma separated)<input class="form-control" maxlength="250" @bind="edit.SecondaryMuscles" /></label>
                 <label>Short video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
-                <label>GIF URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
+                <label>GIF URL or catalog path<input class="form-control" type="text" maxlength="1000" @bind="edit.GifUrl" /></label>
             <label class="wide">Description <textarea class="form-control" required maxlength="2000" @bind="edit.Description"></textarea></label>
             <ExerciseInstructionEditor @bind-Value="edit.Instructions" />
             <div class="admin-actions wide">
@@ -107,6 +110,7 @@
         }
         <h4>Visual guide</h4>
         <ExerciseMediaGuide @key="item.Id" Exercise="item" />
+        <ExerciseMuscleImpact Exercise="item" />
         <h4>Instructions</h4>
         <section class="admin-card admin-instruction-panel"><ExerciseInstructionContent Value="@item.Instructions" /></section>
         <div class="admin-actions">
@@ -245,7 +249,7 @@
 
     private async Task LoadAsync(int page)
     {
-        results = await GetAsync<PagedExerciseResponse>($"{Route}?page={page}&pageSize=20{query}{(PendingOnly ? "&reviewStatus=In%20Review&activeOnly=true" : "")}");
+        results = await GetAsync<PagedExerciseResponse>($"{Route}?page={page}&pageSize=20&summaryOnly=true{query}{(PendingOnly ? "&reviewStatus=In%20Review&activeOnly=true" : "")}");
         checkedIds.Clear();
     }
 
@@ -263,7 +267,8 @@
         {
             Code = item.Code, Name = item.Name, Description = item.Description, ExerciseType = item.ExerciseType, MuscleGroup = item.MuscleGroup,
             Equipment = item.Equipment, DifficultyLevel = item.DifficultyLevel, TrainingLocation = item.TrainingLocation,
-            Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
+            Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", EndImageUrl = item.EndImageUrl ?? "",
+            PrimaryMuscles = item.PrimaryMuscles ?? "", SecondaryMuscles = item.SecondaryMuscles ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
         };
     }
 

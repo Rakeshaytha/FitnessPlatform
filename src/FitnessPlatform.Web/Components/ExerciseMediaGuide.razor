@@ -1,12 +1,12 @@
 @using FitnessPlatform.Contracts.Exercises
 
-@if (ShowPlaceholders || ImageSource is not null || GifSource is not null || VideoSource is not null)
+@if (ShowPlaceholders || ImageSource is not null || EndImageSource is not null || GifSource is not null || VideoSource is not null)
 {
     <section class="exercise-media @(ShowPlaceholders ? "exercise-media-preview" : "")" aria-label="Exercise visual guide">
         <div class="admin-actions" aria-label="Guide format">
-            @if (ShowPlaceholders || ImageSource is not null)
+            @if (ShowPlaceholders || ImageSource is not null || EndImageSource is not null)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(ImageSource is null)" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Image</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(ImageSource is null && EndImageSource is null)" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Positions</button>
             }
             @if (ShowPlaceholders || GifSource is not null)
             {
@@ -30,9 +30,18 @@
         {
             <img src="@gif" alt="@($"{Exercise.Name} animated demonstration")" loading="lazy" referrerpolicy="no-referrer" />
         }
-        else if (ImageSource is { } image)
+        else if (ImageSource is not null || EndImageSource is not null)
         {
-            <img src="@image" alt="@($"{Exercise.Name} demonstration")" loading="lazy" referrerpolicy="no-referrer" />
+            <div class="exercise-positions">
+                @if (ImageSource is { } image)
+                {
+                    <figure><img src="@image" alt="@($"{Exercise.Name} start position")" loading="lazy" /><figcaption>Start position</figcaption></figure>
+                }
+                @if (EndImageSource is { } end)
+                {
+                    <figure><img src="@end" alt="@($"{Exercise.Name} end position")" loading="lazy" /><figcaption>End position</figcaption></figure>
+                }
+            </div>
         }
         else if (ShowPlaceholders && GifSource is null && VideoSource is null)
         {
@@ -54,9 +63,10 @@ else
     [Parameter] public bool ShowPlaceholders { get; set; }
     private string? selected;
     private string? ImageSource => MediaUrl(Exercise.ImageUrl);
+    private string? EndImageSource => MediaUrl(Exercise.EndImageUrl);
     private string? GifSource => MediaUrl(Exercise.GifUrl);
     private string? VideoSource => MediaUrl(Exercise.VideoUrl);
-    private string? Active => selected ?? (ImageSource is not null ? "image" : null);
+    private string? Active => selected ?? (ImageSource is not null || EndImageSource is not null ? "image" : null);
 
     internal static string? MediaUrl(string? value) => FitnessPlatform.Contracts.Exercises.PhotoReference.Display(value);
 }

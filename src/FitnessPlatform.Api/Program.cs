@@ -255,6 +255,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 
 // Role-based Authorization
+app.UseStaticFiles();
 app.UseAuthorization();
 app.UseRateLimiter();
 

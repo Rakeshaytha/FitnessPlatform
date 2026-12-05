@@ -51,6 +51,7 @@ public class ExerciseResponse
     public string? GifUrl { get; set; }
 
     public string? ImageUrl { get; set; }
+    public string? EndImageUrl { get; set; }
 
     public bool IsFavourite { get; set; }
 

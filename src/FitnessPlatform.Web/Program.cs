@@ -39,6 +39,15 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapGet("/exercise-media/{file}", async (string file, IHttpClientFactory clients, CancellationToken ct) =>
+{
+    var path = FitnessPlatform.Contracts.Exercises.PhotoReference.CatalogDirectory + file;
+    if (!FitnessPlatform.Contracts.Exercises.PhotoReference.IsCatalogAsset(path)) return Results.NotFound();
+    using var response = await clients.CreateClient("MemberWorkout").GetAsync(path, ct);
+    if (!response.IsSuccessStatusCode) return Results.NotFound();
+    var content = await response.Content.ReadAsByteArrayAsync(ct);
+    return Results.File(content, file.EndsWith(".gif", StringComparison.Ordinal) ? "image/gif" : "image/jpeg");
+});
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

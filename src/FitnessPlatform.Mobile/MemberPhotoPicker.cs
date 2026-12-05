@@ -50,7 +50,15 @@ internal sealed class MemberPhotoPicker : VerticalStackLayout
             }
             catch (FormatException) { return null; }
         }
-        return PhotoReference.Display(photo) is { } url ? ImageSource.FromUri(new Uri(url)) : null;
+        return ResolveMediaUri(photo) is { } uri ? ImageSource.FromUri(uri) : null;
+    }
+
+    internal static Uri? ResolveMediaUri(string? photo)
+    {
+        if (PhotoReference.IsCatalogAsset(photo) && RepPathApi.Client.BaseAddress is { } api)
+            return new Uri(api, photo);
+        return Uri.TryCreate(PhotoReference.Display(photo), UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps
+            ? url : null;
     }
 
     private async Task PickAsync(bool capture)

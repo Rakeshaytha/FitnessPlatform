@@ -22,6 +22,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private readonly Picker type = new() { Title = "Workout type" };
     private readonly Picker equipment = new() { Title = "Equipment" };
     private readonly Switch favourites = new();
+    private readonly Entry supportingMuscle = new() { Placeholder = "For example, Core or Triceps", MaxLength = 100 };
     private readonly Switch wearableOnly = new();
     private readonly Picker grouping = new()
     {
@@ -36,7 +37,8 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private int revision;
     private bool ShowSubGroupGrid => Selection(type) is null && Selection(muscle) is null &&
         Selection(bodyPart) is null && Selection(location) is null && Selection(equipment) is null &&
-        !favourites.IsToggled && !wearableOnly.IsToggled && string.IsNullOrWhiteSpace(search.Text);
+        !favourites.IsToggled && !wearableOnly.IsToggled && string.IsNullOrWhiteSpace(search.Text) &&
+        string.IsNullOrWhiteSpace(supportingMuscle.Text);
     private bool ready;
 
     public ExerciseLibraryPage(MemberTrainingApi api, Action<ExerciseResponse>? choose = null, string? initialMuscle = null, string? initialType = null, bool initialWearableOnly = false)
@@ -58,7 +60,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         })), WearableFilter()));
         categoryBar = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = chipRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Never };
         Body.Add(categoryBar);
-        filters.Add(Card(Field("Training location", location), Field("Body part", bodyPart), Field("Muscle group", muscle),
+        filters.Add(Card(Field("Training location", location), Field("Body part", bodyPart), Field("Muscle group", muscle), Field("Supporting muscle", supportingMuscle),
             Field("Workout type", type), Field("Equipment", equipment), Field("Group by", grouping),
             WorkoutIcon.Header(Text("Favourites only"), favourites)));
         Body.Add(filters);
@@ -81,6 +83,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                 await SearchAsync();
             };
         favourites.Toggled += async (_, _) => await SearchAsync();
+        supportingMuscle.TextChanged += async (_, _) => await SearchAsync(debounce: true);
         wearableOnly.Toggled += async (_, _) => await SearchAsync();
         grouping.SelectedIndexChanged += async (_, _) =>
         {
@@ -194,7 +197,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         status.Text = "Searching…";
         return LoadAsync(1, new ExerciseDiscoveryQuery(search.Text, Selection(location), Selection(bodyPart),
             Selection(muscle), Selection(type), Selection(equipment), favourites.IsToggled,
-            WearableOnly: wearableOnly.IsToggled), debounce);
+            WearableOnly: wearableOnly.IsToggled, SupportingMuscle: supportingMuscle.Text), debounce);
     }
 
     private Picker GroupPicker => grouping.SelectedIndex switch
@@ -372,16 +375,13 @@ internal sealed class LibraryExercisePage : KineticLogPage
             WorkoutIcon.Describe(favourite, exercise.IsFavourite ? "Remove from favourites" : "Add to favourites");
         }, "Could not update favourites. Try again."));
         var details = new VerticalStackLayout { Spacing = 10, IsVisible = false };
-        if (MemberPhotoPicker.PhotoSource(exercise.ImageUrl) is { } image)
-            details.Add(new Image { Source = image, HeightRequest = 158, Aspect = Aspect.AspectFit });
-        if (!string.IsNullOrWhiteSpace(exercise.Instructions))
-            details.Add(Text(exercise.Instructions));
+        details.Add(new ExerciseFormGuide(exercise, this));
         if (exercise.WearableActivity is not null)
             details.Add(Text("Wearable sync · Import this activity from Connected workouts."));
         details.Add(WorkoutIcon.Header(Text("Favourites"), favourite));
         details.Add(new ExerciseProgressSection(api, exercise.Id, settings, kinetic: true));
 
-        var toggle = WorkoutIcon.Create("⋯", "Exercise details", () =>
+        var toggle = WorkoutIcon.Create("ⓘ", "Exercise form guide and details", () =>
         {
             details.IsVisible = !details.IsVisible;
             return Task.CompletedTask;

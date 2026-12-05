@@ -30,4 +30,7 @@ public class SaveExerciseRequest
     public string? GifUrl { get; set; }
 
     public string? ImageUrl { get; set; }
+    public string? PrimaryMuscles { get; set; }
+    public string? SecondaryMuscles { get; set; }
+    public string? EndImageUrl { get; set; }
 }
