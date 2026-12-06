@@ -11,6 +11,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     private readonly Guid assignmentId;
     private readonly Guid dayId;
     private WorkoutSessionDetailResponse? workout;
+    private bool choosingExit;
     private MemberAppSettings settings = new();
     private readonly WorkoutRestCountdown rest = new();
     private readonly Dictionary<Guid, ExerciseElapsedClock> exerciseClocks = new();
@@ -46,6 +47,46 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     {
         rest.Stop();
         base.OnDisappearing();
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (workout?.Session.Status is "InProgress" or "Paused")
+        {
+            _ = ChooseExitAsync();
+            return true;
+        }
+
+        return base.OnBackButtonPressed();
+    }
+
+    private async Task ChooseExitAsync()
+    {
+        if (choosingExit || workout?.Session.Status is not ("InProgress" or "Paused"))
+            return;
+
+        choosingExit = true;
+        try
+        {
+            var choice = await DisplayActionSheetAsync("Leave workout?", "Keep logging", "Discard workout", "Save draft and exit");
+            if (choice == "Save draft and exit")
+            {
+                if (workout.Session.Status == "Paused")
+                    await Navigation.PopAsync();
+                else
+                    await ChangeAsync("pause", exitAfter: true);
+            }
+            else if (choice == "Discard workout" &&
+                await DisplayAlertAsync("Discard workout?", "This workout will be cancelled and cannot be resumed.",
+                    "Discard workout", "Keep workout"))
+            {
+                await ChangeAsync("cancel", exitAfter: true);
+            }
+        }
+        finally
+        {
+            choosingExit = false;
+        }
     }
 
     private Task OpenAsync() => RunAsync(async () =>
@@ -105,6 +146,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
         if (session.Status == "Paused")
         {
             Results.Add(WorkoutIcon.Header(Text("Resume workout"), WorkoutIcon.Create("▶", "Resume workout", () => ChangeAsync("resume"), primary: true)));
+            Results.Add(TextAction("Leave workout", ChooseExitAsync));
             StyleLog(Results);
             return;
         }
@@ -127,13 +169,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
 
         Results.Add(WorkoutIcon.Header(Text("Workout options"),
             WorkoutIcon.Create("Ⅱ", "Pause workout", () => ChangeAsync("pause")),
-            WorkoutIcon.Create("⋯", "More workout options", async () =>
-            {
-                var choice = await DisplayActionSheetAsync("Workout options", "Back", null, "Cancel workout");
-                if (choice == "Cancel workout" &&
-                    await DisplayAlertAsync("Cancel workout?", "The session will be marked as cancelled.", "Cancel workout", "Keep workout"))
-                    await ChangeAsync("cancel");
-            })));
+            WorkoutIcon.Create("⋯", "Leave workout", ChooseExitAsync)));
         StyleLog(Results);
     }
 
@@ -187,7 +223,9 @@ internal sealed class PlanWorkoutPage : KineticLogPage
         }
 
         if (exercise.Status == "Pending" && !exerciseRunning)
-            body.Add(WorkoutIcon.Header(Text("Start exercise"), WorkoutIcon.Create("▶", "Start exercise", () => ChangeAsync($"{path}/start"), primary: true)));
+            body.Add(WorkoutIcon.Header(Text("Start exercise"),
+                WorkoutIcon.Create("▶", "Start exercise", () => ChangeAsync($"{path}/start"), primary: true),
+                WorkoutIcon.Create("⇄", "Find exercise substitute", () => ChooseSubstitutionAsync(exercise.Id))));
 
         if (exercise.Status == "InProgress")
         {
@@ -290,12 +328,57 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     private string SessionPath => $"{MemberTrainingApi.SessionsPath}/{workout!.Session.Id}";
     private string Version => workout!.Session.RowVersion;
 
-    private Task ChangeAsync(string action) => RunAsync(async () =>
+    private Task ChooseSubstitutionAsync(Guid exerciseId) => RunAsync(async () =>
+    {
+        var path = $"{SessionPath}/exercises/{exerciseId}/substitutions";
+        var master = await api.GetAsync<WorkoutSubstitutionMaster>($"{path}?master=true");
+        if (string.IsNullOrWhiteSpace(master.MovementPattern))
+        {
+            await DisplayAlertAsync("No compatible substitutes", "This exercise has no movement pattern in the catalog.", "OK");
+            return;
+        }
+
+        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (master.Equipment.Count > 0)
+        {
+            while (true)
+            {
+                var options = master.Equipment.Select(item => selected.Contains(item) ? $"✓ {item}" : item).ToArray();
+                var pick = await DisplayActionSheetAsync($"Available equipment · {master.MovementPattern}", "Keep exercise",
+                    null, ["Find substitutes", .. options]);
+                if (pick == "Find substitutes") break;
+                var optionIndex = Array.IndexOf(options, pick);
+                if (optionIndex < 0) return;
+                var item = master.Equipment[optionIndex];
+                if (!selected.Remove(item)) selected.Add(item);
+            }
+        }
+
+        var equipment = selected.ToArray();
+        var query = string.Join("&", equipment.Select(item => $"equipment={Uri.EscapeDataString(item)}"));
+        var choices = await api.GetAsync<List<GymExerciseOption>>(query.Length == 0 ? path : $"{path}?{query}");
+        if (choices.Count == 0)
+        {
+            await DisplayAlertAsync("No compatible substitutes", "Try another equipment selection.", "OK");
+            return;
+        }
+
+        var labels = choices.Select((option, index) => $"{index + 1}. {option.Name}").ToArray();
+        var choice = await DisplayActionSheetAsync("Replace this exercise for this workout", "Keep exercise", null, labels);
+        var index = Array.IndexOf(labels, choice);
+        if (index < 0) return;
+
+        Show(await api.PostAsync<WorkoutSessionDetailResponse>(path,
+            new ApplyWorkoutSubstitutionRequest(choices[index].Id, Version, equipment)));
+    }, "Could not substitute the exercise. Reload the workout and try again.");
+
+    private Task ChangeAsync(string action, bool exitAfter = false) => RunAsync(async () =>
     {
         var updated = await api.PostAsync<WorkoutSessionDetailResponse>($"{SessionPath}/{action}",
             new WorkoutSessionConcurrencyRequest { RowVersion = Version });
         Show(updated);
         if (action == "complete") await api.HealthWorkoutSync.ExportAfterCompletionAsync(updated.Session);
+        if (exitAfter) await Navigation.PopAsync();
     }, "Could not update the workout. Reload it and try again.");
 
     private Task UpdateSetAsync(Guid exerciseId, WorkoutSessionSetResponse set, LoggedExerciseSet values) => RunAsync(async () =>

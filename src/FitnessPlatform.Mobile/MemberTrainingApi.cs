@@ -2,6 +2,7 @@ using System.Net;
 using FitnessPlatform.Contracts.Profiles;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Contracts.WorkoutPlans;
 
@@ -12,7 +13,84 @@ internal sealed class MemberTrainingApi(string accessToken)
     internal const string PlansPath = "api/member/workout-plans";
     internal const string SessionsPath = "api/member/workout-sessions";
 
+    private const string PlanningIntakePath = "api/member/planning-intake/";
+    private readonly SemaphoreSlim planningIntakeLock = new(1);
+    private readonly string planningIntakeStorageKey = PlanningIntakeStorageKey(accessToken);
+    private MemberPlanningIntake? pendingPlanningIntake;
+    private bool planningIntakeLoaded;
     private MemberAppSettings? lastSettings;
+
+    public async Task<bool> SavePlanningIntakeAsync(MemberPlanningIntake intake)
+    {
+        await planningIntakeLock.WaitAsync();
+        try
+        {
+            await SecureStorage.Default.SetAsync(planningIntakeStorageKey, JsonSerializer.Serialize(intake));
+            pendingPlanningIntake = intake;
+            planningIntakeLoaded = true;
+            return await TrySyncPlanningIntakeAsync();
+        }
+        finally
+        {
+            planningIntakeLock.Release();
+        }
+    }
+
+    public async Task<MemberPlanningIntake> ReadPlanningIntakeAsync()
+    {
+        await planningIntakeLock.WaitAsync();
+        try
+        {
+            if (!await TrySyncPlanningIntakeAsync() && pendingPlanningIntake is { } pending)
+                return pending;
+
+            return await ReadAsync<MemberPlanningIntake>(await SendCoreAsync(HttpMethod.Get, PlanningIntakePath));
+        }
+        finally
+        {
+            planningIntakeLock.Release();
+        }
+    }
+
+    // The caller holds planningIntakeLock so a newer submission cannot be cleared by an older request.
+    private async Task<bool> TrySyncPlanningIntakeAsync()
+    {
+        if (!planningIntakeLoaded)
+        {
+            var saved = await SecureStorage.Default.GetAsync(planningIntakeStorageKey);
+            pendingPlanningIntake = saved is null ? null : JsonSerializer.Deserialize<MemberPlanningIntake>(saved);
+            planningIntakeLoaded = true;
+        }
+
+        if (pendingPlanningIntake is not { } intake)
+            return true;
+
+        try
+        {
+            using var response = await SendCoreAsync(HttpMethod.Put, PlanningIntakePath + "?preserveGym=true", intake);
+            SecureStorage.Default.Remove(planningIntakeStorageKey);
+            pendingPlanningIntake = null;
+            return true;
+        }
+        catch (HttpRequestException error) when (error.StatusCode is null || (int)error.StatusCode.Value >= 500)
+        {
+            return false;
+        }
+        catch (TaskCanceledException)
+        {
+            return false;
+        }
+    }
+    private static string PlanningIntakeStorageKey(string token)
+    {
+        // The subject partitions local storage. The server still validates the token on every request.
+        var payload = token.Split('.')[1].Replace('-', '+').Replace('_', '/');
+        payload = payload.PadRight((payload.Length + 3) / 4 * 4, '=');
+        using var claims = JsonDocument.Parse(Convert.FromBase64String(payload));
+        var memberId = claims.RootElement.GetProperty("sub").GetGuid();
+        return $"reppath-pending-planning-intake-{memberId:D}";
+    }
+
     private MobileHealthWorkoutSync? healthWorkoutSync;
     internal MobileHealthWorkoutSync HealthWorkoutSync => healthWorkoutSync ??= new(this);
 
@@ -83,6 +161,31 @@ internal sealed class MemberTrainingApi(string accessToken)
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+    {
+        await planningIntakeLock.WaitAsync();
+        try
+        {
+            if (!await TrySyncPlanningIntakeAsync() && IsPlanningRequest(path, method))
+                throw new WorkoutRequestException(
+                    "Planning is paused until your safety information syncs.", HttpStatusCode.ServiceUnavailable);
+        }
+        finally
+        {
+            planningIntakeLock.Release();
+        }
+
+        return await SendCoreAsync(method, path, body);
+    }
+
+    private static bool IsPlanningRequest(string path, HttpMethod method) =>
+        path.StartsWith("api/member/planning-suggestions", StringComparison.Ordinal) ||
+        path.StartsWith("api/member/nutrition/samples", StringComparison.Ordinal) ||
+        (method == HttpMethod.Post &&
+            (path.StartsWith(PlansPath + "/", StringComparison.Ordinal) ||
+             path.StartsWith("api/member/nutrition/drafts", StringComparison.Ordinal) ||
+             path.StartsWith("api/member/trainer-plan-requests", StringComparison.Ordinal)));
+
+    private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string path, object? body = null)
     {
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

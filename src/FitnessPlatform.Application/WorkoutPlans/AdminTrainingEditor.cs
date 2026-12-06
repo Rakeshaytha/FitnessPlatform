@@ -224,6 +224,14 @@ public sealed class AdminTrainingEditor(IAdminTrainingStore store, ExerciseCatal
             });
         }
 
+        if (request.ExpectedRevision is long revision && revision != plan.UpdatedAtUtc.Ticks)
+        {
+            return AdminTrainingResult.Conflict(new
+            {
+                Error = "This draft changed after you opened it. Reload the plan before saving again."
+            });
+        }
+
         plan.Name = request.Name.Trim();
         if (request.CoverPhoto is not null) plan.CoverPhoto = FitnessPlatform.Contracts.Exercises.PhotoReference.Display(request.CoverPhoto);
         plan.Description = request.Description?.Trim() ?? string.Empty;

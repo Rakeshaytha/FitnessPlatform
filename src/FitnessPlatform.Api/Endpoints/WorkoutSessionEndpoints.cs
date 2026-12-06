@@ -81,6 +81,10 @@ public static partial class WorkoutSessionEndpoints
             .WithName("GetWorkoutAnalytics")
             .Produces<WorkoutAnalyticsResponse>();
 
+        memberGroup.MapGet("/{sessionId:guid}/exercises/{exerciseId:guid}/substitutions", FindSubstitutionsAsync);
+        memberGroup.MapPost("/{sessionId:guid}/exercises/{exerciseId:guid}/substitutions", ApplySubstitutionAsync)
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
         memberGroup.MapGet("/history", GetWorkoutSessionHistoryAsync)
             .WithName("GetWorkoutSessionHistory")
             .Produces<WorkoutSessionHistoryResponse>()

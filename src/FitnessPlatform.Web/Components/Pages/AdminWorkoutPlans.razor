@@ -497,6 +497,7 @@
         if (plan is not { } current) return;
         planDraft = new UpdateWorkoutPlanRequest
         {
+            ExpectedRevision = current.UpdatedAtUtc.Ticks,
             Name = current.Name, CoverPhoto = current.CoverPhoto, Description = current.Description, GoalCode = current.GoalCode,
             NutritionGoal = current.NutritionGoal ?? "", DietType = current.DietType ?? "", Cuisine = current.Cuisine ?? "",
             ExperienceLevel = current.ExperienceLevel, TrainingLocation = current.TrainingLocation,

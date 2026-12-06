@@ -93,7 +93,7 @@ public sealed class MemberTrainingPlanService(
         string? mealName = schedule is null ? null : "Custom diet plan";
         if (request.MealTemplateId is Guid templateId)
         {
-            if (!string.Equals(profile.PlanningAllergies, "None", StringComparison.OrdinalIgnoreCase) || diet is null)
+            if (MemberPlanningEligibility.RequiresSafetyReview(profile.PlanningAllergies) || diet is null)
                 return new(MemberPlanWriteStatus.Conflict, "Review your allergies and dietary preferences before choosing a suggested meal template.");
             var template = await diets.ResolvePublishedAsync(templateId, diet.DietType, diet.PreferredCuisine, ct);
             if (template is null)

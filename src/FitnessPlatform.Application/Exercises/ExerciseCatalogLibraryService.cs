@@ -2,6 +2,7 @@ using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Domain.Entities;
 using FitnessPlatform.Contracts.WorkoutPlans;
+using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Application.Exercises;
 
@@ -79,6 +80,43 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             .Select(exercise => new GymExerciseOption(exercise.Id, exercise.Name, exercise.Equipment, exercise.ExerciseType, exercise.TrackingMode)), ct);
         var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return options.Where(option => ExerciseEquipment.Fits(option.Equipment, confirmed)).Take(12).ToList();
+    }
+
+    public async Task<List<GymExerciseOption>> FindWorkoutSubstitutionsAsync(Exercise original, string location,
+        IReadOnlyCollection<string> equipment, CancellationToken ct, int? plannedDuration = null)
+    {
+        var options = await WorkoutSubstitutionCandidatesAsync(original, location, plannedDuration, ct);
+        var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return options.Where(option => ExerciseEquipment.Fits(option.Equipment, confirmed)).Take(12).ToList();
+    }
+
+    public async Task<WorkoutSubstitutionMaster> GetWorkoutSubstitutionMasterAsync(Exercise original, string location,
+        int? plannedDuration, CancellationToken ct)
+    {
+        var options = await WorkoutSubstitutionCandidatesAsync(original, location, plannedDuration, ct);
+        var equipment = options.SelectMany(option => ExerciseEquipment.Items(option.Equipment))
+            .Where(ExerciseEquipment.IsRequired).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToList();
+        return new(original.MovementPattern, equipment);
+    }
+
+    private async Task<List<GymExerciseOption>> WorkoutSubstitutionCandidatesAsync(Exercise original, string location,
+        int? plannedDuration, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(original.MuscleGroup) || string.IsNullOrWhiteSpace(original.MovementPattern))
+            return [];
+
+        var options = await store.ListAsync(AvailableExercises.Where(candidate => candidate.OwnerUserId == null &&
+                candidate.Id != original.Id && candidate.MuscleGroup == original.MuscleGroup &&
+                candidate.MovementPattern == original.MovementPattern && candidate.DifficultyLevel == original.DifficultyLevel &&
+                (location == "Mixed" || candidate.TrainingLocation == location || candidate.TrainingLocation == "Mixed"))
+            .OrderBy(candidate => candidate.Name).ThenBy(candidate => candidate.Id)
+            .Select(candidate => new GymExerciseOption(candidate.Id, candidate.Name, candidate.Equipment,
+                candidate.ExerciseType, candidate.TrackingMode)), ct);
+        var mode = ExerciseLoggingDefaults.ResolveMode(original.Name, original.ExerciseType, original.Equipment,
+            original.TrackingMode, plannedDuration);
+        return options.Where(option => ExerciseLoggingDefaults.ResolveMode(option.Name, option.ExerciseType,
+            option.Equipment, option.TrackingMode, plannedDuration) == mode).ToList();
     }
 
     public Task<ExerciseFilterOptions> FilterOptionsAsync(CancellationToken cancellationToken) =>

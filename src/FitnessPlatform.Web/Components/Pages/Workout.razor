@@ -113,12 +113,14 @@
                 {
                     @if (confirmCancel)
                     {
-                        <button class="btn btn-outline-danger" disabled="@busy" @onclick='() => MoveSessionAsync("cancel")'>Confirm cancellation</button>
+                        <p role="status">Discarded workouts cannot be resumed.</p>
+                        <button class="btn btn-outline-danger" disabled="@busy" @onclick='() => MoveSessionAsync("cancel", exitAfter: true)'>Confirm discard</button>
                         <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => confirmCancel = false">Keep workout</button>
                     }
                     else
                     {
-                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => confirmCancel = true">Cancel workout</button>
+                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="SaveDraftAndExitAsync">Save draft and exit</button>
+                        <button class="btn btn-outline-danger" disabled="@busy" @onclick="() => confirmCancel = true">Discard workout</button>
                     }
                 }
             </div>
@@ -409,6 +411,37 @@
                                 @if (exercise.Status == "Pending")
                                 {
                                     <button type="button" class="btn btn-primary workout-icon" aria-label="Start exercise" title="Start exercise" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'>▶</button>
+                                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Find exercise substitute" title="Find exercise substitute" disabled="@busy" @onclick="() => OpenSubstitutionAsync(current.Session.Id, exercise.Id)">⇄</button>
+                                    @if (substitutionTarget == exercise.Id)
+                                    {
+                                        <div class="workout-card">
+                                            <p>Movement pattern: @(substitutionMaster?.MovementPattern ?? "Unclassified")</p>
+                                            @if (substitutionMaster is { Equipment.Count: > 0 })
+                                            {
+                                                <fieldset>
+                                                    <legend>Available equipment</legend>
+                                                    @foreach (var item in substitutionMaster.Equipment)
+                                                    {
+                                                        <label class="d-block">
+                                                            <input type="checkbox" disabled="@busy" checked="@substitutionEquipment.Contains(item)"
+                                                                @onchange="args => SetSubstitutionEquipment(item, args.Value is true)" />
+                                                            @item
+                                                        </label>
+                                                    }
+                                                </fieldset>
+                                            }
+                                            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => FindSubstitutionsAsync(current.Session.Id, exercise.Id)">Find substitutes</button>
+                                            <button type="button" class="btn btn-outline-secondary" @onclick="() => substitutionTarget = null">Keep exercise</button>
+                                            @if (substitutionChoices is { Count: 0 })
+                                            {
+                                                <p role="status">No compatible substitutes found.</p>
+                                            }
+                                            @foreach (var option in substitutionChoices ?? [])
+                                            {
+                                                <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => ApplySubstitutionAsync(exercise.Id, option.Id)">Replace with @option.Name</button>
+                                            }
+                                        </div>
+                                    }
                                 }
                                 else
                                 {
@@ -702,8 +735,21 @@
             });
     }, refreshOnConflict: true);
 
-    private Task MoveSessionAsync(string action) => MutateAsync(action,
-        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion });
+    private Task SaveDraftAndExitAsync()
+    {
+        if (busy) return Task.CompletedTask;
+        if (session is { Session.Status: "InProgress" })
+            return MoveSessionAsync("pause", exitAfter: true);
+        if (session is { Session.Status: "Paused" })
+            ExitWorkout();
+        return Task.CompletedTask;
+    }
+
+    private void ExitWorkout() => Navigation.NavigateTo("workout/plans");
+
+    private Task MoveSessionAsync(string action, bool exitAfter = false) => MutateAsync(action,
+        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion },
+        afterSave: exitAfter ? ExitWorkout : null);
 
     private Task MoveExerciseAsync(Guid id, string action) => MutateAsync($"exercises/{id}/{action}",
         current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion });
@@ -730,6 +776,43 @@
     private Task SkipExerciseAsync(Guid id, string? reason) => MutateAsync($"exercises/{id}/skip",
         current => new SkipWorkoutSessionExerciseRequest { RowVersion = current.Session.RowVersion, SkipReason = reason },
         afterSave: () => skipReasons.Remove(id));
+
+    private Guid? substitutionTarget;
+    private WorkoutSubstitutionMaster? substitutionMaster;
+    private readonly HashSet<string> substitutionEquipment = new(StringComparer.OrdinalIgnoreCase);
+    private string[] confirmedSubstitutionEquipment = [];
+    private List<GymExerciseOption>? substitutionChoices;
+
+    private Task OpenSubstitutionAsync(Guid sessionId, Guid exerciseId) => RunAsync(async () =>
+    {
+        substitutionTarget = null;
+        substitutionEquipment.Clear();
+        substitutionChoices = null;
+        substitutionMaster = await Api.SendAsync<WorkoutSubstitutionMaster>(HttpMethod.Get,
+            $"{Sessions}/{sessionId}/exercises/{exerciseId}/substitutions?master=true");
+        substitutionTarget = exerciseId;
+    });
+
+    private void SetSubstitutionEquipment(string item, bool selected)
+    {
+        if (selected) substitutionEquipment.Add(item);
+        else substitutionEquipment.Remove(item);
+        substitutionChoices = null;
+    }
+
+    private Task FindSubstitutionsAsync(Guid sessionId, Guid exerciseId) => RunAsync(async () =>
+    {
+        substitutionChoices = null;
+        confirmedSubstitutionEquipment = substitutionEquipment.ToArray();
+        var query = string.Join("&", confirmedSubstitutionEquipment.Select(item => $"equipment={Uri.EscapeDataString(item)}"));
+        var path = $"{Sessions}/{sessionId}/exercises/{exerciseId}/substitutions";
+        substitutionChoices = await Api.SendAsync<List<GymExerciseOption>>(HttpMethod.Get, query.Length == 0 ? path : $"{path}?{query}");
+    });
+
+    private Task ApplySubstitutionAsync(Guid exerciseId, Guid replacementId) =>
+        MutateAsync($"exercises/{exerciseId}/substitutions",
+            current => new ApplyWorkoutSubstitutionRequest(replacementId, current.Session.RowVersion, confirmedSubstitutionEquipment),
+            afterSave: () => substitutionTarget = null);
 
     private Guid? syncedExerciseId;
     private List<SyncedWorkoutOption> syncedOptions = [];

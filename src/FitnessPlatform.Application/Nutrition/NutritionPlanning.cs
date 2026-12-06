@@ -35,7 +35,7 @@ public sealed class NutritionPlanning(INutritionPlanningStore store, IMemberTrai
     {
         var intake = await IntakeAsync(user, ct);
         if (intake is not { AdultEligible: true }) return null;
-        var review = RequiresAllergyReview(intake.Allergies);
+        var review = MemberPlanningEligibility.RequiresSafetyReview(intake.Allergies);
         return new(review && !reviewOnly ? [] : await store.SearchAsync(cuisine?.Trim(), diet?.Trim(), minimum, maximum, page, ct), review);
     }
 
@@ -122,7 +122,6 @@ public sealed class NutritionPlanning(INutritionPlanningStore store, IMemberTrai
         return true;
     }
 
-    private static bool RequiresAllergyReview(string? allergies) => !string.Equals(allergies?.Trim(), "None", StringComparison.OrdinalIgnoreCase);
     private static bool Valid(string? text, int max) => text?.Trim() is { Length: > 0 } value && value.Length <= max;
     private static decimal? Bmi(decimal? height, decimal? weight) =>
         height is > 0 && weight is > 0 ? Math.Round(weight.Value / (height.Value * height.Value / 10000m), 1) : null;

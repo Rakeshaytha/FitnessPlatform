@@ -184,16 +184,21 @@ internal sealed class MemberProfilePage : MemberContentPage
         Results.Children.Clear();
         var countryCode = country.Text?.Trim().ToUpperInvariant() ?? "";
         if (string.IsNullOrWhiteSpace(first.Text) || string.IsNullOrWhiteSpace(last.Text) ||
-            countryCode.Length != 2 || !decimal.TryParse(height.Text, out var cm) || !decimal.TryParse(weight.Text, out var displayedWeight))
+            countryCode.Length != 2)
         {
-            Results.Add(Text("Enter your name, two-letter country code, height and weight."));
+            Results.Add(Text("Enter your name and two-letter country code."));
+            return;
+        }
+        if (!TryReadMeasurement(height.Text, out var cm) || !TryReadMeasurement(weight.Text, out var displayedWeight))
+        {
+            Results.Add(Text("Enter numeric values for height and weight, or leave them blank."));
             return;
         }
         var input = new CreateUserProfileRequest
         {
             FirstName = first.Text.Trim(), LastName = last.Text.Trim(), CountryCode = countryCode,
             DateOfBirth = birth.Date is DateTime date ? DateOnly.FromDateTime(date) : null,
-            HeightCm = cm, WeightKg = memberSettings.WeightInKg(displayedWeight), ImageUrl = image.Value?.Trim()
+            HeightCm = cm, WeightKg = displayedWeight is decimal value ? memberSettings.WeightInKg(value) : null, ImageUrl = image.Value?.Trim()
         };
         if (profile is null)
             profile = await api.PostAsync<UserProfileResponse>("api/profiles/", input);
@@ -210,6 +215,17 @@ internal sealed class MemberProfilePage : MemberContentPage
         ShowAvatar(input.ImageUrl);
         Results.Add(Text("Profile saved."));
     }, "Could not save your profile. Check the details and try again.");
+
+    private static bool TryReadMeasurement(string? text, out decimal? measurement)
+    {
+        measurement = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        if (!decimal.TryParse(text, out var value))
+            return false;
+        measurement = value;
+        return true;
+    }
 }
 
 internal sealed class PlanningIntakePage : MemberContentPage
@@ -242,7 +258,7 @@ internal sealed class PlanningIntakePage : MemberContentPage
 
     private Task LoadAsync() => RunAsync(async () =>
     {
-        var intake = await api.GetAsync<MemberPlanningIntake>("api/member/planning-intake/");
+        var intake = await api.ReadPlanningIntakeAsync();
         allergies.Text = intake.Allergies;
         injuries.Text = intake.Injuries;
         loaded = true;
@@ -251,10 +267,10 @@ internal sealed class PlanningIntakePage : MemberContentPage
 
     private Task SaveAsync() => RunAsync(async () =>
     {
-        await api.PutAsync("api/member/planning-intake/?preserveGym=true",
-            new MemberPlanningIntake(allergies.Text, injuries.Text, null));
+        var synced = await api.SavePlanningIntakeAsync(new MemberPlanningIntake(allergies.Text, injuries.Text, null));
         Results.Children.Clear();
-        Results.Add(Text("Planning information saved."));
+        Results.Add(Text(synced ? "Planning information saved." :
+            "Planning is paused until your safety information syncs. Try again when connected."));
     }, "Could not save planning information. Try again.");
 }
 
