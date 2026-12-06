@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Contracts.WorkoutPlans;
+using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
 
@@ -15,7 +16,86 @@ internal sealed class MemberTrainingApi(string accessToken)
 
     private const string PlanningIntakePath = "api/member/planning-intake/";
     private readonly SemaphoreSlim planningIntakeLock = new(1);
-    private readonly string planningIntakeStorageKey = PlanningIntakeStorageKey(accessToken);
+    private readonly string planningIntakeStorageKey = MemberStorageKey(accessToken, "pending-planning-intake");
+    private readonly string workoutCompletionStorageKey = MemberStorageKey(accessToken, "pending-workout-completion");
+    private readonly SemaphoreSlim workoutCompletionLock = new(1);
+
+    public async Task<WorkoutSessionDetailResponse?> CompleteWorkoutAsync(Guid sessionId, string rowVersion)
+    {
+        await workoutCompletionLock.WaitAsync();
+        try
+        {
+            var pending = await ReadPendingWorkoutCompletionAsync();
+            if (pending is not null && pending.SessionId != sessionId)
+                throw new WorkoutRequestException("Sync your previous workout before completing another one.", HttpStatusCode.Conflict);
+
+            pending ??= new(sessionId, rowVersion);
+            await SecureStorage.Default.SetAsync(workoutCompletionStorageKey, JsonSerializer.Serialize(pending));
+            return await SendWorkoutCompletionAsync(pending);
+        }
+        finally
+        {
+            workoutCompletionLock.Release();
+        }
+    }
+
+    public async Task<WorkoutSessionDetailResponse?> RetryWorkoutCompletionAsync()
+    {
+        await workoutCompletionLock.WaitAsync();
+        try
+        {
+            var pending = await ReadPendingWorkoutCompletionAsync();
+            return pending is null ? null : await SendWorkoutCompletionAsync(pending);
+        }
+        finally
+        {
+            workoutCompletionLock.Release();
+        }
+    }
+
+    private async Task<PendingWorkoutCompletion?> ReadPendingWorkoutCompletionAsync()
+    {
+        var saved = await SecureStorage.Default.GetAsync(workoutCompletionStorageKey);
+        return saved is null ? null : JsonSerializer.Deserialize<PendingWorkoutCompletion>(saved);
+    }
+
+    private async Task<WorkoutSessionDetailResponse?> SendWorkoutCompletionAsync(PendingWorkoutCompletion pending)
+    {
+        var path = $"{SessionsPath}/{pending.SessionId}";
+        try
+        {
+            WorkoutSessionDetailResponse saved;
+            try
+            {
+                saved = await PostAsync<WorkoutSessionDetailResponse>($"{path}/complete",
+                    new WorkoutSessionConcurrencyRequest { RowVersion = pending.RowVersion });
+            }
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Conflict)
+            {
+                var current = await GetAsync<WorkoutSessionDetailResponse>(path);
+                if (current.Session.Status != "Completed")
+                {
+                    SecureStorage.Default.Remove(workoutCompletionStorageKey);
+                    throw;
+                }
+
+                saved = current;
+            }
+
+            SecureStorage.Default.Remove(workoutCompletionStorageKey);
+            return saved;
+        }
+        catch (HttpRequestException error) when (error.StatusCode is null || (int)error.StatusCode.Value >= 500)
+        {
+            return null;
+        }
+        catch (TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record PendingWorkoutCompletion(Guid SessionId, string RowVersion);
     private MemberPlanningIntake? pendingPlanningIntake;
     private bool planningIntakeLoaded;
     private MemberAppSettings? lastSettings;
@@ -81,14 +161,14 @@ internal sealed class MemberTrainingApi(string accessToken)
             return false;
         }
     }
-    private static string PlanningIntakeStorageKey(string token)
+    private static string MemberStorageKey(string token, string scope)
     {
         // The subject partitions local storage. The server still validates the token on every request.
         var payload = token.Split('.')[1].Replace('-', '+').Replace('_', '/');
         payload = payload.PadRight((payload.Length + 3) / 4 * 4, '=');
         using var claims = JsonDocument.Parse(Convert.FromBase64String(payload));
         var memberId = claims.RootElement.GetProperty("sub").GetGuid();
-        return $"reppath-pending-planning-intake-{memberId:D}";
+        return $"reppath-{scope}-{memberId:D}";
     }
 
     private MobileHealthWorkoutSync? healthWorkoutSync;

@@ -93,6 +93,14 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     {
         settings = await api.ReadSettingsAsync();
         rest.ApplySettings(settings);
+        var completed = await api.RetryWorkoutCompletionAsync();
+        if (completed is not null && (dayId == Guid.Empty || completed.Session.WorkoutPlanDayId == dayId))
+        {
+            Show(completed);
+            await api.HealthWorkoutSync.ExportAfterCompletionAsync(completed.Session);
+            return;
+        }
+
         var active = await api.GetOptionalAsync<WorkoutSessionDetailResponse>($"{MemberTrainingApi.SessionsPath}/active");
         if (active is not null)
         {
@@ -374,8 +382,18 @@ internal sealed class PlanWorkoutPage : KineticLogPage
 
     private Task ChangeAsync(string action, bool exitAfter = false) => RunAsync(async () =>
     {
-        var updated = await api.PostAsync<WorkoutSessionDetailResponse>($"{SessionPath}/{action}",
-            new WorkoutSessionConcurrencyRequest { RowVersion = Version });
+        var updated = action == "complete"
+            ? await api.CompleteWorkoutAsync(workout!.Session.Id, Version)
+            : await api.PostAsync<WorkoutSessionDetailResponse>($"{SessionPath}/{action}",
+                new WorkoutSessionConcurrencyRequest { RowVersion = Version });
+        if (updated is null)
+        {
+            rest.Stop();
+            Results.Children.Clear();
+            Results.Add(Text("Workout completion is pending. Reload the workout when connected to sync it."));
+            return;
+        }
+
         Show(updated);
         if (action == "complete") await api.HealthWorkoutSync.ExportAfterCompletionAsync(updated.Session);
         if (exitAfter) await Navigation.PopAsync();
