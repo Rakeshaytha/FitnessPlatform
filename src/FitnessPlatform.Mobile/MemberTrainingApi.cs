@@ -20,6 +20,24 @@ internal sealed class MemberTrainingApi(string accessToken)
     private readonly string workoutCompletionStorageKey = MemberStorageKey(accessToken, "pending-workout-completion");
     private readonly SemaphoreSlim workoutCompletionLock = new(1);
 
+    public event Action<WorkoutSessionDetailResponse>? WorkoutCompletionSynced;
+
+    public async Task SyncPendingWorkoutAsync()
+    {
+        WorkoutSessionDetailResponse? completed;
+        try
+        {
+            completed = await RetryWorkoutCompletionAsync();
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            return;
+        }
+        if (completed is null) return;
+        WorkoutCompletionSynced?.Invoke(completed);
+        await HealthWorkoutSync.ExportAfterCompletionAsync(completed.Session);
+    }
+
     public async Task<WorkoutSessionDetailResponse?> CompleteWorkoutAsync(Guid sessionId, string rowVersion)
     {
         await workoutCompletionLock.WaitAsync();
@@ -161,7 +179,7 @@ internal sealed class MemberTrainingApi(string accessToken)
             return false;
         }
     }
-    private static string MemberStorageKey(string token, string scope)
+    internal static string MemberStorageKey(string token, string scope)
     {
         // The subject partitions local storage. The server still validates the token on every request.
         var payload = token.Split('.')[1].Replace('-', '+').Replace('_', '/');

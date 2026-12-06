@@ -13,8 +13,8 @@ internal static class MemberPlanBuilderEndpoints
         group.MapGet("/training", ListTrainingPlansAsync);
         group.MapGet("/training/{assignmentId:guid}", TrainingPlanDetailsAsync);
         group.MapGet("/{planId:guid}/preview", PreviewAsync);
-        group.MapPost("/custom", CreateAsync).AddEndpointFilter<SerializableTransactionFilter>();
-        group.MapPost("/{planId:guid}/select", SelectAsync).AddEndpointFilter<SerializableTransactionFilter>();
+        group.MapPost("/custom", CreateAsync).AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
+        group.MapPost("/{planId:guid}/select", SelectAsync).AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
     }
 
     private static async Task<IResult> ListAsync(int? page, bool? matchesDiet, bool? templatesOnly, bool? personalOnly,

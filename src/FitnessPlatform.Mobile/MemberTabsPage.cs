@@ -41,20 +41,32 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         }
 
         Window? activeWindow = null;
-        async void SyncOnActivated(object? sender, EventArgs args) =>
+        async Task SyncForegroundAsync()
+        {
+            await api.SyncPendingWorkoutAsync();
             await api.HealthWorkoutSync.CheckOnForegroundAsync();
+        }
+        async void SyncOnActivated(object? sender, EventArgs args) => await SyncForegroundAsync();
+        async void SyncOnReconnect(object? sender, ConnectivityChangedEventArgs args)
+        {
+            if (args.NetworkAccess == NetworkAccess.Internet && activeWindow is not null)
+                await api.SyncPendingWorkoutAsync();
+        }
 
         Loaded += async (_, _) =>
         {
             if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
             activeWindow = Window;
             if (activeWindow is not null) activeWindow.Activated += SyncOnActivated;
-            await Task.WhenAll(RefreshAvatarsAsync(api), api.HealthWorkoutSync.CheckOnForegroundAsync());
+            Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
+            Connectivity.Current.ConnectivityChanged += SyncOnReconnect;
+            await Task.WhenAll(RefreshAvatarsAsync(api), SyncForegroundAsync());
         };
         Unloaded += (_, _) =>
         {
             if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
             activeWindow = null;
+            Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
         };
 #if ANDROID
         Loaded += (_, _) =>

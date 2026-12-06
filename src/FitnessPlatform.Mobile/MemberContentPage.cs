@@ -39,7 +39,7 @@ internal abstract class MemberContentPage : ContentPage
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized)
         {
-            SecureStorage.Default.Remove(MainPage.MemberTokenKey);
+            MainPage.ClearMemberSession();
             var window = Window;
             if (Navigation.ModalStack.Count > 0)
                 await Navigation.PopModalAsync(animated: false);

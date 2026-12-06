@@ -22,7 +22,7 @@ internal static class PlanningCatalogEndpoints
             ReadTrainersAsync(search, page, true, trainers, ct)).RequireAuthorization(policy => policy.RequireRole("Admin", "Member"));
         app.MapPost("/api/member/trainer-plan-requests/{trainerId:guid}", TrainerPlanRequests.SendAsync)
             .RequireAuthorization(p => p.RequireRole("Member"))
-            .RequireRateLimiting(TrainerPlanRequests.RateLimitPolicy);
+            .RequireRateLimiting(TrainerPlanRequests.RateLimitPolicy).AddEndpointFilter<MarketPlanningFilter>();
         var directory = app.MapGroup("/api/v1/admin/trainers").RequireAuthorization(policy => policy.RequireRole("Admin"));
         directory.MapGet("/", (string? search, int? page, TrainerCatalog trainers, CancellationToken ct) =>
             ReadTrainersAsync(search, page, false, trainers, ct));
@@ -33,7 +33,7 @@ internal static class PlanningCatalogEndpoints
         directory.MapPut("/", SaveTrainerAsync);
 
         app.MapGet("/api/member/planning-suggestions", (HttpContext http, MemberPlanRecommendationService recommendations, CancellationToken ct) =>
-            SuggestAsync(http, recommendations, ct)).RequireAuthorization(p => p.RequireRole("Member"));
+            SuggestAsync(http, recommendations, ct)).RequireAuthorization(p => p.RequireRole("Member")).AddEndpointFilter<MarketPlanningFilter>();
         app.MapPost("/api/member/planning-suggestions/meals", (MealSuggestionRequest input, HttpContext http,
             MemberPlanRecommendationService recommendations, CancellationToken ct) =>
         {
@@ -41,7 +41,7 @@ internal static class PlanningCatalogEndpoints
                 input.Recipes.Any(recipe => string.IsNullOrWhiteSpace(recipe) || recipe.Length > 200))
                 return Task.FromResult(Results.BadRequest(new { Error = "Provide up to 28 recipe names of up to 200 characters each." }));
             return SuggestAsync(http, recommendations, ct, input.Recipes);
-        }).RequireAuthorization(p => p.RequireRole("Member"));
+        }).RequireAuthorization(p => p.RequireRole("Member")).AddEndpointFilter<MarketPlanningFilter>();
     }
 
     private static async Task<IResult> ReadTrainersAsync(string? search, int? page, bool availableOnly, TrainerCatalog trainers, CancellationToken ct)

@@ -6,26 +6,27 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class ExerciseFormGuide : VerticalStackLayout
 {
-    public ExerciseFormGuide(ExerciseResponse exercise, Page page)
+    public ExerciseFormGuide(ExerciseResponse exercise, Page page, ImageSource?[]? offlineMedia = null)
     {
         Spacing = 10;
         var positions = new List<View>();
-        AddPosition(exercise.ImageUrl, "Start position");
-        AddPosition(exercise.EndImageUrl, "End position");
+        AddPosition(exercise.ImageUrl, "Start position", 0);
+        AddPosition(exercise.EndImageUrl, "End position", 1);
         if (positions.Count > 0)
         {
             Add(MemberContentPage.Heading("How to perform"));
             Add(FilledControl.Columns(positions.ToArray()));
         }
 
-        if (MemberPhotoPicker.ResolveMediaUri(exercise.GifUrl) is { } gifUri)
+        var gif = offlineMedia is null ? MemberPhotoPicker.PhotoSource(exercise.GifUrl) : offlineMedia.ElementAtOrDefault(2);
+        if (gif is not null)
         {
             var animation = new Image { HeightRequest = 190, Aspect = Aspect.AspectFit, IsVisible = false };
             var play = new Button { Text = "Play demonstration" };
             play.Clicked += (_, _) =>
             {
                 animation.IsVisible = !animation.IsVisible;
-                animation.Source = animation.IsVisible ? ImageSource.FromUri(gifUri) : null;
+                animation.Source = animation.IsVisible ? gif : null;
                 animation.IsAnimationPlaying = animation.IsVisible;
                 play.Text = animation.IsVisible ? "Stop demonstration" : "Play demonstration";
             };
@@ -39,7 +40,7 @@ internal sealed class ExerciseFormGuide : VerticalStackLayout
                 play.Text = "Play demonstration";
             };
         }
-        if (Uri.TryCreate(exercise.VideoUrl, UriKind.Absolute, out var video) && video.Scheme == Uri.UriSchemeHttps)
+        if (offlineMedia is null && Uri.TryCreate(exercise.VideoUrl, UriKind.Absolute, out var video) && video.Scheme == Uri.UriSchemeHttps)
             Add(MemberContentPage.TextAction("Open demonstration video", () => Browser.Default.OpenAsync(video)));
 
         var primary = ExerciseMuscleMap.Tags(string.IsNullOrWhiteSpace(exercise.PrimaryMuscles) ? exercise.MuscleGroup : exercise.PrimaryMuscles);
@@ -65,9 +66,10 @@ internal sealed class ExerciseFormGuide : VerticalStackLayout
             Add(MemberContentPage.Text(instructions));
         }
 
-        void AddPosition(string? photo, string caption)
+        void AddPosition(string? photo, string caption, int index)
         {
-            if (MemberPhotoPicker.PhotoSource(photo) is not { } source) return;
+            var source = offlineMedia is null ? MemberPhotoPicker.PhotoSource(photo) : offlineMedia.ElementAtOrDefault(index);
+            if (source is null) return;
             var picture = new Image { Source = source, HeightRequest = 150, Aspect = Aspect.AspectFit };
             SemanticProperties.SetDescription(picture, $"{exercise.Name}, {caption.ToLowerInvariant()}");
             positions.Add(new VerticalStackLayout { Children = { picture, MemberContentPage.Text(caption) } });

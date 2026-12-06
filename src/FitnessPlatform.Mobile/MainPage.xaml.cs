@@ -3,6 +3,24 @@ namespace FitnessPlatform.Mobile;
 public partial class MainPage : ContentPage
 {
     internal const string MemberTokenKey = "reppath-member-token";
+    internal static void ClearMemberSession()
+    {
+        SecureStorage.Default.Remove(MemberTokenKey);
+#if ANDROID
+        WorkoutReminderReceiver.Disable();
+#endif
+    }
+
+    private static async Task StoreMemberSessionAsync(string token)
+    {
+#if ANDROID
+        var previous = await SecureStorage.Default.GetAsync(MemberTokenKey);
+        if (previous is null || MemberTrainingApi.MemberStorageKey(previous, "reminder") != MemberTrainingApi.MemberStorageKey(token, "reminder"))
+            WorkoutReminderReceiver.Disable();
+#endif
+        await SecureStorage.Default.SetAsync(MemberTokenKey, token);
+    }
+
     private readonly MemberAuthApi auth = new();
     private bool signingIn;
 
@@ -60,7 +78,7 @@ public partial class MainPage : ContentPage
         try
         {
             var login = await GoogleMemberSignIn.SignInAsync();
-            await SecureStorage.Default.SetAsync(MemberTokenKey, login.AccessToken);
+            await StoreMemberSessionAsync(login.AccessToken);
             PasswordEntry.Text = "";
             Window.Page = new MemberTabsPage(new MemberTrainingApi(login.AccessToken));
         }
@@ -88,7 +106,7 @@ public partial class MainPage : ContentPage
         try
         {
             var login = await auth.SignInAsync(email, password);
-            await SecureStorage.Default.SetAsync(MemberTokenKey, login.AccessToken);
+            await StoreMemberSessionAsync(login.AccessToken);
             PasswordEntry.Text = "";
             Window.Page = new MemberTabsPage(new MemberTrainingApi(login.AccessToken));
         }

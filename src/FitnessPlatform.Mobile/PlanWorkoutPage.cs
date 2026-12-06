@@ -30,6 +30,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        api.WorkoutCompletionSynced += OnWorkoutCompletionSynced;
         if (workout is null)
             await OpenAsync();
         else
@@ -45,9 +46,17 @@ internal sealed class PlanWorkoutPage : KineticLogPage
 
     protected override void OnDisappearing()
     {
+        api.WorkoutCompletionSynced -= OnWorkoutCompletionSynced;
         rest.Stop();
         base.OnDisappearing();
     }
+
+    private void OnWorkoutCompletionSynced(WorkoutSessionDetailResponse completed) =>
+        Dispatcher.Dispatch(() =>
+        {
+            if (workout?.Session.Id == completed.Session.Id)
+                Show(completed);
+        });
 
     protected override bool OnBackButtonPressed()
     {
@@ -390,7 +399,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
         {
             rest.Stop();
             Results.Children.Clear();
-            Results.Add(Text("Workout completion is pending. Reload the workout when connected to sync it."));
+            Results.Add(Text("Workout completion is pending. RepPath will retry when the connection returns."));
             return;
         }
 

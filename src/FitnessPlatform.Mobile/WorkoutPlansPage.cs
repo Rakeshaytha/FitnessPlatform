@@ -94,7 +94,7 @@ internal sealed class WorkoutPlansPage : ContentPage
             WorkoutIcon.Apply(signIn, "‹", "Back to sign in");
             signIn.Clicked += (_, _) =>
             {
-                SecureStorage.Default.Remove(MainPage.MemberTokenKey);
+                MainPage.ClearMemberSession();
                 Window.Page = new MainPage();
             };
             content.Add(signIn);

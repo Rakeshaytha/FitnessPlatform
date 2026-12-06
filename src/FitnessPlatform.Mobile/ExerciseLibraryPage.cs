@@ -47,6 +47,12 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         this.api = api;
         this.choose = choose;
         this.initialMuscle = initialMuscle;
+        if (choose is null && initialMuscle is null && initialType is null)
+        {
+            var downloads = new ToolbarItem { Text = "Downloaded exercise guides", Order = ToolbarItemOrder.Secondary };
+            downloads.Clicked += async (_, _) => await Navigation.PushAsync(new OfflineExercisePackPage());
+            ToolbarItems.Add(downloads);
+        }
         this.initialType = initialType;
         wearableOnly.IsToggled = initialWearableOnly;
         wearableOnly.OnColor = KineticLogPage.Lime;
@@ -284,7 +290,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized && request == revision)
         {
-            SecureStorage.Default.Remove(MainPage.MemberTokenKey);
+            MainPage.ClearMemberSession();
             if (Window is { } window)
                 window.Page = new MainPage();
         }
@@ -376,6 +382,12 @@ internal sealed class LibraryExercisePage : KineticLogPage
         }, "Could not update favourites. Try again."));
         var details = new VerticalStackLayout { Spacing = 10, IsVisible = false };
         details.Add(new ExerciseFormGuide(exercise, this));
+        if (exercise.ReviewStatus == "Approved")
+            details.Add(TextAction("Download offline guide", () => RunAsync(async () =>
+            {
+                try { await OfflineExercisePackPage.DownloadAsync(exercise, this); }
+                catch (IOException) { await DisplayAlertAsync("Download unavailable", "Check your available storage and try again.", "OK"); }
+            }, "Could not download this exercise guide.")));
         if (exercise.WearableActivity is not null)
             details.Add(Text("Wearable sync · Import this activity from Connected workouts."));
         details.Add(WorkoutIcon.Header(Text("Favourites"), favourite));

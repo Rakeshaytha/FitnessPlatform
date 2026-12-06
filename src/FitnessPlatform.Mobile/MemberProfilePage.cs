@@ -80,7 +80,7 @@ internal sealed class MemberProfilePage : MemberContentPage
                 ("▤", "Nutrition", () => Navigation.PushAsync(new MemberNutritionPage(api))))));
         var signOut = TextAction("Sign out", async () =>
         {
-            SecureStorage.Default.Remove(MainPage.MemberTokenKey);
+            MainPage.ClearMemberSession();
             var window = Window;
             await Navigation.PopModalAsync(animated: false);
             if (window is not null) window.Page = new MainPage();
