@@ -14,7 +14,7 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             .SingleOrDefaultAsync(cancellationToken);
 
     public Task<WorkoutSession?> FindSessionForChangeAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken) =>
-        db.WorkoutSessions.AsTracking().AsSingleQuery().Include(session => session.Exercises).ThenInclude(exercise => exercise.Sets)
+        db.WorkoutSessions.AsTracking().AsSplitQuery().Include(session => session.Exercises).ThenInclude(exercise => exercise.Sets)
             .Include(session => session.Exercises).ThenInclude(exercise => exercise.Exercise)
             .SingleOrDefaultAsync(session => session.Id == sessionId && session.UserProfileId == profileId, cancellationToken);
 
@@ -40,7 +40,7 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             .SingleOrDefaultAsync(cancellationToken);
 
     public Task<WorkoutSession?> ReadActiveSessionAsync(Guid profileId, CancellationToken cancellationToken) =>
-        UnfinishedSessions(profileId).AsSingleQuery().Include(session => session.Exercises).ThenInclude(exercise => exercise.Sets)
+        UnfinishedSessions(profileId).AsSplitQuery().Include(session => session.Exercises).ThenInclude(exercise => exercise.Sets)
             .Include(session => session.Exercises).ThenInclude(exercise => exercise.Exercise)
             .SingleOrDefaultAsync(cancellationToken);
 

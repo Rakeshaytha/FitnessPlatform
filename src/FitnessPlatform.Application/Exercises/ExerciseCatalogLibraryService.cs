@@ -45,15 +45,17 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         IReadOnlyCollection<string>? equipment = null)
     {
         var candidates = AvailableExercises.Where(exercise => exercise.DifficultyLevel == experienceLevel &&
-                (trainingLocation == "Mixed" || exercise.TrainingLocation == trainingLocation))
-            .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id);
+                (trainingLocation == "Mixed" || exercise.TrainingLocation == trainingLocation));
         if (equipment is null)
-            return await store.ListAsync(candidates.Take(12).Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)), cancellationToken);
+            return await store.ListAsync(candidates.OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id)
+                .Take(12).Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)), cancellationToken);
 
-        var options = await store.ListAsync(candidates.Select(exercise => new { exercise.Id, exercise.Name, exercise.Equipment }), cancellationToken);
         var confirmed = equipment.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return options.Where(exercise => ExerciseEquipment.Fits(exercise.Equipment, confirmed)).Take(12)
-            .Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)).ToList();
+        var options = await store.ListAsync(candidates.Select(exercise => new { exercise.Id, exercise.Name, exercise.Equipment }),
+            cancellationToken);
+        return options.Where(exercise => ExerciseEquipment.Fits(exercise.Equipment, confirmed))
+            .OrderBy(exercise => exercise.Name, StringComparer.OrdinalIgnoreCase).ThenBy(exercise => exercise.Id)
+            .Take(12).Select(exercise => new PlanningExercise(exercise.Id, exercise.Name)).ToList();
     }
 
     public async Task<string[]> EquipmentOptionsAsync(CancellationToken ct)
@@ -212,16 +214,18 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         }
 
         var favourites = store.Favourites.Where(item => item.UserId == userId);
-        if (favouritesOnly == true)
-        {
-            query = query.Where(exercise => favourites.Any(item => item.ExerciseId == exercise.Id));
-        }
+        var rows = from exercise in query
+                   join favourite in favourites on exercise.Id equals favourite.ExerciseId into matches
+                   from favourite in matches.DefaultIfEmpty()
+                   select new { exercise.Id, exercise.Name, IsFavourite = favourite != null };
 
-        IQueryable<Exercise> orderedQuery =
-            query
-                .OrderByDescending(x => favouritesFirst == true && favourites.Any(item => item.ExerciseId == x.Id))
-                .ThenBy(x => x.Name)
-                .ThenBy(x => x.Id);
+        if (favouritesOnly == true)
+            rows = rows.Where(row => row.IsFavourite);
+
+        var orderedQuery = (favouritesFirst == true ? rows.OrderByDescending(row => row.IsFavourite).ThenBy(row => row.Name)
+                : rows.OrderBy(row => row.Name))
+            .ThenBy(row => row.Id)
+            .AsQueryable();
 
         if (page.HasValue || pageSize.HasValue)
         {
@@ -253,37 +257,49 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
                 .Take(currentPageSize);
         }
 
-        var exercises = await store.ListAsync(orderedQuery
-            .Select(x => new ExerciseResponse
+        var ordered = await store.ListAsync(orderedQuery, cancellationToken);
+        var exercises = new List<ExerciseResponse>(ordered.Count);
+        foreach (var batch in ordered.Chunk(100))
+        {
+            var ids = batch.Select(row => row.Id).ToArray();
+            var details = await store.ListAsync(ForMember(userId).Where(exercise => ids.Contains(exercise.Id))
+                .Select(exercise => new ExerciseResponse
+                {
+                    Id = exercise.Id,
+                    Code = exercise.Code,
+                    Name = exercise.Name,
+                    Description = exercise.Description,
+                    MuscleGroup = exercise.MuscleGroup,
+                    ExerciseType = exercise.ExerciseType,
+                    TrackingMode = exercise.TrackingMode,
+                    ExerciseSubcategory = exercise.ExerciseSubcategory,
+                    PrimaryMuscles = exercise.PrimaryMuscles,
+                    SecondaryMuscles = exercise.SecondaryMuscles,
+                    MovementPattern = exercise.MovementPattern,
+                    DefaultSets = exercise.DefaultSets,
+                    DefaultReps = exercise.DefaultReps,
+                    DefaultDurationMinutes = exercise.DefaultDurationMinutes,
+                    DefaultRestSeconds = exercise.DefaultRestSeconds,
+                    MetValue = exercise.MetValue,
+                    Equipment = exercise.Equipment,
+                    DifficultyLevel = exercise.DifficultyLevel,
+                    TrainingLocation = exercise.TrainingLocation,
+                    Instructions = exercise.Instructions,
+                    VideoUrl = exercise.VideoUrl,
+                    ImageUrl = exercise.ImageUrl,
+                    GifUrl = exercise.GifUrl,
+                    EndImageUrl = exercise.EndImageUrl,
+                    IsActive = exercise.IsActive,
+                    ReviewStatus = exercise.ReviewStatus
+                }), cancellationToken);
+            var byId = details.ToDictionary(exercise => exercise.Id);
+            foreach (var row in batch)
             {
-                Id = x.Id,
-                Code = x.Code,
-                Name = x.Name,
-                Description = x.Description,
-                MuscleGroup = x.MuscleGroup,
-                ExerciseType = x.ExerciseType,
-                TrackingMode = x.TrackingMode,
-                ExerciseSubcategory = x.ExerciseSubcategory,
-                PrimaryMuscles = x.PrimaryMuscles,
-                SecondaryMuscles = x.SecondaryMuscles,
-                MovementPattern = x.MovementPattern,
-                DefaultSets = x.DefaultSets,
-                DefaultReps = x.DefaultReps,
-                DefaultDurationMinutes = x.DefaultDurationMinutes,
-                DefaultRestSeconds = x.DefaultRestSeconds,
-                MetValue = x.MetValue,
-                Equipment = x.Equipment,
-                DifficultyLevel = x.DifficultyLevel,
-                TrainingLocation = x.TrainingLocation,
-                Instructions = x.Instructions,
-                VideoUrl = x.VideoUrl,
-                ImageUrl = x.ImageUrl,
-                GifUrl = x.GifUrl,
-                EndImageUrl = x.EndImageUrl,
-                IsFavourite = favourites.Any(item => item.ExerciseId == x.Id),
-                IsActive = x.IsActive,
-                ReviewStatus = x.ReviewStatus
-            }), cancellationToken);
+                if (!byId.TryGetValue(row.Id, out var exercise)) continue;
+                exercise.IsFavourite = row.IsFavourite;
+                exercises.Add(exercise);
+            }
+        }
 
         return ExerciseCatalogResult.Ok(exercises);
     }

@@ -4691,6 +4691,12 @@ public class ExerciseWorkflowIntegrationTests
             "Home",
             true);
 
+        var mixedId = await CreateExerciseAsync(
+            "LOCATION-MIXED",
+            "Mixed Location Chest Press",
+            "Mixed",
+            true);
+
         // STEP 6: Create Draft Home exercise
         var draftId = await CreateExerciseAsync(
             "LOCATION-DRAFT",
@@ -4746,12 +4752,16 @@ public class ExerciseWorkflowIntegrationTests
             gymResults.EnumerateArray(),
             x => x.GetProperty("id").GetGuid() == draftId);
 
+        Assert.Contains(
+            gymResults.EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == mixedId);
+
         // STEP 9: Verify Gym results are Approved and Active
         foreach (var exercise in gymResults.EnumerateArray())
         {
-            Assert.Equal(
-                "Gym",
-                exercise.GetProperty("trainingLocation").GetString());
+            Assert.Contains(
+                exercise.GetProperty("trainingLocation").GetString(),
+                new[] { "Gym", "Mixed" });
 
             Assert.Equal(
                 "Approved",
@@ -4786,12 +4796,16 @@ public class ExerciseWorkflowIntegrationTests
             homeResults.EnumerateArray(),
             x => x.GetProperty("id").GetGuid() == draftId);
 
+        Assert.Contains(
+            homeResults.EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == mixedId);
+
         // STEP 11: Verify Home results are Approved and Active
         foreach (var exercise in homeResults.EnumerateArray())
         {
-            Assert.Equal(
-                "Home",
-                exercise.GetProperty("trainingLocation").GetString());
+            Assert.Contains(
+                exercise.GetProperty("trainingLocation").GetString(),
+                new[] { "Home", "Mixed" });
 
             Assert.Equal(
                 "Approved",
@@ -4814,11 +4828,11 @@ public class ExerciseWorkflowIntegrationTests
 
         Assert.Equal(JsonValueKind.Array, combinedResults.ValueKind);
 
-        Assert.Single(combinedResults.EnumerateArray());
-
-        Assert.Equal(
-            homeId,
-            combinedResults[0].GetProperty("id").GetGuid());
+        var combinedIds = combinedResults.EnumerateArray()
+            .Select(exercise => exercise.GetProperty("id").GetGuid())
+            .Order()
+            .ToArray();
+        Assert.Equal(new[] { homeId, mixedId }.Order().ToArray(), combinedIds);
 
         // STEP 13: Verify nonexistent training location returns no results
         var missingLocation = $"UNKNOWN-{Guid.NewGuid():N}";
