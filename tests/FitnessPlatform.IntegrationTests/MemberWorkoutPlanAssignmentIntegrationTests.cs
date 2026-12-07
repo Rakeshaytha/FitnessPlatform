@@ -4114,7 +4114,7 @@ public sealed class MemberWorkoutPlanAssignmentIntegrationTests
             var connection = db.Database.GetDbConnection();
 
             Assert.Equal(
-                "FitnessPlatformIntegrationTestsDb",
+                FitnessPlatformWebApplicationFactory.TestDatabaseName,
                 connection.Database);
 
             Assert.Contains(

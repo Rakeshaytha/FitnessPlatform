@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Infrastructure.Identity;
+using FitnessPlatform.Infrastructure.Identity;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +23,7 @@ public static class TestIdentitySeeder
 
         var connection = db.Database.GetDbConnection();
 
-        if (connection.Database != "FitnessPlatformIntegrationTestsDb" ||
+        if (connection.Database != FitnessPlatformWebApplicationFactory.TestDatabaseName ||
             !connection.DataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(

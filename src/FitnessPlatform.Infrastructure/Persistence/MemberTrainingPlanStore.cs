@@ -73,16 +73,24 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
         });
         if (filter.MatchesDiet == true) options = options.Where(item => item.Matches);
 
-        var rows = await options.OrderByDescending(item => item.Matches).ThenBy(item => item.Plan.Name)
+        var page = await options.OrderByDescending(item => item.Matches).ThenBy(item => item.Plan.Name)
             .ThenBy(item => item.Plan.Id).Skip((number - 1) * size).Take(size + 1)
+            .Select(item => item.Plan.Id).ToListAsync(ct);
+        if (page.Count == 0)
+            return new AdminCatalogPage<MemberPlanOption>(number, false, []);
+
+        var pageIds = page.Take(size).ToArray();
+        var rows = await options.Where(item => pageIds.Contains(item.Plan.Id))
             .Select(item => new MemberPlanOption(item.Plan.Id, item.Plan.Name, item.Plan.Description,
                 item.Plan.DaysPerWeek, item.Plan.DurationWeeks, item.Plan.OwnerProfileId != null,
                 item.Plan.NutritionGoal, item.Plan.DietType, item.Plan.Cuisine, item.Matches,
                 db.MemberWorkoutPlanAssignments.Any(assignment => assignment.UserProfileId == profileId &&
                     assignment.WorkoutPlanId == item.Plan.Id &&
                     (assignment.Status == "Active" || assignment.Status == "Saved")))
-            { TrainingLocation = item.Plan.TrainingLocation, CoverPhoto = item.Plan.CoverPhoto }).ToListAsync(ct);
-        return new AdminCatalogPage<MemberPlanOption>(number, rows.Count > size, rows.Take(size).ToList());
+            { TrainingLocation = item.Plan.TrainingLocation, CoverPhoto = item.Plan.CoverPhoto })
+            .ToDictionaryAsync(item => item.Id, ct);
+        return new AdminCatalogPage<MemberPlanOption>(number, page.Count > size,
+            pageIds.Where(rows.ContainsKey).Select(id => rows[id]).ToList());
     }
 
     public async Task<List<WorkoutPlanDay>?> GetPreviewDaysAsync(Guid profileId, Guid planId, CancellationToken ct)
