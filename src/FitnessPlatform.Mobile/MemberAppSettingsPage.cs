@@ -59,6 +59,7 @@ internal sealed class MemberAppSettingsPage : MemberContentPage
         save.HorizontalOptions = LayoutOptions.Fill;
         save.CornerRadius = 26;
         Body.Add(save);
+        Body.Add(TextAction("Privacy", () => Navigation.PushAsync(new MemberPrivacyPage(api))));
 #if ANDROID
         Body.Add(TextAction("Workout reminders", () => Navigation.PushAsync(new WorkoutReminderPage())));
 #endif

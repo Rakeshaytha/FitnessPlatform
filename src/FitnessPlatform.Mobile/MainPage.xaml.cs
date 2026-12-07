@@ -6,6 +6,7 @@ public partial class MainPage : ContentPage
     internal static void ClearMemberSession()
     {
         SecureStorage.Default.Remove(MemberTokenKey);
+        MemberPrivacyPage.ClearCachedExport();
 #if ANDROID
         WorkoutReminderReceiver.Disable();
 #endif
@@ -65,6 +66,7 @@ public partial class MainPage : ContentPage
 
     private async void OnRegisterClicked(object? sender, EventArgs e) => await OpenAccountPageAsync(AccountAction.Register);
     private async void OnForgotClicked(object? sender, EventArgs e) => await OpenAccountPageAsync(AccountAction.ForgotPassword);
+    private async void OnTrackDeletionClicked(object? sender, EventArgs e) => await Navigation.PushModalAsync(new AccountDeletionTrackingPage());
     private async void OnResendClicked(object? sender, EventArgs e) => await OpenAccountPageAsync(AccountAction.ResendVerification);
 
     private Task OpenAccountPageAsync(AccountAction action) =>

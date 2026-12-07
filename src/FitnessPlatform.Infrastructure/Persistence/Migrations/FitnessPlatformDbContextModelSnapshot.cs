@@ -22,6 +22,33 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FitnessPlatform.Domain.Entities.AccountDeletionRequest", b =>
+                {
+                    b.Property<Guid>("Reference")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ApplicationErasedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid?>("ApplicationErasedBy").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset?>("CompletedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid?>("CompletedBy").HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("RequestedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Reference");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("AccountDeletionRequests", (string)null);
+                });
+
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.AppPreference", b =>
                 {
                     b.Property<string>("Category").HasMaxLength(48).HasColumnType("nvarchar(48)");

@@ -297,7 +297,8 @@ internal sealed class MemberTrainingApi(string accessToken)
         using (response)
         {
             if ((path.StartsWith(SessionsPath + "/", StringComparison.Ordinal) ||
-                 path.StartsWith("api/member/trainer-plan-requests/", StringComparison.Ordinal)) &&
+                 path.StartsWith("api/member/trainer-plan-requests/", StringComparison.Ordinal) ||
+                 path.StartsWith("api/member/privacy/deletion", StringComparison.Ordinal)) &&
                 response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable)
             {
                 WorkoutRequestError? detail = null;

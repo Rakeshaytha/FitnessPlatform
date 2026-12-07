@@ -51,6 +51,7 @@
 
             <VerticalStackLayout Spacing="0">
                 <Button Text="Forgot password?" Style="{StaticResource AccountLink}" Clicked="OnForgotClicked" />
+                <Button Text="Track account deletion" Style="{StaticResource AccountLink}" Clicked="OnTrackDeletionClicked" />
                 <Button Text="Create member account" Style="{StaticResource AccountLink}" Clicked="OnRegisterClicked" />
                 <Button Text="Resend verification email" Style="{StaticResource AccountLink}" Clicked="OnResendClicked" />
             </VerticalStackLayout>

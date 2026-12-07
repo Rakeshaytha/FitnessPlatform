@@ -99,6 +99,22 @@ builder.Services
     .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (!Guid.TryParse(context.Principal?.FindFirst("sub")?.Value, out var userId))
+                {
+                    context.Fail("Invalid account.");
+                    return;
+                }
+
+                var database = context.HttpContext.RequestServices.GetRequiredService<FitnessPlatformDbContext>();
+                if (!await database.Users.AsNoTracking().AnyAsync(user => user.Id == userId && user.IsActive,
+                        context.HttpContext.RequestAborted))
+                    context.Fail("Account unavailable.");
+            }
+        };
 
         options.TokenValidationParameters =
             new TokenValidationParameters
@@ -138,6 +154,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(TrainerPlanRequests.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+    options.AddPolicy("privacy-deletion-status", context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
     options.AddPolicy(PasswordRecoveryEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
@@ -290,6 +309,8 @@ app.MapExerciseLibraryEndpoints();
 app.MapWorkoutPlanEndpoints();
 app.MapMemberWorkoutPlanAssignmentEndpoints();
 app.MapMemberAppSettings();
+app.MapMemberPrivacy();
+app.MapAccountDeletion();
 // Register member workout execution endpoints.
 app.MapWorkoutSessionEndpoints();
 

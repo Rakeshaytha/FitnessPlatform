@@ -1,0 +1,160 @@
+@page "/profile/privacy"
+@using System.Text.Json
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+@inject IJSRuntime JS
+
+<PageTitle>Privacy | RepPath</PageTitle>
+<section class="member-workspace">
+    <h1 class="member-page-title">Privacy</h1>
+    <section class="member-panel">
+        <h2>How RepPath uses your data</h2>
+        <p>@MemberPrivacyNotice.AccountData</p>
+    </section>
+    <section class="member-panel">
+        <h2>Export your data</h2>
+        <p>Download a JSON copy of your account details, profile, workout and dietary preferences, and workout logs. The file may contain sensitive information.</p>
+        <button type="button" class="btn btn-primary" disabled="@(!ready || !signedIn || busy)" @onclick="DownloadAsync">Download my data</button>
+        @if (message is not null)
+        {
+            <p role="status">@message</p>
+        }
+    </section>
+    <section class="member-panel">
+        <h2>Optional product analytics</h2>
+        <p>@MemberPrivacyNotice.Analytics</p>
+        @if (privacyPreferences is not null)
+        {
+            <label><input type="checkbox" @bind="analyticsAllowed" disabled="@(!signedIn || busy)" /> Allow optional product analytics</label>
+            <button type="button" class="btn btn-outline-primary" disabled="@(!signedIn || busy)" @onclick="SavePrivacyPreferencesAsync">Save privacy preference</button>
+        }
+    </section>
+    <section class="member-panel">
+        <h2>Account deletion</h2>
+        <p>@MemberPrivacyNotice.Deletion</p>
+        <button type="button" class="btn btn-outline-danger" disabled="@(!ready || !signedIn || busy)" @onclick="RequestDeletionAsync">Request account deletion</button>
+        @if (deletion is { } request)
+        {
+            <p>Reference <code>@request.Reference</code></p>
+            <p>@request.Status</p>
+            @if (request.ConfirmedAtUtc is null)
+            {
+                <label>Type DELETE to confirm <input class="form-control" autocomplete="off" @bind="confirmation" @bind:event="oninput" /></label>
+                <button type="button" class="btn btn-danger" disabled="@(!signedIn || busy || confirmation != "DELETE")" @onclick="ConfirmDeletionAsync">Confirm deletion request</button>
+            }
+        }
+        <a href="privacy/deletion">Track a deletion request</a>
+    </section>
+</section>
+
+@code {
+    private const string DeletionPath = "api/member/privacy/deletion";
+    private AccountDeletionStatus? deletion;
+    private string? confirmation;
+    private MemberPrivacyPreferences? privacyPreferences;
+    private bool analyticsAllowed;
+    private const string PreferencesPath = "api/member/privacy/preferences";
+    private bool ready;
+
+    private async Task SavePrivacyPreferencesAsync()
+    {
+        if (busy || !signedIn || privacyPreferences is null) return;
+        busy = true;
+        try
+        {
+            privacyPreferences = await Api.SendAsync<MemberPrivacyPreferences>(HttpMethod.Put, PreferencesPath,
+                new UpdateMemberPrivacyPreferences(analyticsAllowed));
+            message = "Privacy preference saved.";
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException)
+        { message = "Could not save your privacy preference. Try again."; }
+        finally { busy = false; }
+    }
+
+    private Task RequestDeletionAsync() => UpdateDeletionAsync("request", null);
+
+    private Task ConfirmDeletionAsync() => deletion is { } request && confirmation == "DELETE"
+        ? UpdateDeletionAsync("confirm", new AccountDeletionConfirmation(request.Reference, confirmation))
+        : Task.CompletedTask;
+
+    private async Task UpdateDeletionAsync(string action, object? input)
+    {
+        if (busy || !signedIn) return;
+        busy = true;
+        message = null;
+        try
+        {
+            deletion = await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post, $"{DeletionPath}/{action}", input);
+            if (deletion?.ConfirmedAtUtc is not null)
+            {
+                await Api.SignOutAsync();
+                signedIn = false;
+                message = "Account access was disabled. Save your reference to track the request.";
+            }
+        }
+        catch (WorkoutApiException error) { message = error.Message; }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            message = "The request could not be updated. Try again.";
+        }
+        finally { busy = false; }
+    }
+    private bool signedIn;
+    private bool busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        signedIn = await Api.RestoreAsync();
+        if (signedIn)
+        {
+            try { deletion = await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Get, DeletionPath); }
+            catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException)
+            { message = "Could not load deletion status."; }
+        }
+        if (signedIn)
+        {
+            try
+            {
+                privacyPreferences = await Api.SendAsync<MemberPrivacyPreferences>(HttpMethod.Get, PreferencesPath);
+                analyticsAllowed = privacyPreferences?.ProductAnalyticsAllowed ?? false;
+            }
+            catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException)
+            { message = "Could not load your privacy preference."; }
+        }
+        ready = true;
+        if (!signedIn) message = "Sign in to download your data.";
+        StateHasChanged();
+    }
+    private string? message;
+
+    private async Task DownloadAsync()
+    {
+        if (!signedIn || busy) return;
+        busy = true;
+        message = null;
+        try
+        {
+            using var data = await Api.SendAsync<JsonDocument>(HttpMethod.Get, "api/member/privacy/export");
+            if (data is null)
+            {
+                message = "Your export could not be generated. Try again.";
+                return;
+            }
+
+            await using var stream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(data));
+            using var reference = new DotNetStreamReference(stream);
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./member-export.js");
+            await module.InvokeVoidAsync("downloadMemberExport", reference);
+            message = "Your data download is ready.";
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JSException or JsonException)
+        {
+            message = "Your export could not be downloaded. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,48 @@
+@page "/privacy/deletion"
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>Track account deletion | RepPath</PageTitle>
+<section class="member-workspace">
+    <h1 class="member-page-title">Track account deletion</h1>
+    <form class="member-panel" @onsubmit="CheckAsync" @onsubmit:preventDefault>
+        <label>Request reference <input class="form-control" autocomplete="off" maxlength="36" @bind="reference" /></label>
+        <button class="btn btn-primary" disabled="@(!ready || busy)">Check status</button>
+        @if (message is not null) { <p role="status">@message</p> }
+    </form>
+</section>
+
+@code {
+    private bool ready;
+    private bool busy;
+    private string? reference;
+    private string? message;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        ready = true;
+        StateHasChanged();
+    }
+
+    private async Task CheckAsync()
+    {
+        if (busy) return;
+        if (!Guid.TryParse(reference, out var id))
+        {
+            message = "Enter the request reference.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var status = await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post, "api/privacy/deletion/status",
+                new AccountDeletionLookup(id), allowMissing: true, authenticate: false);
+            message = status?.Status ?? "Confirmed request unavailable.";
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        { message = "Request status is temporarily unavailable."; }
+        finally { busy = false; }
+    }
+}

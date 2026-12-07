@@ -53,6 +53,14 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<AccountDeletionRequest>(entity =>
+        {
+            entity.ToTable("AccountDeletionRequests");
+            entity.HasKey(row => row.Reference);
+            entity.Property(row => row.Reference).ValueGeneratedNever();
+            entity.HasIndex(row => row.UserId).IsUnique();
+        });
+
         modelBuilder.Entity<AppPreference>(entity =>
         {
             entity.ToTable("AppPreferences");
