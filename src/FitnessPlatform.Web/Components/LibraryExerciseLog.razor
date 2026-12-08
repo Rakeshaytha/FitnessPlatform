@@ -14,6 +14,10 @@
         <form class="member-panel mt-2" @onsubmit="AddSet" @onsubmit:preventDefault>
             <fieldset disabled="@busy">
                 <legend class="h5">Log @ExerciseName</legend>
+                @if (Guide is { } guide)
+                {
+                    <ExerciseGuideTabs Exercise="guide" ShowName="false" />
+                }
                 <PreviousExerciseSet ExerciseId="ExerciseId" Settings="settings" />
                 <p>@Mode.ValidateSet(null, null, null)</p>
                 @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
@@ -112,6 +116,7 @@
 
 @code {
     [Parameter] public Guid ExerciseId { get; set; }
+    [Parameter] public ExerciseResponse? Guide { get; set; }
     [Parameter] public string ExerciseName { get; set; } = "";
     [Parameter] public string? ExerciseType { get; set; }
     [Parameter] public string? TrackingMode { get; set; }

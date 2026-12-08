@@ -1,0 +1,45 @@
+@using FitnessPlatform.Contracts.Exercises
+@inject MemberWorkoutApi Api
+
+<button type="button" class="btn btn-outline-primary btn-sm"
+        aria-expanded="@expanded" disabled="@loading" @onclick="ToggleAsync">
+    @(loading ? "Loading gallery…" : expanded ? "Hide exercise gallery" : "Show exercise gallery")
+</button>
+@if (expanded)
+{
+    @if (exercise is { } guide)
+    {
+        <ExerciseGuideTabs Exercise="guide" ShowName="false" />
+    }
+    else
+    {
+        <p class="catalog-meta" role="status">@message</p>
+    }
+}
+
+@code {
+    [Parameter] public Guid ExerciseId { get; set; }
+    private ExerciseResponse? exercise;
+    private bool expanded;
+    private bool loading;
+    private string message = "";
+
+    private async Task ToggleAsync()
+    {
+        expanded = !expanded;
+        if (!expanded || exercise is not null) return;
+
+        loading = true;
+        try
+        {
+            exercise = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get,
+                $"api/exercise-library/{ExerciseId}", allowMissing: true);
+            message = "No visual guide has been added.";
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            message = "Could not load the exercise gallery. Hide it and try again.";
+        }
+        finally { loading = false; }
+    }
+}

@@ -1,0 +1,12 @@
+.guide-tabs { display: grid; gap: .65rem; min-width: 0; }
+.guide-tabs > :is(h3,h4,p) { margin: 0; }
+.guide-tabs > h4 { font-size: 1rem; }
+.guide-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .3rem;
+    padding: .24rem;
+    border-radius: .85rem;
+    background: #242c39;
+}
+.guide-controls button[aria-pressed="true"] { background: #c6f432; color: #151921; border-color: #c6f432; }

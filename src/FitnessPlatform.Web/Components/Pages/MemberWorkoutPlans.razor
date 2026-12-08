@@ -83,6 +83,7 @@
                                         <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @settings.FormatTimer(exercise.RestSeconds) rest
                                         @if (exercise.DurationSeconds is int seconds) { <span> · @settings.FormatTimer(seconds)</span> }
                                         @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
+                                        <ExpandableExerciseGallery ExerciseId="exercise.ExerciseId" />
                                     </li>
                                 }
                             </ul>

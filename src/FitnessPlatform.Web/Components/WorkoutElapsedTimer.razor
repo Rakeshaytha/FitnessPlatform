@@ -4,15 +4,21 @@
 @using FitnessPlatform.Contracts.WorkoutSessions
 
 <div class="workout-rest-countdown">
-    <strong>@Label · @DisplayTime</strong>
     @if (ExerciseClock is { } clock && EndedAtUtc is null)
     {
-        var action = clock.IsPaused ? "Resume exercise timer" : "Pause exercise timer";
-        <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="@action" title="@action" disabled="@Disabled" @onclick="Toggle">
-            @(clock.IsPaused ? "▶" : "Ⅱ")
-        </button>
+        var action = clock.IsPaused ? "Resume" : "Pause";
+        <div class="exercise-clock">
+            <div><span>@Label</span><strong>@DisplayTime</strong></div>
+            <button type="button" class="btn btn-outline-secondary" aria-label="@($"{action} exercise timer")" disabled="@Disabled" @onclick="Toggle">
+                <span aria-hidden="true">@(clock.IsPaused ? "▶" : "Ⅱ")</span> @action
+            </button>
+        </div>
     }
-    else if (StartedAtUtc is null)
+    else
+    {
+        <strong>@Label · @DisplayTime</strong>
+    }
+    @if (ExerciseClock is null && StartedAtUtc is null)
     {
         <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="Toggle">
             @(stopwatch.IsRunning ? "Pause" : stopwatch.Elapsed == TimeSpan.Zero ? "Start" : "Resume")

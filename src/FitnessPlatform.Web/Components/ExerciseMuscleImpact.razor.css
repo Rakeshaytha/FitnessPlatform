@@ -6,3 +6,11 @@
 .primary-muscle { color: #c6f432; }
 .supporting-muscle { color: #38bdf8; }
 .muscle-chip { display: inline-block; background: #242c39; border-radius: 1rem; padding: .2rem .55rem; margin: .15rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .active-muscle { animation: muscle-highlight 650ms ease-out both; }
+}
+@keyframes muscle-highlight {
+    from { fill-opacity: .35; }
+    to { fill-opacity: 1; }
+}

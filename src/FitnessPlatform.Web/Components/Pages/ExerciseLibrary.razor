@@ -132,7 +132,7 @@
                                 </button>
                             </header>
                             <div class="exercise-library-actions">
-                                <LibraryExerciseLog @key="exercise.Id" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" />
+                                <LibraryExerciseLog @key="exercise.Id" Guide="exercise" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" />
                                 <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
                                         @onclick="() => ToggleProgress(exercise.Id)">
                                     <span aria-hidden="true">↗</span> Exercise progress
@@ -158,13 +158,7 @@
                             }
                             <details class="exercise-content-card exercise-content-guide">
                                 <summary>Form guide and muscles</summary>
-                                <ExerciseMediaGuide Exercise="exercise" />
-                                <ExerciseMuscleImpact Exercise="exercise" />
-                                @if (!string.IsNullOrWhiteSpace(exercise.Instructions))
-                                {
-                                    <h3>Instructions</h3>
-                                    <div class="exercise-content-body"><ExerciseInstructionContent Value="@exercise.Instructions" /></div>
-                                }
+                                <ExerciseGuideTabs Exercise="exercise" ShowName="false" />
                             </details>
                         </article>
                         }

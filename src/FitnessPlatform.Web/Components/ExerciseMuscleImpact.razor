@@ -11,7 +11,8 @@
                         <ellipse cx="50" cy="16" rx="10" ry="11" fill="@ExerciseMuscleMap.NeutralColor" />
                         @foreach (var part in regions)
                         {
-                            <polygon points="@string.Join(" ", part.Points.Select(point => $"{point.X},{point.Y}"))" fill="@ExerciseMuscleMap.ColorFor(part.Group, primary, supporting)" stroke="#151921" stroke-width="1.2" />
+                            var color = ExerciseMuscleMap.ColorFor(part.Group, primary, supporting);
+                            <polygon class="@(color != ExerciseMuscleMap.NeutralColor ? "active-muscle" : null)" points="@string.Join(" ", part.Points.Select(point => $"{point.X},{point.Y}"))" fill="@color" stroke="#151921" stroke-width="1.2" />
                         }
                     </svg>
                     <figcaption>@label</figcaption>
@@ -27,6 +28,11 @@
             <p><strong class="supporting-muscle">Supporting</strong> @foreach (var tag in supporting) { <span class="muscle-chip">@tag</span> }</p>
         }
     </section>
+}
+
+else
+{
+    <p>Muscle impact data is unavailable for this exercise.</p>
 }
 
 @code {
