@@ -12,18 +12,28 @@
             @if (schedule.Policy.AllowSuggested && schedule.SuggestedDays.Length > 0)
             {
                 <p>Suggested weekdays · @string.Join(", ", schedule.SuggestedDays)</p>
-                <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => SetupAsync(true)">Use suggested days</button>
+                <button type="button" class="rep-ui-button" disabled="@busy" @onclick="() => SetupAsync(true)">Use Suggested Weekdays</button>
             }
             @if (schedule.Policy.AllowManual && schedule.SuggestedDays.Length > 0)
             {
-                <fieldset disabled="@busy">
+                <fieldset class="rep-weekday-field" disabled="@busy">
                     <legend class="h5">Choose @schedule.SuggestedDays.Length training weekdays</legend>
                     @foreach (var day in Enum.GetValues<DayOfWeek>())
                     {
-                        <label class="me-3"><input type="checkbox" checked="@days.Contains(day)" @onchange="args => Pick(day, args)" /> @day</label>
+                        <label class="rep-weekday-tile">
+                            <input type="checkbox" checked="@days.Contains(day)" @onchange="args => Pick(day, args)" />
+                            @if (days.Contains(day))
+                            {
+                                <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor"
+                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M10 14h8M3 12v4m22-4v4M6 8h4v12H6zm12 0h4v12h-4z" />
+                                </svg>
+                            }
+                            <span>@day</span>
+                        </label>
                     }
                 </fieldset>
-                <button type="button" class="btn btn-primary" disabled="@(busy || days.Count != schedule.SuggestedDays.Length)" @onclick="() => SetupAsync(false)">Save weekdays</button>
+                <button type="button" class="rep-ui-button rep-ui-primary rep-schedule-save" disabled="@(busy || days.Count != schedule.SuggestedDays.Length)" @onclick="() => SetupAsync(false)">Save Training Schedule <span aria-hidden="true">→</span></button>
             }
             @if (schedule.SuggestedDays.Length == 0) { <p>This plan needs between one and seven training days to use a weekly schedule.</p> }
         }

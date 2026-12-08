@@ -54,23 +54,17 @@
                             </div>
                             <button type="button" class="btn btn-outline-primary" disabled="@(days.Count >= 7)" @onclick="AddDay">Add day</button>
                         </header>
-                        <details class="builder-filters">
-                            <summary>Exercise filters@(HasExerciseFilters ? " · active" : "")</summary>
-                            <div class="builder-filter-fields">
-                            <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
-                            <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="exerciseBodyPart" />
-                            <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="exerciseEquipment" />
-                            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="exerciseMuscle" />
-                            <label>Supporting muscle <input class="form-control" maxlength="100" @bind="supportingMuscle" /></label>
-                            <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="exerciseLocation" />
-                            <label class="form-check"><input class="form-check-input" type="checkbox" @bind="exerciseFavouritesOnly" /> My favourites only</label>
+                        <AppSelectionDialog Title="Exercise filters" Trigger="@(HasExerciseFilters ? "Exercise filters · active" : "Exercise filters")"
+                                            FilterIcon="true" Open="CopyExerciseFilters" Reset="ResetDraftExerciseFilters" Apply="ApplyExerciseFilters">
+                            <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="draftExerciseType" />
+                            <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="draftExerciseBodyPart" />
+                            <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftExerciseEquipment" />
+                            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftExerciseMuscle" />
+                            <label>Supporting muscle <input class="form-control" maxlength="100" @bind="draftSupportingMuscle" /></label>
+                            <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="draftExerciseLocation" />
+                            <label class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" @bind="draftExerciseFavourites" /> My favourites only</label>
                             <a href="exercises" target="_blank" rel="noopener noreferrer">Manage favourites (new tab)</a>
-                            @if (HasExerciseFilters)
-                            {
-                                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearExerciseFilters">Reset filters</button>
-                            }
-                            </div>
-                        </details>
+                        </AppSelectionDialog>
                         @foreach (var day in days)
                         {
                             <section class="member-panel member-builder-day" @key="day">
@@ -206,32 +200,23 @@
     }
     else
     {
-        <form class="member-plan-builder-tools" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <div class="member-plan-builder-tools">
             <SearchableCatalogPicker @key="planPickerRevision" TOption="MemberPlanOption" Label="Find plan"
                 Placeholder="Search plan names" EmptyMessage="No plans match this search."
                 SelectedName="@search" Name="item => item.Name" Lookup="FindPlansAsync" SelectionChanged="SelectCatalogPlanAsync" />
-            <label>Training location
-                <select class="form-select" @bind="planLocation">
-                    <option value="">All locations</option>
-                    @foreach (var location in MasterOptionChoices.For(masterOptions, "training-location", planLocation))
-                    {
-                        <option value="@location">@(location == "Mixed" ? "Hybrid (home and gym)" : location)</option>
-                    }
-                </select>
-            </label>
-            <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="planType" />
-            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="planMuscle" />
-            <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="planBodyPart" />
-            <ExerciseCategorySelect Label="Available equipment" Options="@filterOptions.Equipment" @bind-Value="planEquipment" />
-            <label>Days per week
-                <select class="form-select" @bind="planDays">
-                    <option value="0">Any</option>
-                    @foreach (var days in Enumerable.Range(1, 7)) { <option value="@days">@days</option> }
-                </select>
-            </label>
-            <label><input type="checkbox" class="form-check-input" @bind="matchesDiet" /> Matches my food preferences</label>
-            <button class="btn btn-outline-primary" disabled="@busy">Apply filters</button>
-        </form>
+            <AppSelectionDialog Title="Template filters" Trigger="Template filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyTemplateFilters" Reset="ResetTemplateFilters" Apply="ApplyTemplateFiltersAsync">
+                <ExerciseCategorySelect Label="Training location" EmptyLabel="All locations"
+                    Options="@(MasterOptionChoices.For(masterOptions, "training-location", draftPlanLocation).ToArray())"
+                    OptionLabel="@(value => value == "Mixed" ? "Hybrid (home and gym)" : value)" @bind-Value="draftPlanLocation" />
+                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="draftPlanType" />
+                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftPlanMuscle" />
+                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="draftPlanBodyPart" />
+                <ExerciseCategorySelect Label="Available equipment" Options="@filterOptions.Equipment" @bind-Value="draftPlanEquipment" />
+                <ExerciseCategorySelect Label="Days per week" EmptyLabel="Any" Options="DayChoices" @bind-Value="draftPlanDays" />
+                <label class="form-check form-switch"><input type="checkbox" class="form-check-input" role="switch" @bind="draftMatchesDiet" /> Matches my food preferences</label>
+            </AppSelectionDialog>
+        </div>
         @if (catalog is { } result)
         {
             @if (filteredPlan is null && result.Items.Count == 0) { <p>No plans match these filters.</p> }
@@ -557,6 +542,47 @@
     }
 
     private string supportingMuscle = "";
+    private static readonly string[] DayChoices = ["1", "2", "3", "4", "5", "6", "7"];
+    private string draftPlanLocation = "", draftPlanType = "", draftPlanMuscle = "", draftPlanBodyPart = "", draftPlanEquipment = "", draftPlanDays = "";
+    private bool draftMatchesDiet;
+
+    private void CopyTemplateFilters() =>
+        (draftPlanLocation, draftPlanType, draftPlanMuscle, draftPlanBodyPart, draftPlanEquipment, draftPlanDays, draftMatchesDiet) =
+        (planLocation, planType, planMuscle, planBodyPart, planEquipment, planDays > 0 ? DayChoices[planDays - 1] : "", matchesDiet);
+
+    private void ResetTemplateFilters() =>
+        (draftPlanLocation, draftPlanType, draftPlanMuscle, draftPlanBodyPart, draftPlanEquipment, draftPlanDays, draftMatchesDiet) =
+        ("", "", "", "", "", "", false);
+
+    private Task ApplyTemplateFiltersAsync()
+    {
+        (planLocation, planType, planMuscle, planBodyPart, planEquipment, planDays, matchesDiet) =
+            (draftPlanLocation, draftPlanType, draftPlanMuscle, draftPlanBodyPart, draftPlanEquipment,
+                Array.IndexOf(DayChoices, draftPlanDays) + 1, draftMatchesDiet);
+        return SearchAsync();
+    }
+
+    private string draftExerciseType = "", draftExerciseBodyPart = "", draftExerciseEquipment = "";
+    private string draftExerciseMuscle = "", draftSupportingMuscle = "", draftExerciseLocation = "";
+    private bool draftExerciseFavourites;
+
+    private void CopyExerciseFilters() =>
+        (draftExerciseType, draftExerciseBodyPart, draftExerciseEquipment, draftExerciseMuscle,
+            draftSupportingMuscle, draftExerciseLocation, draftExerciseFavourites) =
+        (exerciseType, exerciseBodyPart, exerciseEquipment, exerciseMuscle, supportingMuscle, exerciseLocation, exerciseFavouritesOnly);
+
+    private void ResetDraftExerciseFilters() =>
+        (draftExerciseType, draftExerciseBodyPart, draftExerciseEquipment, draftExerciseMuscle,
+            draftSupportingMuscle, draftExerciseLocation, draftExerciseFavourites) = ("", "", "", "", "", "", false);
+
+    private void ApplyExerciseFilters()
+    {
+        (exerciseType, exerciseBodyPart, exerciseEquipment, exerciseMuscle, supportingMuscle, exerciseLocation, exerciseFavouritesOnly) =
+            (draftExerciseType, draftExerciseBodyPart, draftExerciseEquipment, draftExerciseMuscle,
+                draftSupportingMuscle, draftExerciseLocation, draftExerciseFavourites);
+        pickerRevision++;
+    }
+
     private bool HasExerciseFilters => supportingMuscle.Length > 0 || exerciseFavouritesOnly || exerciseMuscle.Length > 0 ||
         exerciseType.Length > 0 || exerciseLocation.Length > 0 || exerciseBodyPart.Length > 0 || exerciseEquipment.Length > 0;
 

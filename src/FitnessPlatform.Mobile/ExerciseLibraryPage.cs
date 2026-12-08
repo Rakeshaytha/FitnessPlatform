@@ -16,22 +16,23 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private readonly List<(Button Button, string? Type, string? Muscle, string? Body)> chips = [];
     private bool applyingChip;
     private readonly SearchBar search = new() { Placeholder = "Search exercises" };
-    private readonly Picker location = new() { Title = "Location" };
-    private readonly Picker bodyPart = new() { Title = "Body part" };
-    private readonly Picker muscle = new() { Title = "Muscle group" };
-    private readonly Picker type = new() { Title = "Workout type" };
-    private readonly Picker equipment = new() { Title = "Equipment" };
+    private readonly AppSelectionField location = new() { Title = "Location" };
+    private readonly AppSelectionField bodyPart = new() { Title = "Body part" };
+    private readonly AppSelectionField muscle = new() { Title = "Muscle group" };
+    private readonly AppSelectionField type = new() { Title = "Workout type" };
+    private readonly AppSelectionField equipment = new() { Title = "Equipment" };
     private readonly Switch favourites = new();
     private readonly Entry supportingMuscle = new() { Placeholder = "For example, Core or Triceps", MaxLength = 100 };
     private readonly Switch wearableOnly = new();
-    private readonly Picker grouping = new()
+    private readonly AppSelectionField grouping = new()
     {
         Title = "Group by",
         ItemsSource = new[] { "Muscle group", "Body part", "Workout type" },
         SelectedIndex = 0
     };
     private readonly Label status = Text("");
-    private readonly VerticalStackLayout filters = new() { Spacing = 6, IsVisible = false };
+    private readonly VerticalStackLayout activeFilters = new() { Spacing = 6 };
+    private bool editingFilters;
     private readonly VerticalStackLayout groups = new() { Spacing = 9 };
     private readonly ScrollView categoryBar;
     private int revision;
@@ -59,17 +60,10 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         SemanticProperties.SetDescription(wearableOnly, "Wearable sync only");
         Body.Children.RemoveAt(0);
         Body.Padding = new Thickness(14, 12, 14, 18);
-        Body.Add(Card(WorkoutIcon.Header(search, WorkoutIcon.Create("☷", "Show or hide filters", () =>
-        {
-            filters.IsVisible = !filters.IsVisible;
-            return Task.CompletedTask;
-        })), WearableFilter()));
+        Body.Add(Card(WorkoutIcon.Header(search, WorkoutIcon.Create("☷", "Exercise filters", EditFiltersAsync)), WearableFilter()));
+        Body.Add(activeFilters);
         categoryBar = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = chipRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Never };
         Body.Add(categoryBar);
-        filters.Add(Card(Field("Training location", location), Field("Body part", bodyPart), Field("Muscle group", muscle), Field("Supporting muscle", supportingMuscle),
-            Field("Workout type", type), Field("Equipment", equipment), Field("Group by", grouping),
-            WorkoutIcon.Header(Text("Favourites only"), favourites)));
-        Body.Add(filters);
         if (choose is null)
         {
             var custom = new ToolbarItem { Text = "Add custom exercise", IconImageSource = WorkoutIcon.Image("+", primary: true) };
@@ -84,7 +78,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         foreach (var picker in new[] { location, bodyPart, muscle, type, equipment })
             picker.SelectedIndexChanged += async (_, _) =>
             {
-                if (!ready || applyingChip) return;
+                if (!ready || applyingChip || editingFilters) return;
                 RefreshChips();
                 await SearchAsync();
             };
@@ -93,6 +87,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         wearableOnly.Toggled += async (_, _) => await SearchAsync();
         grouping.SelectedIndexChanged += async (_, _) =>
         {
+            if (editingFilters) return;
             chips.Clear();
             chipRow.Clear();
             RefreshChips();
@@ -103,6 +98,8 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
+        if (editingFilters) return;
         if (!ready)
         {
             await RunAsync(async () =>
@@ -123,6 +120,96 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         }
         RefreshChips();
         await SearchAsync();
+    }
+
+    private AppSelectionField[] AdvancedFields => [location, bodyPart, muscle, type, equipment, grouping];
+
+    private async Task EditFiltersAsync()
+    {
+        var fields = AdvancedFields;
+        var indexes = fields.Select(field => field.SelectedIndex).ToArray();
+        var supporting = supportingMuscle.Text;
+        var onlyFavourites = favourites.IsToggled;
+        var onlyWearable = wearableOnly.IsToggled;
+        var wearable = new Switch { IsToggled = onlyWearable, OnColor = KineticLogPage.Lime };
+        favourites.OnColor = KineticLogPage.Lime;
+        var content = new VerticalStackLayout { Spacing = 8, Children =
+        {
+            location, bodyPart, muscle, Field("Supporting muscle", supportingMuscle), type, equipment, grouping,
+            WorkoutIcon.Header(Text("Favourites only"), favourites),
+            WorkoutIcon.Header(Text("Wearable sync only"), wearable)
+        } };
+        var apply = new Button();
+        AppControls.StyleButton(apply, "Apply");
+        var reset = AppControls.Action("Reset", () =>
+        {
+            foreach (var field in fields) field.SelectedIndex = 0;
+            supportingMuscle.Text = "";
+            favourites.IsToggled = wearable.IsToggled = false;
+            return Task.CompletedTask;
+        }, primary: false);
+        editingFilters = true;
+        var applied = false;
+        try
+        {
+            applied = await AppControls.ShowPanelAsync(this, "Exercise filters", content, apply, reset);
+            if (applied) wearableOnly.IsToggled = wearable.IsToggled;
+        }
+        finally
+        {
+            content.Clear();
+            // Supporting muscle and favourites are nested in disposable rows.
+            if (supportingMuscle.Parent is Layout field) field.Remove(supportingMuscle);
+            if (favourites.Parent is Layout row) row.Remove(favourites);
+            if (!applied)
+            {
+                for (var index = 0; index < fields.Length; index++) fields[index].SelectedIndex = indexes[index];
+                supportingMuscle.Text = supporting;
+                favourites.IsToggled = onlyFavourites;
+            }
+            editingFilters = false;
+        }
+        if (!applied) return;
+        chips.Clear();
+        chipRow.Clear();
+        RefreshChips();
+        await SearchAsync();
+    }
+
+    private void RefreshActiveFilters()
+    {
+        activeFilters.Clear();
+        var row = new HorizontalStackLayout { Spacing = 7 };
+        foreach (var field in AdvancedFields)
+        {
+            if (Selection(field) is not { } value) continue;
+            row.Add(AppControls.Chip(value, () =>
+            {
+                field.SelectedIndex = 0;
+                return Task.CompletedTask;
+            }));
+        }
+        if (!string.IsNullOrWhiteSpace(supportingMuscle.Text))
+            row.Add(AppControls.Chip(supportingMuscle.Text, () =>
+            {
+                supportingMuscle.Text = "";
+                return Task.CompletedTask;
+            }));
+        if (favourites.IsToggled)
+            row.Add(AppControls.Chip("Favourites", () =>
+            {
+                favourites.IsToggled = false;
+                return Task.CompletedTask;
+            }));
+        if (wearableOnly.IsToggled)
+            row.Add(AppControls.Chip("Wearable sync", () =>
+            {
+                wearableOnly.IsToggled = false;
+                return Task.CompletedTask;
+            }));
+        if (row.Children.Count > 0)
+            activeFilters.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = row,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Never });
     }
 
     private void RefreshChips()
@@ -162,13 +249,13 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private static View Field(string label, View control) =>
         new VerticalStackLayout { Spacing = 2, Children = { Text(label), control } };
 
-    private static void Populate(Picker picker, IEnumerable<string> options, string first)
+    private static void Populate(AppSelectionField picker, IEnumerable<string> options, string first)
     {
         picker.ItemsSource = new[] { first }.Concat(options).ToList();
         picker.SelectedIndex = 0;
     }
 
-    private static string? Selection(Picker picker) => picker.SelectedIndex > 0 ? picker.SelectedItem as string : null;
+    private static string? Selection(AppSelectionField picker) => picker.SelectedIndex > 0 ? picker.SelectedItem as string : null;
 
     private Task SelectCategoryAsync(string? typeValue, string? muscleValue, string? bodyValue = null)
     {
@@ -184,12 +271,13 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         return SearchAsync();
     }
 
-    private static int IndexOf(Picker picker, string? value) =>
+    private static int IndexOf(AppSelectionField picker, string? value) =>
         value is null ? 0 : picker.ItemsSource?.IndexOf(value) ?? -1;
 
     private Task SearchAsync(bool debounce = false)
     {
-        if (!ready) return Task.CompletedTask;
+        if (!ready || editingFilters) return Task.CompletedTask;
+        RefreshActiveFilters();
         Results.Children.Clear();
         groups.Children.Clear();
         if (ShowSubGroupGrid)
@@ -206,7 +294,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
             WearableOnly: wearableOnly.IsToggled, SupportingMuscle: supportingMuscle.Text), debounce);
     }
 
-    private Picker GroupPicker => grouping.SelectedIndex switch
+    private AppSelectionField GroupPicker => grouping.SelectedIndex switch
     {
         1 => bodyPart,
         2 => type,
@@ -407,7 +495,7 @@ internal sealed class LibraryExercisePage : KineticLogPage
         if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
         {
             exerciseClock = new(DateTime.UtcNow);
-            Body.Add(new WorkoutElapsedControl("Exercise timer", settings, exerciseClock: exerciseClock));
+            Body.Add(new WorkoutElapsedControl("Exercise time", settings, exerciseClock: exerciseClock));
         }
         Body.Add(new PreviousExerciseSet(api, exercise.Id, settings));
         rest.ApplySettings(settings);
@@ -476,7 +564,7 @@ internal sealed class LibraryExercisePage : KineticLogPage
             return Task.CompletedTask;
         });
         edit.IsVisible = false;
-        var remove = WorkoutIcon.Create("×", "Remove draft set", () =>
+        Task RemoveDraft()
         {
             var index = sets.FindIndex(item => item.Fields == set);
             if (index < 0) return Task.CompletedTask;
@@ -495,8 +583,9 @@ internal sealed class LibraryExercisePage : KineticLogPage
                 sets[i].Title.Text = $"Set {i + 1}";
             RefreshSetCount();
             return Task.CompletedTask;
-        });
-        var actions = set.SetActions(this, "Add New Set", () =>
+        }
+        var remove = WorkoutIcon.Create("×", "Remove draft set", RemoveDraft);
+        var actions = set.SetActions(this, "Log set", () =>
         {
             if (sets.Count >= 50 || sets[^1].Fields != set || !set.TryRead(out var values))
                 return Task.CompletedTask;
@@ -506,8 +595,24 @@ internal sealed class LibraryExercisePage : KineticLogPage
             summary.Text = FormatSet(settings, values);
             recorded.IsVisible = true;
             edit.IsVisible = true;
-            rest.StartIfEnabled();
+            WorkoutRestCountdown.ConfirmSet();
             AddSet();
+            var next = sets[^1];
+            rest.StartIfEnabled(summary: $"Set logged · {FormatSet(settings, values)}", undo: async () =>
+            {
+                if (sets.Count < 2 || sets[^1].Fields != next.Fields || sets[^2].Fields != set) return;
+                if (next.Fields.HasEnteredValues && !await DisplayAlertAsync("Undo last set?",
+                    "The measurements in the next set draft will be cleared.", "Undo", "Keep"))
+                    return;
+                fields.Remove(next.Card);
+                sets.RemoveAt(sets.Count - 1);
+                set.IsVisible = true;
+                recorded.IsVisible = edit.IsVisible = false;
+                sets[^1].Actions.IsVisible = true;
+                rest.Stop();
+                set.SetTimingActive(true);
+                RefreshSetCount();
+            });
             return Task.CompletedTask;
         }, showLabel: true);
         actions.IsVisible = sets.Count < 49;

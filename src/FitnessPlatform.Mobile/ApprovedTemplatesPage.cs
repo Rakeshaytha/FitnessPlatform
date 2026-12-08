@@ -8,11 +8,11 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
 {
     private readonly MemberTrainingApi api;
     private readonly SearchBar search = new() { Placeholder = "Find a training plan" };
-    private readonly Picker location = new() { Title = "Location", ItemsSource = new[] { "All locations", "Gym", "Home", "Mixed" }, SelectedIndex = 0 };
-    private readonly Picker days = new() { Title = "Days per week", ItemsSource = new[] { "Any number" }.Concat(Enumerable.Range(1, 7).Select(day => day.ToString())).ToList(), SelectedIndex = 0 };
-    private readonly Picker bodyPart = new() { Title = "Body part", ItemsSource = new[] { "All body parts" }.Concat(ExerciseBodyRegion.Names).ToList(), SelectedIndex = 0 };
-    private readonly Picker equipment = new() { Title = "Available equipment" };
-    private readonly Picker type = new() { Title = "Workout type" };
+    private readonly AppSelectionField location = new() { Title = "Location", ItemsSource = new[] { "All locations", "Gym", "Home", "Mixed" }, SelectedIndex = 0 };
+    private readonly AppSelectionField days = new() { Title = "Days per week", ItemsSource = new[] { "Any number" }.Concat(Enumerable.Range(1, 7).Select(day => day.ToString())).ToList(), SelectedIndex = 0 };
+    private readonly AppSelectionField bodyPart = new() { Title = "Body part", ItemsSource = new[] { "All body parts" }.Concat(ExerciseBodyRegion.Names).ToList(), SelectedIndex = 0 };
+    private readonly AppSelectionField equipment = new() { Title = "Available equipment" };
+    private readonly AppSelectionField type = new() { Title = "Workout type" };
     private bool loaded;
 
     public ApprovedTemplatesPage(MemberTrainingApi api, string? focus = null, string? venue = null) : base("Approved templates")
@@ -22,16 +22,7 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
         if (venue is not null) location.SelectedItem = venue;
         Body.Add(search);
         search.SearchButtonPressed += async (_, _) => await ApplyAsync();
-        var filters = Card(Text("Location"), location, Text("Days per week"), days, Text("Body part"), bodyPart,
-            Text("Workout type"), type, Text("Available equipment"), equipment,
-            Text("Equipment matching allows bodyweight and the selected equipment only."));
-        filters.IsVisible = false;
-        Body.Add(WorkoutIcon.Header(Text("Template filters"), WorkoutIcon.Create("☷", "Show or hide template filters", () =>
-        {
-            filters.IsVisible = !filters.IsVisible;
-            return Task.CompletedTask;
-        })));
-        Body.Add(filters);
+        Body.Add(AppControls.Action("Template filters", EditFiltersAsync, primary: false));
         Body.Add(Action("Find matching templates", ApplyAsync));
         AddResults();
     }
@@ -39,6 +30,7 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (loaded) return;
         await RunAsync(async () =>
         {
@@ -51,7 +43,32 @@ internal sealed class ApprovedTemplatesPage : MemberContentPage
         await ApplyAsync();
     }
 
-    private static string? Selected(Picker picker) => picker.SelectedIndex > 0 ? picker.SelectedItem as string : null;
+    private async Task EditFiltersAsync()
+    {
+        AppSelectionField[] fields = [location, days, bodyPart, type, equipment];
+        var original = fields.Select(field => field.SelectedIndex).ToArray();
+        var panel = new VerticalStackLayout { Spacing = 8 };
+        foreach (var field in fields) panel.Add(field);
+        panel.Add(Text("Equipment matching allows bodyweight and the selected equipment only."));
+        var apply = new Button();
+        AppControls.StyleButton(apply, "Apply");
+        var reset = AppControls.Action("Reset", () =>
+        {
+            foreach (var field in fields) field.SelectedIndex = 0;
+            return Task.CompletedTask;
+        }, primary: false);
+        var applied = false;
+        try { applied = await AppControls.ShowPanelAsync(this, "Template filters", panel, apply, reset); }
+        finally
+        {
+            panel.Clear();
+            if (!applied)
+                for (var index = 0; index < fields.Length; index++) fields[index].SelectedIndex = original[index];
+        }
+        if (applied) await ApplyAsync();
+    }
+
+    private static string? Selected(AppSelectionField picker) => picker.SelectedIndex > 0 ? picker.SelectedItem as string : null;
 
     private Task ApplyAsync()
     {
@@ -105,6 +122,7 @@ internal sealed class TemplatePreviewPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (!loaded)
             await LoadAsync();
     }

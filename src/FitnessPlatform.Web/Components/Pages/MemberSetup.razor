@@ -107,38 +107,15 @@
             }
             <form @onsubmit="SaveWorkoutAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
-                    <label>Training location
-                        <select class="form-select" required @bind="workout.TrainingLocation">
-                            @foreach (var option in MasterOptionChoices.For(masterOptions, "training-location", workout.TrainingLocation))
-                            {
-                                <option value="@option">@option</option>
-                            }
-                        </select>
-                    </label>
-                    <label>Experience level
-                        <select class="form-select" required @bind="workout.ExperienceLevel">
-                            @foreach (var option in MasterOptionChoices.For(masterOptions, "experience-level", workout.ExperienceLevel))
-                            {
-                                <option value="@option">@option</option>
-                            }
-                        </select>
-                    </label>
-                    <label>Days per week
-                        <select class="form-select" @bind="workout.DaysPerWeek">
-                            @for (var days = 1; days <= 7; days++)
-                            {
-                                <option value="@days">@days</option>
-                            }
-                        </select>
-                    </label>
-                    <label>Minutes per session
-                        <select class="form-select" @bind="workout.SessionDurationMinutes">
-                            @for (var minutes = 15; minutes <= 180; minutes++)
-                            {
-                                <option value="@minutes">@minutes minutes</option>
-                            }
-                        </select>
-                    </label>
+                    <ExerciseCategorySelect Label="Training location" AllowEmpty="false" EmptyLabel="Select a training location"
+                        Options="@(MasterOptionChoices.For(masterOptions, "training-location", workout.TrainingLocation).ToArray())" @bind-Value="workout.TrainingLocation" />
+                    <ExerciseCategorySelect Label="Experience level" AllowEmpty="false" EmptyLabel="Select an experience level"
+                        Options="@(MasterOptionChoices.For(masterOptions, "experience-level", workout.ExperienceLevel).ToArray())" @bind-Value="workout.ExperienceLevel" />
+                    <ExerciseCategorySelect Label="Days per week" AllowEmpty="false" SortOptions="false" Options="DaysOptions"
+                        Value="@workout.DaysPerWeek.ToString()" ValueChanged="value => workout.DaysPerWeek = int.Parse(value)" />
+                    <ExerciseCategorySelect Label="Minutes per session" AllowEmpty="false" SortOptions="false" Options="DurationOptions"
+                        OptionLabel='value => value + " minutes"' Value="@workout.SessionDurationMinutes.ToString()"
+                        ValueChanged="value => workout.SessionDurationMinutes = int.Parse(value)" />
                     <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">@(current.WorkoutPreferences is not null ? "Save workout preferences" : "Save workout preferences and continue")</button></div>
                 </fieldset>
             </form>
@@ -151,24 +128,10 @@
             <h2 tabindex="-1" @ref="stepHeading">Dietary preferences</h2>
             <form @onsubmit="SaveDietAsync" @onsubmit:preventDefault>
                 <fieldset class="setup-fields" disabled="@busy">
-                    <label>Diet type
-                        <select class="form-select" required @bind="diet.DietType">
-                            <option value="">Select a diet type</option>
-                            @foreach (var option in MasterOptionChoices.For(masterOptions, "diet-type", diet.DietType))
-                            {
-                                <option value="@option">@option</option>
-                            }
-                        </select>
-                    </label>
-                    <label>Preferred cuisine
-                        <select class="form-select" required @bind="diet.PreferredCuisine">
-                            <option value="">Select a cuisine</option>
-                            @foreach (var option in MasterOptionChoices.For(masterOptions, "cuisine", diet.PreferredCuisine))
-                            {
-                                <option value="@option">@option</option>
-                            }
-                        </select>
-                    </label>
+                    <ExerciseCategorySelect Label="Diet type" AllowEmpty="false" EmptyLabel="Select a diet type"
+                        Options="@(MasterOptionChoices.For(masterOptions, "diet-type", diet.DietType).ToArray())" @bind-Value="diet.DietType" />
+                    <ExerciseCategorySelect Label="Preferred cuisine" AllowEmpty="false" EmptyLabel="Select a cuisine"
+                        Options="@(MasterOptionChoices.For(masterOptions, "cuisine", diet.PreferredCuisine).ToArray())" @bind-Value="diet.PreferredCuisine" />
                     <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesEggs" /> Include eggs</label>
                     <label class="form-check"><input class="form-check-input" type="checkbox" @bind="diet.IncludesMeat" /> Include meat</label>
                     <div class="setup-actions"><button class="btn btn-outline-primary" type="submit">@(current.DietaryPreferences is not null ? "Save dietary preferences" : "Save dietary preferences and finish")</button></div>
@@ -293,9 +256,26 @@
     private Task SaveGoalsAsync() => SaveAsync("fitness-goals",
         new AssignFitnessGoalsRequest { FitnessGoalIds = selectedGoals.ToList() }, "Goals saved.");
 
-    private Task SaveWorkoutAsync() => SaveAsync("workout-preferences", workout, "Workout preferences saved.");
+    private static readonly string[] DaysOptions = Enumerable.Range(1, 7).Select(value => value.ToString()).ToArray();
+    private static readonly string[] DurationOptions = Enumerable.Range(15, 166).Select(value => value.ToString()).ToArray();
 
-    private Task SaveDietAsync() => SaveAsync("dietary-preferences", diet, "Dietary preferences saved.");
+    private Task SaveWorkoutAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(workout.TrainingLocation) && !string.IsNullOrWhiteSpace(workout.ExperienceLevel))
+            return SaveAsync("workout-preferences", workout, "Workout preferences saved.");
+
+        error = "Select a training location and experience level.";
+        return Task.CompletedTask;
+    }
+
+    private Task SaveDietAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(diet.DietType) && !string.IsNullOrWhiteSpace(diet.PreferredCuisine))
+            return SaveAsync("dietary-preferences", diet, "Dietary preferences saved.");
+
+        error = "Select a diet type and preferred cuisine.";
+        return Task.CompletedTask;
+    }
 
     private Task SaveAsync(string section, object request, string success) => RunAsync(async () =>
     {

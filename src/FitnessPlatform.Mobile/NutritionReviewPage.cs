@@ -7,7 +7,7 @@ internal sealed class NutritionReviewPage : MemberContentPage
     private readonly MemberTrainingApi api;
     private readonly NutritionDraftOption draft;
     private readonly Guid? selectedProfessional;
-    private readonly Picker professionals = new()
+    private readonly AppSelectionField professionals = new()
     {
         Title = "Choose a nutritionist",
         ItemDisplayBinding = new Binding(nameof(NutritionProfessionalOption.Name))
@@ -32,6 +32,7 @@ internal sealed class NutritionReviewPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (!loaded)
             await LoadAsync();
     }
@@ -44,7 +45,7 @@ internal sealed class NutritionReviewPage : MemberContentPage
         if (selectedProfessional is Guid id)
             professionals.SelectedIndex = available.FindIndex(item => item.Id == id);
         Results.Children.Clear();
-        if (professionals.Items.Count == 0)
+        if (available.Count == 0)
             Results.Add(Text("No verified nutritionists are currently available."));
         loaded = true;
     }, "Could not load nutritionists. Try again.");

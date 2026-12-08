@@ -34,22 +34,15 @@
             </button>
             @if (showTrends) { <WorkoutExerciseTrends /> }
         </section>
-        <details class="member-panel rep-history-filters">
-        <summary>Filter history</summary>
-        <form class="history-filters" @onsubmit="() => LoadPageAsync(1)" @onsubmit:preventDefault>
-            <label>Status
-                <select class="form-select" @bind="status">
-                    <option value="">All sessions</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Cancelled">Cancelled</option>
-                </select>
-            </label>
-            <label>From <input class="form-control" type="date" @bind="fromDate" /></label>
-            <label>To <input class="form-control" type="date" @bind="toDate" /></label>
-            <button class="btn btn-outline-primary" disabled="@busy">Apply filter</button>
-            <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
-        </form>
-        </details>
+        <div class="rep-ui-chips">
+            <AppSelectionDialog Title="History filters" Trigger="Filter history" FilterIcon="true" Disabled="@busy"
+                                Open="CopyHistoryFilters" Reset="ResetHistoryFilters" Apply="ApplyHistoryFiltersAsync">
+                <ExerciseCategorySelect Label="Status" Options="HistoryStatuses" @bind-Value="draftStatus" />
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+            </AppSelectionDialog>
+            <button class="rep-ui-button" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
+        </div>
 
         @if (selected is { } summary)
         {
@@ -222,6 +215,20 @@
         });
         ready = true;
         StateHasChanged();
+    }
+
+    private static readonly string[] HistoryStatuses = ["Completed", "Cancelled"];
+    private string draftStatus = "";
+    private DateOnly? draftFrom, draftTo;
+
+    private void CopyHistoryFilters() => (draftStatus, draftFrom, draftTo) = (status, fromDate, toDate);
+
+    private void ResetHistoryFilters() => (draftStatus, draftFrom, draftTo) = ("", null, null);
+
+    private Task ApplyHistoryFiltersAsync()
+    {
+        (status, fromDate, toDate) = (draftStatus, draftFrom, draftTo);
+        return LoadPageAsync(1);
     }
 
     private Task LoadPageAsync(int page) => RunAsync(() => FetchPageAsync(page, new HistoryFilter(status, fromDate, toDate)));

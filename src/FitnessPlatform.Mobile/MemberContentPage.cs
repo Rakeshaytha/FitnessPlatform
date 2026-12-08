@@ -72,7 +72,7 @@ internal abstract class MemberContentPage : ContentPage
 
     internal static Button Action(string caption, Func<Task> action)
     {
-        var button = TextAction(caption, action);
+        var button = AppControls.Action(caption, action);
         if (WorkoutIcon.ForAction(caption) is { } glyph)
             WorkoutIcon.Apply(button, glyph, caption);
         return button;

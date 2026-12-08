@@ -8,8 +8,8 @@ internal sealed class CreateMemberExercisePage : MemberContentPage
     private readonly Entry name = new() { Placeholder = "Exercise name", MaxLength = 100 };
     private readonly Entry muscle = new() { Placeholder = "Muscle group", MaxLength = 50 };
     private readonly Entry equipment = new() { Placeholder = "Equipment", MaxLength = 50 };
-    private readonly Picker location = new() { Title = "Training location", ItemsSource = new[] { "Gym", "Home", "Mixed" }, SelectedIndex = 2 };
-    private readonly Picker type = new() { Title = "Exercise type", ItemsSource = new[] { "Strength", "Cardio", "Mobility" }, SelectedIndex = 0 };
+    private readonly AppSelectionField location = new() { Title = "Training location", ItemsSource = new[] { "Gym", "Home", "Mixed" }, SelectedIndex = 2 };
+    private readonly AppSelectionField type = new() { Title = "Exercise type", ItemsSource = new[] { "Strength", "Cardio", "Mobility" }, SelectedIndex = 0 };
     private readonly Editor instructions = new() { Placeholder = "Instructions (optional)", MaxLength = 1000, AutoSize = EditorAutoSizeOption.TextChanges };
     private readonly MemberPhotoPicker image = new("Exercise photo");
 
@@ -18,7 +18,7 @@ internal sealed class CreateMemberExercisePage : MemberContentPage
         this.api = api;
         Body.Add(Text("This exercise is private to your account. You can log it or add it to your plans."));
         Body.Add(Card(name, muscle, equipment, Text("Training location"), location, Text("Exercise type"), type, instructions, image));
-        Body.Add(WorkoutIcon.Header(Text("Save exercise"), WorkoutIcon.Create("✓", "Save exercise", SaveAsync, primary: true)));
+        Body.Add(Action("Save exercise", SaveAsync));
         AddResults();
     }
 

@@ -10,6 +10,7 @@ internal sealed class WorkoutSchedulePage(MemberTrainingApi api, Guid assignment
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (!Body.Children.Contains(content))
         {
             Body.Add(content);
@@ -39,21 +40,42 @@ internal sealed class WorkoutSchedulePage(MemberTrainingApi api, Guid assignment
             if (schedule.Policy.AllowSuggested)
             {
                 content.Add(Text($"Suggested weekdays · {string.Join(", ", schedule.SuggestedDays)}"));
-                content.Add(Action("Use suggested days", () => SaveDaysAsync(true, [])));
+                content.Add(AppControls.Action("Use Suggested Weekdays", () => SaveDaysAsync(true, []), primary: false));
             }
             if (schedule.Policy.AllowManual)
             {
                 content.Add(Heading($"Choose {schedule.SuggestedDays.Length} training weekdays"));
-                var choices = Enum.GetValues<DayOfWeek>().ToDictionary(day => day, day =>
+                var selectedDays = schedule.Policy.AllowSuggested
+                    ? schedule.SuggestedDays.ToHashSet()
+                    : new HashSet<DayOfWeek>();
+                var weekdays = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+                weekdays.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                weekdays.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                var days = Enum.GetValues<DayOfWeek>();
+                for (var index = 0; index < days.Length; index++)
                 {
-                    var check = new CheckBox { IsChecked = schedule.Policy.AllowSuggested && schedule.SuggestedDays.Contains(day) };
-                    SemanticProperties.SetDescription(check, day.ToString());
-                    content.Add(new HorizontalStackLayout { Children = { check, Text(day.ToString()) } });
-                    return check;
-                });
-                content.Add(Action("Save weekdays", async () =>
+                    var day = days[index];
+                    if (index % 2 == 0) weekdays.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    var tile = new Button();
+                    tile.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 6);
+                    void Refresh()
+                    {
+                        var selected = selectedDays.Contains(day);
+                        AppControls.StyleTile(tile, day.ToString(), selected);
+                        tile.ImageSource = selected ? ImageSource.FromFile("weekday_dumbbell.png") : null;
+                    }
+                    Refresh();
+                    tile.Clicked += (_, _) =>
+                    {
+                        if (!selectedDays.Add(day)) selectedDays.Remove(day);
+                        Refresh();
+                    };
+                    weekdays.Add(tile, index % 2, index / 2);
+                }
+                content.Add(weekdays);
+                content.Add(Action("Save Training Schedule", async () =>
                 {
-                    var selected = choices.Where(item => item.Value.IsChecked).Select(item => item.Key).ToArray();
+                    var selected = days.Where(selectedDays.Contains).ToArray();
                     if (selected.Length != schedule.SuggestedDays.Length)
                     {
                         await DisplayAlertAsync("Training weekdays", $"Choose {schedule.SuggestedDays.Length} days.", "OK");
@@ -74,7 +96,7 @@ internal sealed class WorkoutSchedulePage(MemberTrainingApi api, Guid assignment
                 rows.Add(Action("Start workout", () => Navigation.PushAsync(new PlanWorkoutPage(api, assignmentId, workout.DayId))));
             if (workout.Status != "Completed" && schedule.Today <= schedule.EndDate)
             {
-                var date = new DatePicker { MinimumDate = schedule.Today.ToDateTime(TimeOnly.MinValue),
+                var date = new AppDateField { Title = "New workout date", MinimumDate = schedule.Today.ToDateTime(TimeOnly.MinValue),
                     MaximumDate = schedule.EndDate.ToDateTime(TimeOnly.MinValue),
                     Date = (workout.Date < schedule.Today ? schedule.Today : workout.Date).ToDateTime(TimeOnly.MinValue) };
                 SemanticProperties.SetDescription(date, $"New date for {workout.Name}");

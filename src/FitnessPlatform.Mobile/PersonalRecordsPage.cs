@@ -7,11 +7,11 @@ internal sealed class PersonalRecordsPage : MemberContentPage
 {
     private readonly MemberTrainingApi api;
     private readonly Guid? assignmentId;
-    private readonly Picker interval = new() { Title = "Show by", ItemsSource = new[] { "Month", "Day" }, SelectedIndex = 0 };
-    private readonly Picker range = new() { Title = "Date range", ItemsSource = new[] { "Last 30 days", "Last 90 days", "Last 365 days" }, SelectedIndex = 1 };
-    private readonly Picker activityMetric = new() { Title = "Activity metric", ItemsSource = new[] { "Training days", "Exercises completed" }, SelectedIndex = 0 };
-    private readonly Picker exercise = new() { Title = "Exercise", ItemDisplayBinding = new Binding(nameof(WorkoutAnalyticsSeries.Label)) };
-    private readonly Picker exerciseMetric = new() { Title = "Progress metric", ItemsSource = new[] { "Heaviest set", "Most reps in a set" }, SelectedIndex = 0 };
+    private readonly AppSelectionField interval = new() { Title = "Show by", ItemsSource = new[] { "Month", "Day" }, SelectedIndex = 0 };
+    private readonly AppSelectionField range = new() { Title = "Date range", ItemsSource = new[] { "Last 30 days", "Last 90 days", "Last 365 days" }, SelectedIndex = 1 };
+    private readonly AppSelectionField activityMetric = new() { Title = "Activity metric", ItemsSource = new[] { "Training days", "Exercises completed" }, SelectedIndex = 0 };
+    private readonly AppSelectionField exercise = new() { Title = "Exercise", ItemDisplayBinding = new Binding(nameof(WorkoutAnalyticsSeries.Label)) };
+    private readonly AppSelectionField exerciseMetric = new() { Title = "Progress metric", ItemsSource = new[] { "Heaviest set", "Most reps in a set" }, SelectedIndex = 0 };
     private readonly VerticalStackLayout activityChart = new() { Spacing = 8 };
     private readonly VerticalStackLayout exerciseChart = new() { Spacing = 8 };
     private readonly Border activityCard;
@@ -50,6 +50,7 @@ internal sealed class PersonalRecordsPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (report is null)
             await LoadAsync();
     }
@@ -121,7 +122,7 @@ internal sealed class PersonalRecordsPage : MemberContentPage
             accent, showBest ? Color.FromArgb("#287292") : null, value => settings.FormatMetric(value, metric));
         var graph = new GraphicsView { Drawable = plot, HeightRequest = 156, MinimumWidthRequest = plot.MinimumWidth };
         SemanticProperties.SetDescription(graph, "Progress chart. Choose a recorded period to read its exact value.");
-        var dates = new Picker
+        var dates = new AppSelectionField
         {
             Title = "Recorded period",
             ItemsSource = measurements.Select(item => $"{item.PeriodStart.ToString(format)} · {settings.DisplayMetric(item.Totals.Value(metric)!.Value, metric):#,0.##}{unit}").ToList(),

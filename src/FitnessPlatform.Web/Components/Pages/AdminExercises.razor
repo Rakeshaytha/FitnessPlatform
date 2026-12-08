@@ -17,38 +17,30 @@
             disabled="@Busy" @onclick="() => SelectTypeAsync(string.Empty)">Uncategorized</button>
 </nav>
 
-<form class="admin-card" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-    <fieldset class="admin-fields" disabled="@Busy">
+<div class="admin-card">
+    <form class="admin-actions" @onsubmit="SearchAsync" @onsubmit:preventDefault>
         <label>Search <input class="form-control" type="search" @bind="search" /></label>
-        @if (!PendingOnly)
-        {
-        <label>Review status
-            <select class="form-select" @bind="reviewStatus">
-                <option value="">All</option>
-                @foreach (var status in new[] { "Draft", "In Review", "Approved", "Rejected", "Retired" })
-                { <option value="@status">@status</option> }
-            </select>
-        </label>
-        }
-        <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
-        <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
-        <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
-        <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
-        @if (!PendingOnly)
-        {
-        <label>Availability
-            <select class="form-select" @bind="availability">
-                <option value="">All</option>
-                <option value="active">Active only</option>
-            </select>
-        </label>
-        }
-        <div class="admin-actions wide">
-            <button class="btn btn-outline-primary">Apply filters</button>
-            @if (!PendingOnly) { <button class="btn btn-primary" type="button" @onclick="NewExercise">New exercise</button> }
-        </div>
-    </fieldset>
-</form>
+        <button class="rep-ui-button rep-ui-primary" disabled="@Busy">Search</button>
+    </form>
+    <div class="rep-ui-chips">
+        <AppSelectionDialog Title="Exercise catalog filters" Trigger="Filters" FilterIcon="true" Disabled="@Busy"
+                            Open="CopyFilters" Reset="ResetFilters" Apply="ApplyFiltersAsync">
+            @if (!PendingOnly)
+            {
+                <ExerciseCategorySelect Label="Review status" Options="ReviewStatuses" @bind-Value="draftReviewStatus" />
+            }
+            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftMuscle" />
+            <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftEquipment" />
+            <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="draftDifficulty" />
+            <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="draftLocation" />
+            @if (!PendingOnly)
+            {
+                <ExerciseCategorySelect Label="Availability" Options="AvailabilityOptions" OptionLabel='value => value == "active" ? "Active only" : value' @bind-Value="draftAvailability" />
+            }
+        </AppSelectionDialog>
+        @if (!PendingOnly) { <button class="btn btn-primary" type="button" disabled="@Busy" @onclick="NewExercise">New exercise</button> }
+    </div>
+</div>
 
 @if (draft is { } edit)
 {
@@ -232,6 +224,24 @@
     private Task SelectTypeAsync(string? type)
     {
         exerciseType = type;
+        return SearchAsync();
+    }
+
+    private static readonly string[] ReviewStatuses = ["Draft", "In Review", "Approved", "Rejected", "Retired"];
+    private static readonly string[] AvailabilityOptions = ["active"];
+    private string draftReviewStatus = "", draftMuscle = "", draftEquipment = "", draftDifficulty = "", draftLocation = "", draftAvailability = "";
+
+    private void CopyFilters() =>
+        (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability) =
+        (reviewStatus, muscle, equipment, difficulty, location, availability);
+
+    private void ResetFilters() =>
+        (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability) = ("", "", "", "", "", "");
+
+    private Task ApplyFiltersAsync()
+    {
+        (reviewStatus, muscle, equipment, difficulty, location, availability) =
+            (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability);
         return SearchAsync();
     }
 

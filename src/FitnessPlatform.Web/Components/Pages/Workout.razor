@@ -262,7 +262,7 @@
                         @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exercise.StartedAtUtc is { } started &&
                             exercise.Status is "InProgress" or "Completed")
                         {
-                            <WorkoutElapsedTimer Label="Exercise elapsed time" Settings="settings" StartedAtUtc="started"
+                            <WorkoutElapsedTimer Label="Exercise time" Settings="settings" StartedAtUtc="started"
                                 ExerciseClock="ExerciseClockFor(exercise.Id, started)" OnExerciseToggle="StateHasChanged"
                                 EndedAtUtc="exercise.CompletedAtUtc" Disabled="@(busy || current.Session.Status != "InProgress")" />
                         }
@@ -297,6 +297,13 @@
                                 }
                             </div>
                         }
+                        @if (exercise.Status == "InProgress" && current.Session.Status == "InProgress" &&
+                            exercise.PendingSets == 0 && restDeadline.HasValue)
+                        {
+                            <SetTimingControls Timing="restOnlyClock" Settings="settings" RestUntil="restDeadline"
+                                RestOnly="true" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="Ready to continue"
+                                OnExtend="ExtendRest" OnSkip="() => restDeadline = null" />
+                        }
                         @foreach (var set in exercise.Sets)
                         {
                             <div class="workout-set" @key="set.Id">
@@ -322,10 +329,20 @@
                                                 }
                                                 else
                                                 {
-                                                    <label>Reps <input class="form-control" type="number" min="1" max="10000" @bind="draft.Reps" @bind:event="oninput" /></label>
-                                                    <label>@(mode == ExerciseSetMode.Bodyweight ? $"Added weight ({settings.WeightUnit}, optional)" : $"Weight ({settings.WeightUnit})")
-                                                        <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="draft.Weight" @bind:event="oninput" />
-                                                    </label>
+                                                    <div><label for="reps-@set.Id">Reps</label>
+    <div class="set-stepper">
+        <button type="button" class="btn btn-outline-secondary" aria-label="Decrease reps" @onclick="() => draft.Reps = Math.Max(1, (draft.Reps ?? 1) - 1)">−</button>
+        <input id="reps-@set.Id" class="form-control" type="number" min="1" max="10000" @bind="draft.Reps" @bind:event="oninput" />
+        <button type="button" class="btn btn-outline-secondary" aria-label="Increase reps" @onclick="() => draft.Reps = Math.Min(10000, (draft.Reps ?? 0) + 1)">+</button>
+    </div>
+</div>
+                                                    <div><label for="weight-@set.Id">@(mode == ExerciseSetMode.Bodyweight ? $"Added weight ({settings.WeightUnit}, optional)" : $"Weight ({settings.WeightUnit})")</label>
+    <div class="set-stepper">
+        <button type="button" class="btn btn-outline-secondary" aria-label="Decrease weight" @onclick="() => draft.Weight = Math.Max(0m, (draft.Weight ?? 0m) - 2.5m)">−</button>
+        <input id="weight-@set.Id" class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="draft.Weight" @bind:event="oninput" />
+        <button type="button" class="btn btn-outline-secondary" aria-label="Increase weight" @onclick="() => draft.Weight = Math.Min(settings.DisplayWeight(2000), (draft.Weight ?? 0m) + 2.5m)">+</button>
+    </div>
+</div>
                                                 }
                                             </div>
                                             @if (isPending && set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id &&
@@ -333,14 +350,14 @@
                                                 (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
                                             {
                                                 <SetTimingControls Timing="draft.Timing" Settings="settings" RestUntil="restDeadline"
-                                                    OnExtend="ExtendRest" OnSkip="() => restDeadline = null" RestSeconds="@restTotal"
+                                                    OnExtend="ExtendRest" OnSkip="() => restDeadline = null" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="@($"Ready for set {set.SetNumber}")"
                                                     DurationChanged="StateHasChanged" OnUseTime="@(mode.UsesDuration() ? seconds => draft.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
                                                     ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) &&
                                                         exerciseClocks.TryGetValue(exercise.Id, out var clock) && clock.IsPaused)" />
                                             }
                                             <div class="workout-set-tools">
-                                                <button type="submit" class="btn btn-primary" disabled="@(!editing && SetError(mode, draft) is not null)">
-                                                    @(editing ? "Save set" : "Record set")
+                                                <button type="submit" class="btn btn-primary set-primary-action" disabled="@(!editing && SetError(mode, draft) is not null)">
+                                                    @(editing ? "Save set" : draft.Reps is int count ? $"Log {count} reps" + (draft.Weight is decimal weight ? $" · {weight:0.###} {settings.WeightUnit}" : "") : "Log set")
                                                 </button>
                                                 <button type="button" class="btn btn-outline-secondary workout-icon" popovertarget="@($"set-details-{set.Id}")" aria-label="Set details" title="Set details">ⓘ</button>
                                                 @if (isPending)
@@ -595,6 +612,7 @@
     private bool signedIn;
     private bool confirmCancel, autoRest;
     private MemberAppSettings settings = new();
+    private readonly SetTiming restOnlyClock = new();
     private DateTimeOffset? restDeadline;
     private readonly Dictionary<Guid, string> lastSetMessages = new();
     private Guid selectedDay;
@@ -867,6 +885,7 @@
     });
 
     private int restTotal;
+    private string? restConfirmation;
 
     private void ClearDisabledRest()
     {
@@ -939,17 +958,20 @@
             Notes = draft.Notes
         }, setId, afterSave: () =>
         {
+            var completed = session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.Sets.FirstOrDefault(item => item.Id == setId);
+            restConfirmation = completed is null ? null : $"Set {completed.SetNumber} logged" +
+                (completed.ActualDurationSeconds is int elapsed ? $" · {settings.FormatTimer(elapsed)}" : "");
             var seconds = rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
             if (autoRest && settings.ShowsTimer(WorkoutTimerLevels.Rest))
             {
                 restTotal = seconds > 0 ? seconds : settings.DefaultRestSeconds;
                 restDeadline = DateTimeOffset.UtcNow.AddSeconds(restTotal);
             }
-        });
+        }, confirmSet: true);
     }
 
     private Task MutateAsync(string path, Func<WorkoutSessionDetailResponse, object> request,
-        Guid? draftId = null, HttpMethod? method = null, Action? afterSave = null) =>
+        Guid? draftId = null, HttpMethod? method = null, Action? afterSave = null, bool confirmSet = false) =>
         RunAsync(async () =>
         {
             if (session is not { } current) return;
@@ -965,6 +987,7 @@
                 editingSets.Remove(id);
             }
             afterSave?.Invoke();
+            if (confirmSet) await WorkoutHaptics.PulseAsync(Js);
             confirmCancel = false;
             if (updated.Session.Status != "InProgress") restDeadline = null;
             if (updated.Session.Status is "Completed" or "Cancelled") await LoadSummaryAsync();

@@ -4,11 +4,16 @@ internal static class WorkoutIcon
 {
     public static void Apply(Button button, string glyph, string label, bool primary = true)
     {
-        button.Text = null;
+        AppControls.StyleButton(button, label, primary);
         button.ImageSource = Image(glyph, primary);
+        if (glyph != "→")
+        {
+            button.Text = null;
+            button.HorizontalOptions = LayoutOptions.Start;
+        }
         if (button.ImageSource is FontImageSource image)
             image.Color = Color.FromArgb("#0B0D10");
-        button.HorizontalOptions = LayoutOptions.Start;
+        button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 8);
         button.MinimumWidthRequest = button.MinimumHeightRequest = 48;
         SemanticProperties.SetDescription(button, label);
         ToolTipProperties.SetText(button, label);
@@ -18,7 +23,7 @@ internal static class WorkoutIcon
     public static string? ForAction(string caption)
     {
         if (caption.StartsWith("Save ", StringComparison.Ordinal) || caption.StartsWith("Finish ", StringComparison.Ordinal))
-            return "✓";
+            return "→";
         if (caption.StartsWith("Reload", StringComparison.Ordinal) || caption.StartsWith("Refresh", StringComparison.Ordinal))
             return "↻";
         if (caption.StartsWith("Find ", StringComparison.Ordinal) || caption.StartsWith("Search ", StringComparison.Ordinal))
@@ -35,7 +40,7 @@ internal static class WorkoutIcon
             "Pause workout" => "Ⅱ",
             "Cancel workout" => "×",
             "Try again" => "↻",
-            "Choose gym" or "Use suggested days" => "✓",
+            "Choose gym" => "→",
             "Move workout" or "Load training days" or "View meal schedule" => "▦",
             "Send email" or "Request review" or "Request professional review" => "✉",
             "Preview plan" or "Open trainer profile" => "↗",

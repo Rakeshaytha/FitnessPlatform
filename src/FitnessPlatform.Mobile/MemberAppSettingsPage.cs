@@ -6,9 +6,9 @@ namespace FitnessPlatform.Mobile;
 internal sealed class MemberAppSettingsPage : MemberContentPage
 {
     private readonly MemberTrainingApi api;
-    private readonly Picker weight = new() { Title = "Weight unit", ItemsSource = new[] { "Kilograms (kg)", "Pounds (lb)" } };
-    private readonly Picker distance = new() { Title = "Distance unit", ItemsSource = new[] { "Kilometres (km)", "Miles (mi)" } };
-    private readonly Picker timer = new() { Title = "Timer display", ItemsSource = new[] { "Seconds", "Minutes and seconds" } };
+    private readonly AppSelectionField weight = new() { Title = "Weight unit", ItemsSource = new[] { "Kilograms (kg)", "Pounds (lb)" } };
+    private readonly AppSelectionField distance = new() { Title = "Distance unit", ItemsSource = new[] { "Kilometres (km)", "Miles (mi)" } };
+    private readonly AppSelectionField timer = new() { Title = "Timer display", ItemsSource = new[] { "Seconds", "Minutes and seconds" } };
     private readonly Switch automatic = new();
     private readonly (WorkoutTimerLevels Level, string Label, CheckBox Choice)[] timerChoices =
     [
@@ -66,23 +66,8 @@ internal sealed class MemberAppSettingsPage : MemberContentPage
         AddResults();
     }
 
-    private static View PickerField(Picker picker)
-    {
-        var label = Text(picker.Title);
-        SemanticProperties.SetDescription(picker, picker.Title);
-        picker.MinimumHeightRequest = 48;
-        picker.Margin = new Thickness(0, 0, 24, 0);
-        FilledControl.RemoveUnderline(picker);
-        var chevron = Text("⌄");
-        chevron.HorizontalOptions = LayoutOptions.End;
-        chevron.VerticalOptions = LayoutOptions.Center;
-        chevron.InputTransparent = true;
-        var pill = Pill(new Grid { Children = { picker, chevron } });
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => picker.Focus();
-        pill.GestureRecognizers.Add(tap);
-        return new VerticalStackLayout { Spacing = 5, Children = { label, pill } };
-    }
+    private static View PickerField(AppSelectionField picker) =>
+        new VerticalStackLayout { Spacing = 5, Children = { Text(picker.Title), picker } };
 
     private Button StepButton(string glyph, int delta)
     {
@@ -115,6 +100,7 @@ internal sealed class MemberAppSettingsPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         await RunAsync(async () =>
         {
             var settings = await api.GetAsync<MemberAppSettings>(Route);

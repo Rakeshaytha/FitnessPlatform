@@ -8,7 +8,7 @@ internal sealed class SetTimingControls : VerticalStackLayout
     public SetTimingControls(SetTiming timing, MemberAppSettings settings, WorkoutRestCountdown? rest,
         ExerciseElapsedClock? exerciseClock, Action<int>? useTime)
     {
-        Spacing = 4;
+        Spacing = 6;
         var showSet = settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep);
         var use = new Button { Text = "Use time", MinimumHeightRequest = 48, IsVisible = false };
         use.Clicked += (_, _) =>
@@ -16,12 +16,12 @@ internal sealed class SetTimingControls : VerticalStackLayout
             if (timing.ElapsedSeconds is int seconds) useTime?.Invoke(seconds);
         };
         var showsRep = settings.ShowsTimer(WorkoutTimerLevels.Rep);
-        var setTime = new Label { FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
-        var toggle = new ImageButton { WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12 };
+        var setTime = new Label { FontSize = 32, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
+        var toggle = new Button();
         var more = WorkoutIcon.Create("⋯", "Set timer options", async () =>
         {
             if (Window?.Page is not Page page) return;
-            if (await page.DisplayActionSheetAsync("Set timer", "Cancel", null, "Reset timer") == "Reset timer")
+            if (await AppControls.ChooseAsync(page, "Set timer", "Cancel", null, "Reset timer") == "Reset timer")
             {
                 timing.Reset();
                 RefreshReadout();
@@ -36,31 +36,26 @@ internal sealed class SetTimingControls : VerticalStackLayout
             var remaining = rest?.Remaining ?? 0;
             var resting = remaining > 0;
             setTime.IsVisible = showSet && !resting;
-            setTime.Text = timing.IsExercisePaused ? "Exercise paused" : $"Set time · {elapsed}";
+            setTime.Text = timing.IsExercisePaused ? "Exercise paused" : elapsed;
             use.IsVisible = showSet && !resting && useTime is not null && timing.ElapsedSeconds is > 0;
         }
 
         void Refresh()
         {
             RefreshReadout();
-            toggle.Source = WorkoutIcon.Image(timing.IsRunning ? "Ⅱ" : "▶", primary: true);
-            toggle.BackgroundColor = KineticLogPage.Raised;
-            WorkoutIcon.Describe(toggle, timing.IsRunning ? "Pause set timer" : "Resume set timer");
-            toggle.IsVisible = more.IsVisible = showSet && timing.HasStarted && !timing.IsExercisePaused && (rest?.Remaining ?? 0) == 0;
-            if (!IsVisible || ((rest?.Remaining ?? 0) == 0 && (!showSet || timing.IsExercisePaused || (timing.HasStarted && !timing.IsRunning)))) timer.Stop();
+            var caption = !timing.HasStarted ? "Start set" : timing.IsRunning ? "Pause set timer" : "Resume set timer";
+            AppControls.StyleButton(toggle, caption, primary: !timing.HasStarted);
+            toggle.IsVisible = showSet && !timing.IsExercisePaused && (rest?.Remaining ?? 0) == 0;
+            more.IsVisible = toggle.IsVisible && timing.HasStarted;
+            if ((rest?.Remaining ?? 0) == 0 && !timing.IsRunning) timer.Stop();
+
         }
 
-        void UpdateTiming()
-        {
-            if (IsVisible && showSet) timing.StartWhenReady((rest?.Remaining ?? 0) > 0);
-            Refresh();
-        }
-
-        timer.Tick += (_, _) => UpdateTiming();
+        timer.Tick += (_, _) => Refresh();
         void SyncExercisePause()
         {
             timing.SetExercisePaused(exerciseClock?.IsPaused == true);
-            UpdateTiming();
+            Refresh();
             if (IsVisible && ((rest?.Remaining ?? 0) > 0 || (showSet && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted))))
                 timer.Start();
         }
@@ -74,7 +69,7 @@ internal sealed class SetTimingControls : VerticalStackLayout
         {
             if (args.PropertyName != nameof(IsVisible)) return;
             if (!IsVisible) timing.Stop();
-            UpdateTiming();
+            Refresh();
             if (IsLoaded && IsVisible && ((rest?.Remaining ?? 0) > 0 || (showSet && !timing.IsExercisePaused && (timing.IsRunning || !timing.HasStarted)))) timer.Start();
         };
         Unloaded += (_, _) =>
@@ -85,11 +80,20 @@ internal sealed class SetTimingControls : VerticalStackLayout
         };
         toggle.Clicked += (_, _) =>
         {
+            if (!timing.HasStarted) rest?.DismissReady();
             timing.Toggle();
             if (timing.IsRunning) timer.Start();
             Refresh();
         };
-        Add(WorkoutIcon.Header(setTime, toggle, more));
+        var label = new Label { Text = "Set time", TextColor = KineticLogPage.Muted };
+        var display = new VerticalStackLayout { Spacing = 2, Children = { label, setTime } };
+        setTime.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IsVisible)) display.IsVisible = setTime.IsVisible;
+        };
+        display.IsVisible = setTime.IsVisible;
+        Add(WorkoutIcon.Header(display, more));
+        Add(toggle);
         Add(use);
         Refresh();
     }

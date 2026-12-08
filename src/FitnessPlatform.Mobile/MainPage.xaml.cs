@@ -12,27 +12,69 @@ public partial class MainPage : ContentPage
 #endif
     }
 
-    private static async Task StoreMemberSessionAsync(string token)
+    private static async Task StoreMemberSessionAsync(string token, bool remember)
     {
 #if ANDROID
         var previous = await SecureStorage.Default.GetAsync(MemberTokenKey);
         if (previous is null || MemberTrainingApi.MemberStorageKey(previous, "reminder") != MemberTrainingApi.MemberStorageKey(token, "reminder"))
             WorkoutReminderReceiver.Disable();
 #endif
-        await SecureStorage.Default.SetAsync(MemberTokenKey, token);
+        if (remember)
+            await SecureStorage.Default.SetAsync(MemberTokenKey, token);
+        else
+            SecureStorage.Default.Remove(MemberTokenKey);
+        Preferences.Default.Set(RememberSessionKey, remember);
     }
 
+    private const string RememberSessionKey = "reppath-remember-session";
     private readonly MemberAuthApi auth = new();
+    private bool triedSessionRestore;
     private bool signingIn;
 
     public MainPage()
     {
         InitializeComponent();
+        RememberSession.IsChecked = Preferences.Default.Get(RememberSessionKey, false);
         FilledControl.RemoveUnderline(EmailEntry);
         FilledControl.RemoveUnderline(PasswordEntry);
         FilledControl.HighlightFocus(EmailEntry, EmailSurface);
         FilledControl.HighlightFocus(PasswordEntry, PasswordSurface);
     }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        if (triedSessionRestore) return;
+        triedSessionRestore = true;
+        if (signingIn || !RememberSession.IsChecked) return;
+        signingIn = true;
+        SignInForm.IsEnabled = false;
+        try
+        {
+            var token = await SecureStorage.Default.GetAsync(MemberTokenKey);
+            if (string.IsNullOrEmpty(token)) return;
+            SignInMessage.Text = "Restoring your session…";
+            var api = new MemberTrainingApi(token);
+            await api.GetAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>("api/member/settings");
+            if (Window?.Page == this) Window.Page = new MemberTabsPage(api);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            ClearMemberSession();
+            SignInMessage.Text = "Your session expired. Sign in to continue.";
+        }
+        catch (Exception)
+        {
+            SignInMessage.Text = "Couldn’t restore your session. Sign in to continue.";
+        }
+        finally
+        {
+            signingIn = false;
+            SignInForm.IsEnabled = true;
+        }
+    }
+
+    private void OnRememberTapped(object? sender, TappedEventArgs e) => RememberSession.IsChecked = !RememberSession.IsChecked;
 
     private void OnEmailCompleted(object? sender, EventArgs e) => PasswordEntry.Focus();
 
@@ -76,18 +118,19 @@ public partial class MainPage : ContentPage
     {
         if (signingIn) return;
         signingIn = true;
+        SignInForm.IsEnabled = false;
         SignInMessage.Text = "Opening Google…";
         try
         {
             var login = await GoogleMemberSignIn.SignInAsync();
-            await StoreMemberSessionAsync(login.AccessToken);
+            await StoreMemberSessionAsync(login.AccessToken, RememberSession.IsChecked);
             PasswordEntry.Text = "";
             Window.Page = new MemberTabsPage(new MemberTrainingApi(login.AccessToken));
         }
         catch (InvalidOperationException error) { SignInMessage.Text = error.Message; }
         catch (OperationCanceledException) { SignInMessage.Text = "Google sign-in was cancelled or timed out."; }
         catch (Exception) { SignInMessage.Text = "Google sign-in could not be completed. Try again."; }
-        finally { signingIn = false; }
+        finally { signingIn = false; SignInForm.IsEnabled = true; }
     }
 
     private async void OnSignInClicked(object? sender, EventArgs e)
@@ -103,12 +146,12 @@ public partial class MainPage : ContentPage
         }
 
         signingIn = true;
-        SignInButton.IsEnabled = EmailEntry.IsEnabled = PasswordEntry.IsEnabled = false;
+        SignInForm.IsEnabled = false;
         SignInMessage.Text = "Signing in…";
         try
         {
             var login = await auth.SignInAsync(email, password);
-            await StoreMemberSessionAsync(login.AccessToken);
+            await StoreMemberSessionAsync(login.AccessToken, RememberSession.IsChecked);
             PasswordEntry.Text = "";
             Window.Page = new MemberTabsPage(new MemberTrainingApi(login.AccessToken));
         }
@@ -119,7 +162,7 @@ public partial class MainPage : ContentPage
         finally
         {
             signingIn = false;
-            SignInButton.IsEnabled = EmailEntry.IsEnabled = PasswordEntry.IsEnabled = true;
+            SignInForm.IsEnabled = true;
         }
     }
 }

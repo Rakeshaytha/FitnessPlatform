@@ -19,13 +19,39 @@ internal sealed class DietPlansPage : MemberContentPage
         this.reviewer = reviewer;
         Body.Add(Text(reviewer is null ? "Browse sample meal plans for professional review." :
             $"Choose a sample or saved draft to share with {reviewer.Name} for review."));
-        Body.Add(cuisine);
-        Body.Add(diet);
-        Body.Add(minCalories);
-        Body.Add(maxCalories);
-        Body.Add(Action("Find sample plans", SearchAsync));
+        Body.Add(AppControls.Action("Meal plan filters", EditFiltersAsync, primary: false));
+        Body.Add(AppControls.Action("Find sample plans", SearchAsync));
         Body.Add(Action("My saved diet plans", ShowDraftsAsync));
         AddResults();
+    }
+
+    private async Task EditFiltersAsync()
+    {
+        Entry[] fields = [cuisine, diet, minCalories, maxCalories];
+        var original = fields.Select(field => field.Text).ToArray();
+        var panel = new VerticalStackLayout { Spacing = 8 };
+        foreach (var field in fields)
+        {
+            field.TextColor = KineticLogPage.Ink;
+            field.PlaceholderColor = KineticLogPage.Muted;
+            panel.Add(field);
+        }
+        var apply = new Button();
+        AppControls.StyleButton(apply, "Apply");
+        var reset = AppControls.Action("Reset", () =>
+        {
+            foreach (var field in fields) field.Text = "";
+            return Task.CompletedTask;
+        }, primary: false);
+        var applied = false;
+        try { applied = await AppControls.ShowPanelAsync(this, "Meal plan filters", panel, apply, reset); }
+        finally
+        {
+            panel.Clear();
+            if (!applied)
+                for (var index = 0; index < fields.Length; index++) fields[index].Text = original[index];
+        }
+        if (applied) await SearchAsync();
     }
 
     private Task SearchAsync()
@@ -104,7 +130,7 @@ internal sealed class DietPlanDetailPage : MemberContentPage
         if (draft is null)
         {
             var save = new Button();
-            WorkoutIcon.Apply(save, "✓", "Save as draft");
+            WorkoutIcon.Apply(save, "→", "Save as draft");
             save.Clicked += async (_, _) => await RunAsync(async () =>
             {
                 var saved = await api.PostAsync<NutritionDraftOption>("api/member/nutrition/drafts", new SaveNutritionDraft(plan.Id));

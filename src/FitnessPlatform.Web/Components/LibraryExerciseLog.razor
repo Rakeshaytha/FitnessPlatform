@@ -18,7 +18,7 @@
                 <p>@Mode.ValidateSet(null, null, null)</p>
                 @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
                 {
-                    <WorkoutElapsedTimer Label="Exercise timer" Settings="settings"
+                    <WorkoutElapsedTimer Label="Exercise time" Settings="settings"
                         ExerciseClock="exerciseClock" OnExerciseToggle="StateHasChanged" />
                 }
                 @if (settings.ShowsTimer(WorkoutTimerLevels.Rest))
@@ -42,24 +42,34 @@
                             }
                             else
                             {
-                                <label>Reps <input class="form-control" type="number" min="1" max="10000" @bind="row.Reps" @bind:event="oninput" /></label>
-                                <label>@(Mode == ExerciseSetMode.Bodyweight ? $"Added weight ({settings.WeightUnit}, optional)" : $"Weight ({settings.WeightUnit})")
-                                    <input class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="row.WeightKg" @bind:event="oninput" />
-                                </label>
+                                <div><label for="reps-@row.Id">Reps</label>
+    <div class="set-stepper">
+        <button type="button" class="btn btn-outline-secondary" aria-label="Decrease reps" @onclick="() => row.Reps = Math.Max(1, (row.Reps ?? 1) - 1)">−</button>
+        <input id="reps-@row.Id" class="form-control" type="number" min="1" max="10000" @bind="row.Reps" @bind:event="oninput" />
+        <button type="button" class="btn btn-outline-secondary" aria-label="Increase reps" @onclick="() => row.Reps = Math.Min(10000, (row.Reps ?? 0) + 1)">+</button>
+    </div>
+</div>
+                                <div><label for="weight-@row.Id">@(Mode == ExerciseSetMode.Bodyweight ? $"Added weight ({settings.WeightUnit}, optional)" : $"Weight ({settings.WeightUnit})")</label>
+    <div class="set-stepper">
+        <button type="button" class="btn btn-outline-secondary" aria-label="Decrease weight" @onclick="() => row.WeightKg = Math.Max(0m, (row.WeightKg ?? 0m) - 2.5m)">−</button>
+        <input id="weight-@row.Id" class="form-control" type="number" min="0" max="@settings.DisplayWeight(2000)" step=".001" @bind="row.WeightKg" @bind:event="oninput" />
+        <button type="button" class="btn btn-outline-secondary" aria-label="Increase weight" @onclick="() => row.WeightKg = Math.Min(settings.DisplayWeight(2000), (row.WeightKg ?? 0m) + 2.5m)">+</button>
+    </div>
+</div>
                             }
                         </div>
                         @if (ReferenceEquals(row, sets[^1]) &&
                             (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
                         {
                             <SetTimingControls Timing="row.Timing" Settings="settings" RestUntil="restDeadline"
-                                RestSeconds="@restTotal" OnExtend="ExtendRest" OnSkip="() => restDeadline = null"
+                                RestSeconds="@restTotal" Confirmation="@RestConfirmation" OnUndo="@(!CanUndoDraft ? default : EventCallback.Factory.Create(this, UndoLastDraft))" ReadyLabel="@($"Ready for set {sets.IndexOf(row) + 1}")" OnExtend="ExtendRest" OnSkip="() => restDeadline = null"
                                 DurationChanged="StateHasChanged" OnUseTime="@(Mode.UsesDuration() ? seconds => row.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
                                 ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exerciseClock?.IsPaused == true)" />
                         }
                         <div class="compact-logger-actions">
                             @if (ReferenceEquals(row, sets[^1]) && sets.Count < 50)
                             {
-                                <button type="submit" class="btn btn-primary" disabled="@(SetError(row) is not null)">Add New Set</button>
+                                <button type="submit" class="btn btn-primary set-primary-action" disabled="@(SetError(row) is not null)">@(row.Reps is int count ? $"Log {count} reps" + (row.WeightKg is decimal weight ? $" · {weight:0.###} {settings.WeightUnit}" : "") : "Log set")</button>
                             }
                             <button type="button" class="btn btn-outline-secondary workout-icon" popovertarget="@($"library-set-{row.Id}")" aria-label="Set details" title="Set details">ⓘ</button>
                             <details class="compact-logger-menu">
@@ -122,6 +132,17 @@
     private DateTimeOffset? restDeadline;
     private int restTotal;
 
+    private bool CanUndoDraft => sets.Count > 1 && sets[^1] is { Reps: null, WeightKg: null, Distance: null } draft && string.IsNullOrWhiteSpace(draft.DurationText);
+    private string? RestConfirmation => sets.Count < 2 ? null : $"Set {sets.Count - 1} logged";
+
+    private void UndoLastDraft()
+    {
+        if (sets.Count < 2 || sets[^1] is not { Reps: null, WeightKg: null, Distance: null } draft ||
+            !string.IsNullOrWhiteSpace(draft.DurationText)) return;
+        sets.RemoveAt(sets.Count - 1);
+        restDeadline = null;
+    }
+
     private void ExtendRest()
     {
         if (restDeadline is not { } deadline || deadline <= DateTimeOffset.UtcNow) return;
@@ -143,7 +164,7 @@
         if (!autoRest) restDeadline = null;
     }
 
-    private void AddSet()
+    private async Task AddSet()
     {
         if (busy || sets.Count is 0 or >= 50) return;
         var previous = sets[^1];
@@ -154,6 +175,7 @@
             restDeadline = DateTimeOffset.UtcNow.AddSeconds(settings.DefaultRestSeconds);
         restTotal = settings.DefaultRestSeconds;
         sets.Add(new());
+        await WorkoutHaptics.PulseAsync(Js);
     }
 
     private async Task Open()

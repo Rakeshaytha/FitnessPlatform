@@ -77,18 +77,8 @@
                         <ValidationMessage For="() => editor.DateOfBirth" />
                     </div>
                     <div>
-                        <label for="profile-country">Country</label>
-                        <InputSelect id="profile-country" class="form-select" autocomplete="country" @bind-Value="editor.CountryCode">
-                            <option value="">Select a country</option>
-                            @if (editor.CountryCode.Length > 0 && !Countries.Any(x => x.Code == editor.CountryCode))
-                            {
-                                <option value="@editor.CountryCode">@editor.CountryCode</option>
-                            }
-                            @foreach (var country in Countries)
-                            {
-                                <option value="@country.Code">@country.Name</option>
-                            }
-                        </InputSelect>
+                        <AppChoiceInput Label="Country" EmptyLabel="Select a country" Options="CountryCodes"
+                            OptionLabel="CountryName" @bind-Value="editor.CountryCode" />
                         <ValidationMessage For="() => editor.CountryCode" />
                     </div>
                     <div>
@@ -146,6 +136,9 @@
         .Select(group => new CountryOption(group.Key, group.First().EnglishName))
         .OrderBy(country => country.Name, StringComparer.OrdinalIgnoreCase)
         .ToArray();
+
+    private static readonly string[] CountryCodes = Countries.Select(country => country.Code).ToArray();
+    private static string CountryName(string code) => Countries.FirstOrDefault(country => country.Code == code)?.Name ?? code;
 
     private sealed record CountryOption(string Code, string Name);
 

@@ -10,7 +10,7 @@ internal sealed class ExerciseProgressSection : VerticalStackLayout
     private readonly MemberAppSettings settings;
     private readonly Guid exerciseId;
     private readonly VerticalStackLayout details = new() { Spacing = 8, IsVisible = false };
-    private readonly Picker metric = new() { Title = "Progress metric" };
+    private readonly AppSelectionField metric = new() { Title = "Progress metric" };
     private readonly VerticalStackLayout chart = new() { Spacing = 8 };
     private List<WorkoutExerciseTrendPoint>? points;
     private bool loading;
@@ -104,7 +104,7 @@ internal sealed class ExerciseProgressSection : VerticalStackLayout
             barColor: kinetic ? Color.FromArgb("#287292") : Color.FromArgb("#287292"),
             axisColor: kinetic ? KineticLogPage.Muted : null, gridColor: kinetic ? KineticLogPage.Line : null, axisLabel: value => measure == WorkoutAnalyticsMetric.ExerciseTime ? settings.FormatTimer((int)value) : value.ToString("0.##"));
         var graph = new GraphicsView { Drawable = plot, HeightRequest = 175, MinimumWidthRequest = plot.MinimumWidth };
-        var dates = new Picker
+        var dates = new AppSelectionField
         {
             Title = "Recorded day",
             ItemsSource = days.Select(day => $"{day.PeriodStart:d MMM yyyy} · {FormatValue(day.Totals.Value(measure)!.Value)}").ToList(),

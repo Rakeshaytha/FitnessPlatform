@@ -40,24 +40,22 @@ internal sealed class LoggedSetFields : VerticalStackLayout
         var ordered = mode.UsesDuration() ? (showDistance ? new[] { seconds, distance } : new[] { seconds }) : new[] { weight, reps };
         seconds.Placeholder = mode.UsesDuration() ? $"Duration ({this.settings.DurationInputUnit})" : $"Duration ({this.settings.DurationInputUnit}, optional)";
         seconds.Keyboard = Keyboard.Text;
-        if (previous is not null && !mode.UsesDuration())
+        if (previous is not null) Add(previous);
+        if (!mode.UsesDuration())
         {
-            primary.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            primary.Add(new VerticalStackLayout
+            Add(StepField(weight, 2.5m));
+            Add(StepField(reps, 1));
+        }
+        else
+        {
+            foreach (var field in ordered)
             {
-                Spacing = 5,
-                Children = { new Label { Text = "Previous", FontSize = 12 }, previous }
-            }, 0);
+                var column = primary.ColumnDefinitions.Count;
+                primary.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                primary.Add(Field(field), column);
+            }
+            Add(primary);
         }
-        else if (previous is not null)
-            Add(previous);
-        foreach (var field in ordered)
-        {
-            var column = primary.ColumnDefinitions.Count;
-            primary.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            primary.Add(Field(field), column);
-        }
-        Add(primary);
         if (!mode.UsesDuration())
         {
             durationDetails = Field(seconds);
@@ -69,7 +67,7 @@ internal sealed class LoggedSetFields : VerticalStackLayout
             timing = new SetTiming();
             timingControls = new SetTimingControls(timing, this.settings, rest, exerciseClock,
                 mode.UsesDuration() ? value => seconds.Text = this.settings.FormatDurationInput(value) : null);
-            Add(timingControls);
+            Insert(0, timingControls);
         }
     }
 
@@ -80,8 +78,17 @@ internal sealed class LoggedSetFields : VerticalStackLayout
         View done;
         if (showLabel)
         {
-            var button = new Button { Text = label, MinimumHeightRequest = 48, IsEnabled = false };
-            void RefreshAvailability() => button.IsEnabled = TryRead(out _);
+            var button = new Button { IsEnabled = false };
+            AppControls.StyleButton(button, label);
+            void RefreshAvailability()
+            {
+                button.IsEnabled = TryRead(out var values);
+                if (label.StartsWith("Log set", StringComparison.Ordinal) && values.Reps is int count)
+                    button.Text = values.WeightKg is decimal kg
+                        ? $"Log {count} reps · {settings.FormatWeight(kg)}" : $"Log {count} reps";
+                else
+                    button.Text = label;
+            }
 
             foreach (var field in new[] { reps, weight, seconds, distance })
                 field.TextChanged += (_, _) => RefreshAvailability();
@@ -97,7 +104,7 @@ internal sealed class LoggedSetFields : VerticalStackLayout
         }
         else
         {
-            done = WorkoutIcon.Create("✓", label, save, primary: true);
+            done = AppControls.Action(label, save);
         }
         var info = WorkoutIcon.Create("ⓘ", "Set details", () =>
         {
@@ -106,9 +113,11 @@ internal sealed class LoggedSetFields : VerticalStackLayout
             durationDetails.IsVisible = !durationDetails.IsVisible;
             return Task.CompletedTask;
         });
-        var actions = new HorizontalStackLayout { Spacing = 8, Children = { done, info } };
+        var actions = new VerticalStackLayout { Spacing = 5, Children = { done } };
+        var tools = new HorizontalStackLayout { Spacing = 8, Children = { info } };
+        actions.Add(tools);
         if (more is not null)
-            actions.Add(WorkoutIcon.Create("⋯", "More exercise actions", more));
+            tools.Add(WorkoutIcon.Create("⋯", "More exercise actions", more));
 
         if (showLabel) return actions;
 
@@ -124,6 +133,34 @@ internal sealed class LoggedSetFields : VerticalStackLayout
             };
         }
         return actions;
+    }
+
+    private static View StepField(Entry field, decimal step)
+    {
+        var name = field.Placeholder;
+        var lower = new Button();
+        AppControls.StyleButton(lower, "−", primary: false);
+        var higher = new Button();
+        AppControls.StyleButton(higher, "+", primary: false);
+        void Adjust(decimal change)
+        {
+            decimal.TryParse(field.Text, out var current);
+            field.Text = Math.Max(step == 1 ? 1 : 0, current + change).ToString();
+        }
+        lower.Clicked += (_, _) => Adjust(-step);
+        higher.Clicked += (_, _) => Adjust(step);
+        SemanticProperties.SetDescription(lower, $"Decrease {name}");
+        SemanticProperties.SetDescription(higher, $"Increase {name}");
+        var input = Field(field);
+        var surface = (View)input.Children[1];
+        input.Remove(surface);
+        var stepper = new Grid { ColumnSpacing = 6, ColumnDefinitions =
+            { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        stepper.Add(lower, 0);
+        stepper.Add(surface, 1);
+        stepper.Add(higher, 2);
+        input.Add(stepper);
+        return input;
     }
 
     private static VerticalStackLayout Field(Entry field)

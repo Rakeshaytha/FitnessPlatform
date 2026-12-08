@@ -8,6 +8,9 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
     private MemberAppSettings settings = new();
     private DateTimeOffset? deadline;
     private int totalSeconds;
+    private bool ready;
+    private string? savedSet;
+    private Func<Task>? undoSet;
     private Action? refreshDock;
 
     public int Remaining => deadline is { } end
@@ -32,9 +35,12 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         else refreshDock?.Invoke();
     }
 
-    public void StartIfEnabled(int plannedSeconds = 0)
+    public void StartIfEnabled(int plannedSeconds = 0, string? summary = null, Func<Task>? undo = null)
     {
         if (!IsVisible || !automatic.IsToggled) return;
+        ready = false;
+        savedSet = summary;
+        undoSet = undo;
         totalSeconds = plannedSeconds > 0 ? plannedSeconds : settings.DefaultRestSeconds;
         deadline = DateTimeOffset.UtcNow.AddSeconds(totalSeconds);
         refreshDock?.Invoke();
@@ -51,18 +57,44 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
     public void Stop()
     {
         deadline = null;
+        ready = false;
+        savedSet = null;
+        undoSet = null;
         refreshDock?.Invoke();
+    }
+
+    public void DismissReady()
+    {
+        if (Remaining == 0) Stop();
+    }
+
+    public static void ConfirmSet()
+    {
+        try { HapticFeedback.Default.Perform(HapticFeedbackType.Click); }
+        catch (Exception error) when (error is FeatureNotSupportedException or PermissionException) { }
+    }
+
+    private static async Task SignalReadyAsync()
+    {
+        ConfirmSet();
+        await Task.Delay(140);
+        ConfirmSet();
     }
 
     public View CreateDock()
     {
         var countdown = new Label
         {
-            TextColor = KineticLogPage.Lime, FontAttributes = FontAttributes.Bold,
+            FontSize = 30, TextColor = KineticLogPage.Lime, FontAttributes = FontAttributes.Bold,
             VerticalOptions = LayoutOptions.Center, FontFamily = "monospace"
         };
         var extend = MemberContentPage.TextAction("+15 s", () => { Extend(); return Task.CompletedTask; });
-        var skip = MemberContentPage.TextAction("Skip", () => { Stop(); return Task.CompletedTask; });
+        var skip = MemberContentPage.TextAction("Skip", () =>
+        {
+            if (ready) Stop();
+            else { deadline = null; ready = true; refreshDock?.Invoke(); }
+            return Task.CompletedTask;
+        });
         foreach (var button in new[] { extend, skip })
         {
             button.BackgroundColor = KineticLogPage.Raised;
@@ -71,10 +103,19 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
             button.MinimumHeightRequest = 44;
         }
 
-        var progress = new ProgressBar { ProgressColor = KineticLogPage.Lime };
+        var summary = new Label { TextColor = KineticLogPage.Ink };
+        var undo = AppControls.Action("Undo", () => undoSet?.Invoke() ?? Task.CompletedTask, primary: false);
+        var confirmation = WorkoutIcon.Header(summary, undo);
+        var caption = new Label { Text = "Rest", TextColor = KineticLogPage.Muted };
+        var ring = new RestRing(this);
+        var dial = new GraphicsView { Drawable = ring, InputTransparent = true };
+        var face = new Grid { HeightRequest = 126, WidthRequest = 126, HorizontalOptions = LayoutOptions.Center };
+        countdown.HorizontalTextAlignment = TextAlignment.Center;
+        face.Add(dial);
+        face.Add(countdown);
         var dock = new Border
         {
-            Content = new VerticalStackLayout { Spacing = 6, Children = { WorkoutIcon.Header(countdown, extend, skip), progress } },
+            Content = new VerticalStackLayout { Spacing = 6, Children = { confirmation, WorkoutIcon.Header(caption, extend, skip), face } },
             BackgroundColor = KineticLogPage.Surface, Stroke = new SolidColorBrush(KineticLogPage.Lime),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
             Margin = new Thickness(16, 0, 16, 8), Padding = new Thickness(10, 6), IsVisible = false
@@ -84,16 +125,34 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         void Refresh()
         {
             var remaining = Remaining;
-            dock.IsVisible = remaining > 0;
+            if (remaining == 0 && deadline.HasValue)
+            {
+                deadline = null;
+                ready = true;
+                if (dock.IsLoaded) _ = SignalReadyAsync();
+            }
+            dock.IsVisible = remaining > 0 || ready;
+            caption.Text = ready ? "Ready for the next set" : "Rest";
+            extend.IsVisible = face.IsVisible = !ready;
+            skip.IsVisible = true;
+            skip.Text = ready ? "Dismiss" : "Skip";
+            confirmation.IsVisible = !string.IsNullOrWhiteSpace(savedSet);
+            undo.IsVisible = undoSet is not null;
+            summary.Text = savedSet;
+            if (ready)
+            {
+                timer.Stop();
+                return;
+            }
             if (!dock.IsVisible)
             {
                 timer.Stop();
                 return;
             }
 
-            countdown.Text = $"Rest · {settings.FormatTimer(remaining)}";
-            extend.Text = $"+{settings.FormatTimer(15)}";
-            progress.Progress = Progress;
+            countdown.Text = settings.FormatTimer(remaining);
+            extend.Text = "+15 sec";
+            dial.Invalidate();
             if (!timer.IsRunning && dock.IsLoaded) timer.Start();
         }
         refreshDock = Refresh;
@@ -101,5 +160,21 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         dock.Loaded += (_, _) => Refresh();
         dock.Unloaded += (_, _) => timer.Stop();
         return dock;
+    }
+    private sealed class RestRing(WorkoutRestCountdown owner) : IDrawable
+    {
+        public void Draw(ICanvas canvas, RectF dirtyRect)
+        {
+            const float inset = 6;
+            var size = Math.Min(dirtyRect.Width, dirtyRect.Height) - inset * 2;
+            if (size <= 0) return;
+            canvas.StrokeSize = 6;
+            canvas.StrokeColor = KineticLogPage.Line;
+            canvas.DrawEllipse(inset, inset, size, size);
+            canvas.StrokeColor = KineticLogPage.Lime;
+            var sweep = 360f * (float)owner.Progress;
+            if (sweep >= 359.9f) canvas.DrawEllipse(inset, inset, size, size);
+            else if (sweep > 0) canvas.DrawArc(inset, inset, size, size, 90, 90 - sweep, true, false);
+        }
     }
 }

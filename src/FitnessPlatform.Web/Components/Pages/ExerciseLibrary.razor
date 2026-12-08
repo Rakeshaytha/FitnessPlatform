@@ -67,25 +67,31 @@
         else
         {
         <h2>@(string.IsNullOrEmpty(muscle) ? "All exercises" : muscle)</h2>
-        <form class="exercise-finder member-panel rep-library-search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-            <label class="exercise-finder-search">Search exercises
-                <input class="form-control" type="search" placeholder="Try dumbbell squat" value="@search" @oninput="SearchTypedAsync" />
-            </label>
-            <details class="exercise-finder-filters">
-                <summary>Filters</summary>
-                <fieldset class="catalog-grid" disabled="@busy">
-                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="bodyPart" />
-                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
-                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
-                <label>Supporting muscle <input class="form-control" maxlength="100" @bind="supportingMuscle" /></label>
-                <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
-                <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
-                <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
-                <label class="form-check"><input class="form-check-input" type="checkbox" @bind="favouritesOnly" /> My favourites only</label>
-                <div class="catalog-actions"><button class="btn btn-primary" type="submit">Apply filters</button></div>
-                </fieldset>
-            </details>
-        </form>
+        <div class="exercise-finder member-panel rep-library-search">
+            <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
+                <label class="exercise-finder-search">Search exercises
+                    <input class="form-control" type="search" placeholder="Try dumbbell squat" value="@search" @oninput="SearchTypedAsync" />
+                </label>
+            </form>
+            <AppSelectionDialog Title="Exercise filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyFilters" Reset="ResetDraftFilters" Apply="ApplyFiltersAsync">
+                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="draftBodyPart" />
+                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="draftType" />
+                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftMuscle" />
+                <label>Supporting muscle <input class="form-control" maxlength="100" @bind="draftSupporting" /></label>
+                <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftEquipment" />
+                <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="draftDifficulty" />
+                <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="draftLocation" />
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" @bind="draftFavourites" /> My favourites only</label>
+            </AppSelectionDialog>
+        </div>
+        <div class="rep-ui-chips" aria-label="Active exercise filters">
+            @foreach (var (value, clear) in ActiveFilters)
+            {
+                <button type="button" class="rep-ui-button" disabled="@busy" aria-label="@($"Remove {value} filter")"
+                        @onclick="() => ClearFilterAsync(clear)">@value <span aria-hidden="true">×</span></button>
+            }
+        </div>
 
         @if (results is { } exercises)
         {
@@ -283,6 +289,41 @@
             favouritesOnly = false;
             browsing = true;
         }
+        return SearchAsync();
+    }
+
+    private string draftBodyPart = "", draftType = "", draftMuscle = "", draftSupporting = "";
+    private string draftEquipment = "", draftDifficulty = "", draftLocation = "";
+    private bool draftFavourites;
+
+    private IEnumerable<(string Value, Action Clear)> ActiveFilters =>
+        new (string Value, Action Clear)[]
+        {
+            (bodyPart, () => bodyPart = ""), (exerciseType, () => exerciseType = ""),
+            (muscle, () => muscle = ""), (supportingMuscle, () => supportingMuscle = ""),
+            (equipment, () => equipment = ""), (difficulty, () => difficulty = ""),
+            (location, () => location = ""), (favouritesOnly ? "Favourites" : "", () => favouritesOnly = false),
+            (wearableOnly ? "Wearable sync" : "", () => wearableOnly = false)
+        }.Where(filter => !string.IsNullOrWhiteSpace(filter.Value));
+
+    private void CopyFilters() =>
+        (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites) =
+        (bodyPart, exerciseType, muscle, supportingMuscle, equipment, difficulty, location, favouritesOnly);
+
+    private void ResetDraftFilters() =>
+        (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites) =
+        ("", "", "", "", "", "", "", false);
+
+    private Task ApplyFiltersAsync()
+    {
+        (bodyPart, exerciseType, muscle, supportingMuscle, equipment, difficulty, location, favouritesOnly) =
+            (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites);
+        return SearchAsync();
+    }
+
+    private Task ClearFilterAsync(Action clear)
+    {
+        clear();
         return SearchAsync();
     }
 

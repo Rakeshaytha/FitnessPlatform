@@ -15,7 +15,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
     private readonly VerticalStackLayout dayViews = new() { Spacing = 12 };
     private readonly List<DayEditor> days = [];
     private Guid? createdPlanId;
-    private readonly Picker location = new() { Title = "Training location", ItemsSource = new[] { "Use my preference", "Gym", "Home", "Mixed" }, SelectedIndex = 0 };
+    private readonly AppSelectionField location = new() { Title = "Training location", ItemsSource = new[] { "Use my preference", "Gym", "Home", "Mixed" }, SelectedIndex = 0 };
 
     public CreateTrainingPlanPage(MemberTrainingApi api, MemberAppSettings settings, MemberPlanOption? template = null,
         IReadOnlyList<WorkoutPlanDayDetailResponse>? templateDays = null) : base("Create workout plan")
@@ -46,7 +46,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
             name.Text = template.Name.Length > 190 ? template.Name[..190] + " (copy)" : template.Name + " (copy)";
             weeks.Text = template.DurationWeeks.ToString();
             cover.Value = template.CoverPhoto;
-            if (location.Items.Contains(template.TrainingLocation))
+            if (location.ItemsSource?.Contains(template.TrainingLocation) == true)
                 location.SelectedItem = template.TrainingLocation;
         }
         if (templateDays is { Count: > 0 })
@@ -93,7 +93,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
 
             var created = await api.PostAsync<CreatedPlan>($"{MemberTrainingApi.PlansPath}/custom",
                 new CreateWorkoutPlanRequest { Name = name.Text.Trim(), DurationWeeks = duration, Days = schedule, CoverPhoto = cover.Value,
-                    TrainingLocation = location.SelectedIndex > 0 ? (string)location.SelectedItem : "" });
+                    TrainingLocation = location.SelectedIndex > 0 ? location.SelectedItem as string ?? "Use my preference" : "" });
             createdPlanId = created.Id;
             editor.IsEnabled = false;
         }
@@ -169,7 +169,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
             async Task RemoveAsync(ExerciseEditor exercise)
             {
                 const string remove = "Remove exercise";
-                if (await page.DisplayActionSheetAsync("Exercise options", "Cancel", remove) != remove)
+                if (await AppControls.ChooseAsync(page, "Exercise options", "Cancel", remove) != remove)
                     return;
                 var index = exercises.IndexOf(exercise);
                 if (index < 0) return;

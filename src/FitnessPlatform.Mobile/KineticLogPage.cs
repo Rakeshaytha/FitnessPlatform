@@ -58,11 +58,7 @@ internal abstract class KineticLogPage(string title) : MemberContentPage(title)
                 entry.TextColor = Ink;
                 entry.PlaceholderColor = Muted;
                 break;
-            case Picker picker:
-                picker.TextColor = Ink;
-                picker.TitleColor = Muted;
-                break;
-            case Button button:
+            case Button button when button.StyleId != "AppButton":
                 button.BackgroundColor = Lime;
                 button.TextColor = Canvas;
                 button.FontAttributes = FontAttributes.Bold;

@@ -5,9 +5,9 @@ namespace FitnessPlatform.Mobile;
 internal sealed class WorkoutHistoryPage : MemberContentPage
 {
     private readonly MemberTrainingApi api;
-    private readonly DatePicker fromDate = new() { Date = null };
-    private readonly DatePicker toDate = new() { Date = null };
-    private readonly Picker statusFilter = new()
+    private readonly AppDateField fromDate = new() { Title = "From date" };
+    private readonly AppDateField toDate = new() { Title = "To date" };
+    private readonly AppSelectionField statusFilter = new()
     {
         Title = "Workout status",
         ItemsSource = new[] { "All workouts", "Completed", "Cancelled" },
@@ -19,6 +19,7 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
     private readonly Button retry;
     private DateOnly anchor = DateOnly.FromDateTime(DateTime.Today);
     private DateOnly? selectedDay;
+    private bool editingFilters;
     private Dictionary<DateOnly, int> completedDays = [];
 
     public WorkoutHistoryPage(MemberTrainingApi api) : base("Workout history")
@@ -40,12 +41,9 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
         Body.Add(monthToggle);
         Body.Add(calendar);
 
-        var filters = new VerticalStackLayout { Spacing = 8, IsVisible = false,
-            Children = { Card(statusFilter, Text("From date"), fromDate, Text("To date"), toDate,
-                TextAction("Apply filters", () => SelectDayAsync(null))) } };
-        ToolbarItems.Add(new ToolbarItem { Text = "History filters", IconImageSource = WorkoutIcon.Image("☷", primary: true),
-            Command = new Command(() => filters.IsVisible = !filters.IsVisible) });
-        Body.Add(filters);
+        var filter = new ToolbarItem { Text = "History filters", IconImageSource = WorkoutIcon.Image("☷", primary: true) };
+        filter.Clicked += async (_, _) => await EditFiltersAsync();
+        ToolbarItems.Add(filter);
 
         retry = TextAction("Retry history", () => LoadAsync(1));
         retry.IsVisible = false;
@@ -57,7 +55,43 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (editingFilters) return;
         await LoadAsync(1);
+    }
+
+    private async Task EditFiltersAsync()
+    {
+        if (editingFilters) return;
+        var status = statusFilter.SelectedIndex;
+        var from = fromDate.Date;
+        var to = toDate.Date;
+        var panel = new VerticalStackLayout { Spacing = 8, Children =
+        {
+            statusFilter, fromDate, toDate
+        } };
+        var apply = new Button();
+        AppControls.StyleButton(apply, "Apply");
+        var reset = AppControls.Action("Reset", () =>
+        {
+            statusFilter.SelectedIndex = 0;
+            fromDate.Date = toDate.Date = null;
+            return Task.CompletedTask;
+        }, primary: false);
+        editingFilters = true;
+        var applied = false;
+        try { applied = await AppControls.ShowPanelAsync(this, "History filters", panel, apply, reset); }
+        finally
+        {
+            panel.Clear();
+            if (!applied)
+            {
+                statusFilter.SelectedIndex = status;
+                fromDate.Date = from;
+                toDate.Date = to;
+            }
+            editingFilters = false;
+        }
+        if (applied) await SelectDayAsync(null);
     }
 
     private Task SelectDayAsync(DateOnly? date)

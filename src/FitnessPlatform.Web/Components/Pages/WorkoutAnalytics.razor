@@ -56,7 +56,6 @@
         @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
         @if (report is null)
         {
-            <details class="member-panel analytics-options" open><summary>Filters and grouping</summary>
         @if (!RecordsView)
         {
             <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
@@ -68,21 +67,12 @@
                 }
             </div>
         }
-        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
-            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
-            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
-            <label>Interval
-                <select class="form-select" @bind="interval">
-                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
-                    {
-                        <option value="@choice">@choice</option>
-                    }
-                </select>
-            </label>
-            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
-        </form>
-
-            </details>
+            <AppSelectionDialog Title="Analytics filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyAnalyticsFilters" Reset="ResetAnalyticsFilters" Apply="ApplyAnalyticsFiltersAsync">
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+                <ExerciseCategorySelect Label="Interval" Options="AnalyticsIntervals" AllowEmpty="false" @bind-Value="draftInterval" />
+            </AppSelectionDialog>
         }
         @if (report is { } result)
         {
@@ -109,7 +99,6 @@
                     </ul>
                 }
             </section>
-            <details class="member-panel analytics-options" open="@(report is null)"><summary>Filters and grouping</summary>
         @if (!RecordsView)
         {
             <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
@@ -121,21 +110,12 @@
                 }
             </div>
         }
-        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
-            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
-            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
-            <label>Interval
-                <select class="form-select" @bind="interval">
-                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
-                    {
-                        <option value="@choice">@choice</option>
-                    }
-                </select>
-            </label>
-            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
-        </form>
-
-            </details>
+            <AppSelectionDialog Title="Analytics filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyAnalyticsFilters" Reset="ResetAnalyticsFilters" Apply="ApplyAnalyticsFiltersAsync">
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+                <ExerciseCategorySelect Label="Interval" Options="AnalyticsIntervals" AllowEmpty="false" @bind-Value="draftInterval" />
+            </AppSelectionDialog>
             @if (result.Series.Count == 0)
             {
                 <p class="member-panel">No completed working sets in this date range.</p>
@@ -346,6 +326,23 @@
         if (choice == grouping)
             return Task.CompletedTask;
         grouping = choice;
+        return LoadAsync();
+    }
+
+    private static readonly string[] AnalyticsIntervals = Enum.GetNames<WorkoutAnalyticsInterval>();
+    private DateOnly draftFrom, draftTo;
+    private string draftInterval = nameof(WorkoutAnalyticsInterval.Week);
+
+    private void CopyAnalyticsFilters() =>
+        (draftFrom, draftTo, draftInterval) = (from, to, interval.ToString());
+
+    private void ResetAnalyticsFilters() =>
+        (draftFrom, draftTo, draftInterval) = (DateOnly.FromDateTime(DateTime.Today.AddDays(-83)),
+            DateOnly.FromDateTime(DateTime.Today), nameof(WorkoutAnalyticsInterval.Week));
+
+    private Task ApplyAnalyticsFiltersAsync()
+    {
+        (from, to, interval) = (draftFrom, draftTo, Enum.Parse<WorkoutAnalyticsInterval>(draftInterval));
         return LoadAsync();
     }
 

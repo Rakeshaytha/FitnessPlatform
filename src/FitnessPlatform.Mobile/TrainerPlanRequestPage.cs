@@ -9,8 +9,8 @@ internal sealed class TrainerPlanRequestPage : MemberContentPage
     private readonly TrainerOption trainer;
     private readonly Label profile = new() { Text = "Loading your profile…" };
     private readonly Editor goals = new() { MaxLength = 500, AutoSize = EditorAutoSizeOption.TextChanges };
-    private readonly Picker days = new() { ItemsSource = Enumerable.Range(1, 7).ToList() };
-    private readonly Picker location = new() { ItemsSource = new[] { "Home", "Gym", "Hybrid", "Outdoors" } };
+    private readonly AppSelectionField days = new() { Title = "Days per week", ItemsSource = Enumerable.Range(1, 7).ToList() };
+    private readonly AppSelectionField location = new() { Title = "Training location", ItemsSource = new[] { "Home", "Gym", "Hybrid", "Outdoors" } };
     private readonly Entry equipment = new() { MaxLength = 300, Placeholder = "For example, dumbbells or no equipment" };
     private readonly Switch share = new();
     private readonly Button send;

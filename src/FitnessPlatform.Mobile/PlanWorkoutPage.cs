@@ -77,7 +77,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
         choosingExit = true;
         try
         {
-            var choice = await DisplayActionSheetAsync("Leave workout?", "Keep logging", "Discard workout", "Save draft and exit");
+            var choice = await AppControls.ChooseAsync(this, "Leave workout?", "Keep logging", "Discard workout", "Save draft and exit");
             if (choice == "Save draft and exit")
             {
                 if (workout.Session.Status == "Paused")
@@ -255,9 +255,12 @@ internal sealed class PlanWorkoutPage : KineticLogPage
             }
             var previous = new PreviousExerciseSet(api, exercise.ExerciseId, settings, compact: !mode.UsesDuration());
             var pending = exercise.Sets.FirstOrDefault(item => item.Status == "Pending");
-            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg, pending?.ActualDurationSeconds, settings, mode, showTimers: true, rest: rest, exerciseClock: clock, showDistance: showDistance, savedDistance: pending?.ActualDistanceMeters, previous: previous);
+            var previousWeight = exercise.Sets.Where(item => item.Status == "Completed").MaxBy(item => item.SetNumber)?.ActualWeightKg;
+            var fields = new LoggedSetFields(pending?.ActualReps, pending?.ActualWeightKg ?? previousWeight, pending?.ActualDurationSeconds, settings, mode, showTimers: true, rest: rest, exerciseClock: clock, showDistance: showDistance, savedDistance: pending?.ActualDistanceMeters, previous: previous);
             var validation = Text("");
-            var entry = new VerticalStackLayout { Spacing = 6, Children = { fields, validation } };
+            var setNumber = pending?.SetNumber ?? exercise.Sets.Count + 1;
+            var setTitle = setNumber <= exercise.PlannedSets ? $"Set {setNumber} of {exercise.PlannedSets}" : $"Set {setNumber}";
+            var entry = new VerticalStackLayout { Spacing = 6, Children = { Heading(setTitle), fields, validation } };
             var canFinish = exercise.CompletedSets > 0 && exercise.PendingSets == 0;
             var target = exercise.PlannedSets;
             var progress = new ProgressBar
@@ -273,7 +276,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
             var reachedTarget = canFinish && exercise.CompletedSets >= target;
             entry.IsVisible = !reachedTarget;
             fields.SetTimingActive(!reachedTarget);
-            entry.Add(fields.SetActions(this, pending is null ? "Record set" : $"Record set {pending.SetNumber}", () =>
+            entry.Add(fields.SetActions(this, "Log set", () =>
             {
                 if (!fields.TryRead(out var values))
                 {
@@ -321,7 +324,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
             $"{index + 1}. {item.Source} · {DateTime.SpecifyKind(item.StartedAtUtc, DateTimeKind.Utc).ToLocalTime():t} · " +
             settings.FormatTimer(item.DurationSeconds) +
             (item.DistanceMeters is decimal distance ? $" · {settings.FormatDistance(distance)}" : "")).ToArray();
-        var choice = await DisplayActionSheetAsync("Use synced workout", "Cancel", null, choices);
+        var choice = await AppControls.ChooseAsync(this, "Use synced workout", "Cancel", null, choices);
         var selected = Array.IndexOf(choices, choice);
         if (selected < 0) return;
 
@@ -335,7 +338,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
     {
         var options = new List<string> { "Skip exercise" };
         if (pendingSetId.HasValue) options.Add("Delete pending set");
-        var choice = await DisplayActionSheetAsync("Exercise options", "Cancel", null, options.ToArray());
+        var choice = await AppControls.ChooseAsync(this, "Exercise options", "Cancel", null, options.ToArray());
         if (choice == "Skip exercise")
             await ChangeAsync($"{path}/skip");
         else if (choice == "Delete pending set" && pendingSetId is Guid setId)
@@ -355,23 +358,12 @@ internal sealed class PlanWorkoutPage : KineticLogPage
             return;
         }
 
-        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[]? equipment = [];
         if (master.Equipment.Count > 0)
-        {
-            while (true)
-            {
-                var options = master.Equipment.Select(item => selected.Contains(item) ? $"✓ {item}" : item).ToArray();
-                var pick = await DisplayActionSheetAsync($"Available equipment · {master.MovementPattern}", "Keep exercise",
-                    null, ["Find substitutes", .. options]);
-                if (pick == "Find substitutes") break;
-                var optionIndex = Array.IndexOf(options, pick);
-                if (optionIndex < 0) return;
-                var item = master.Equipment[optionIndex];
-                if (!selected.Remove(item)) selected.Add(item);
-            }
-        }
+            equipment = await AppControls.SelectMultipleAsync(this, $"Available equipment · {master.MovementPattern}",
+                master.Equipment.ToArray(), "Find substitutes");
+        if (equipment is null) return;
 
-        var equipment = selected.ToArray();
         var query = string.Join("&", equipment.Select(item => $"equipment={Uri.EscapeDataString(item)}"));
         var choices = await api.GetAsync<List<GymExerciseOption>>(query.Length == 0 ? path : $"{path}?{query}");
         if (choices.Count == 0)
@@ -381,7 +373,7 @@ internal sealed class PlanWorkoutPage : KineticLogPage
         }
 
         var labels = choices.Select((option, index) => $"{index + 1}. {option.Name}").ToArray();
-        var choice = await DisplayActionSheetAsync("Replace this exercise for this workout", "Keep exercise", null, labels);
+        var choice = await AppControls.ChooseAsync(this, "Replace this exercise for this workout", "Keep exercise", null, labels);
         var index = Array.IndexOf(labels, choice);
         if (index < 0) return;
 
@@ -449,7 +441,9 @@ internal sealed class PlanWorkoutPage : KineticLogPage
                     ActualReps = values.Reps, ActualWeightKg = values.WeightKg, ActualDurationSeconds = values.DurationSeconds, ActualDistanceMeters = values.DistanceMeters,
                     RowVersion = Version
                 });
-            rest.StartIfEnabled(completed.Exercises.Single(item => item.Id == exerciseId).PlannedRestSeconds);
+            WorkoutRestCountdown.ConfirmSet();
+            rest.StartIfEnabled(completed.Exercises.Single(item => item.Id == exerciseId).PlannedRestSeconds,
+                $"Set logged · {FormatSet(settings, values)}");
             Show(completed);
         }
     }, "Could not record the set. Reload the workout before retrying.");
