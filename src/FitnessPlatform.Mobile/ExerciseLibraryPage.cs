@@ -14,6 +14,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private readonly string? initialType;
     private readonly HorizontalStackLayout chipRow = new() { Spacing = 7 };
     private readonly List<(Button Button, string? Type, string? Muscle, string? Body)> chips = [];
+    private readonly Dictionary<string, int> muscleCounts = new(StringComparer.OrdinalIgnoreCase);
     private bool applyingChip;
     private readonly SearchBar search = new() { Placeholder = "Search exercises" };
     private readonly AppSelectionField location = new() { Title = "Location" };
@@ -60,16 +61,18 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         SemanticProperties.SetDescription(wearableOnly, "Wearable sync only");
         Body.Children.RemoveAt(0);
         Body.Padding = new Thickness(14, 12, 14, 18);
-        Body.Add(Card(WorkoutIcon.Header(search, WorkoutIcon.Create("☷", "Exercise filters", EditFiltersAsync)), WearableFilter()));
+        var filterShortcut = new ToolbarItem { Text = "Filters", IconImageSource = WorkoutIcon.Image("☷", primary: true) };
+        filterShortcut.Clicked += async (_, _) => await EditFiltersAsync();
+        ToolbarItems.Add(filterShortcut);
+        var filter = WorkoutIcon.Create("☷", "Exercise filters", EditFiltersAsync);
+        filter.BackgroundColor = KineticLogPage.Raised;
+        var searchPanel = Card(WorkoutIcon.Header(search, filter));
+        searchPanel.Padding = new Thickness(8, 2);
+        searchPanel.BackgroundColor = KineticLogPage.Raised;
+        Body.Add(Card(searchPanel, WearableFilter()));
         Body.Add(activeFilters);
         categoryBar = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = chipRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Never };
         Body.Add(categoryBar);
-        if (choose is null)
-        {
-            var custom = new ToolbarItem { Text = "Add custom exercise", IconImageSource = WorkoutIcon.Image("+", primary: true) };
-            custom.Clicked += async (_, _) => await Navigation.PushAsync(new CreateMemberExercisePage(api));
-            ToolbarItems.Add(custom);
-        }
         Body.Add(status);
         AddResults();
 
@@ -114,6 +117,16 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                 Populate(equipment, options.Equipment, "All equipment");
                 if (initialMuscle is not null && muscle.ItemsSource is { } choices && choices.Contains(initialMuscle))
                     muscle.SelectedIndex = choices.IndexOf(initialMuscle);
+                try
+                {
+                    var categoryCounts = await api.GetAsync<List<ExerciseGroupTile>>("api/exercise-library/groups");
+                    foreach (var group in categoryCounts)
+                        if (group.ExerciseCount is int count) muscleCounts[group.Name] = count;
+                }
+                catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+                {
+                    // Category browsing remains available if counts cannot be loaded.
+                }
                 ready = true;
             }, "Could not load filters. You can still search by name.");
             ready = true;
@@ -216,6 +229,16 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     {
         if (chips.Count == 0)
         {
+            if (choose is null)
+            {
+                var add = AppControls.Action("+ Add", () => Navigation.PushAsync(new CreateMemberExercisePage(api)), primary: false);
+                add.TextColor = KineticLogPage.Lime;
+                add.FontSize = 13;
+                add.CornerRadius = 20;
+                add.MinimumHeightRequest = 44;
+                SemanticProperties.SetDescription(add, "Add custom exercise");
+                chipRow.Add(add);
+            }
             AddChip("All", null, null);
             if (type.ItemsSource?.Contains("Cardio") == true)
                 AddChip("Cardio", "Cardio", null);
@@ -235,7 +258,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
 
         void AddChip(string label, string? typeValue, string? muscleValue, string? bodyValue = null)
         {
-            var chip = TextAction(label, () => SelectCategoryAsync(typeValue, muscleValue, bodyValue));
+            var chip = TextAction(CategoryLabel(label), () => SelectCategoryAsync(typeValue, muscleValue, bodyValue));
             chip.CornerRadius = 20;
             chip.MinimumHeightRequest = 44;
             chip.Padding = new Thickness(12, 4);
@@ -243,6 +266,10 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
             chipRow.Add(chip);
         }
     }
+
+    private static string CategoryLabel(string name) =>
+        string.Equals(name, "Cardiovascular & Full Body", StringComparison.OrdinalIgnoreCase)
+            ? "Cardio & Full Body" : name;
 
     private View WearableFilter() => ExerciseSection.WearableFilter(wearableOnly);
 
@@ -333,19 +360,32 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                 "BICEPS" or "TRICEPS" or "ARMS" => "⌁",
                 "ABDOMINALS" or "CORE" => "▦",
                 "SHOULDERS" => "◠",
-                "CARDIO" => "♥",
+                "CARDIO" or "CARDIOVASCULAR & FULL BODY" => "♡",
+                "CORE & BACK" => "▥",
                 _ => picker == type ? "↗" : "◈"
             });
             AutomationProperties.SetIsInAccessibleTree(icon, false);
             icon.FontSize = 28;
             icon.TextColor = KineticLogPage.Lime;
             icon.HorizontalTextAlignment = TextAlignment.Center;
-            var title = Text(name);
+            var caption = CategoryLabel(name);
+            var title = Text(caption);
             title.HorizontalTextAlignment = TextAlignment.Center;
             title.FontAttributes = FontAttributes.Bold;
+            title.TextColor = KineticLogPage.Ink;
             var tile = Card(icon, title);
-            tile.MinimumHeightRequest = 100;
-            SemanticProperties.SetDescription(tile, $"Browse {name} exercises");
+            tile.BackgroundColor = KineticLogPage.Surface;
+            tile.MinimumHeightRequest = 102;
+            tile.Padding = new Thickness(10, 12);
+            var description = $"Browse {caption} exercises";
+            if (picker == muscle && muscleCounts.TryGetValue(name, out var count) && tile.Content is Layout layout)
+            {
+                var countText = $"{count} {(count == 1 ? "exercise" : "exercises")}";
+                layout.Children.Add(new Label { Text = countText, FontSize = 12, TextColor = KineticLogPage.Muted,
+                    HorizontalTextAlignment = TextAlignment.Center });
+                description += $", {countText}";
+            }
+            SemanticProperties.SetDescription(tile, description);
             var tap = new TapGestureRecognizer();
             tap.Tapped += async (_, _) => await SelectAsync();
             tile.GestureRecognizers.Add(tap);

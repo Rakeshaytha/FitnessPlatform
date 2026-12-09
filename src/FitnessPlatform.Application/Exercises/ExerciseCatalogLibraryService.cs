@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Administration;
 using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Domain.Entities;
@@ -23,7 +24,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             .Select(group => new ExerciseGroupTile(group.Key, group
                 .Where(exercise => exercise.ImageUrl != null && exercise.ImageUrl != "")
                 .OrderBy(exercise => exercise.Name).ThenBy(exercise => exercise.Id)
-                .Select(exercise => exercise.ImageUrl).FirstOrDefault())), ct);
+                .Select(exercise => exercise.ImageUrl).FirstOrDefault()) { ExerciseCount = group.Count() }), ct);
 
     public async Task<bool> AreAvailableAsync(IReadOnlyCollection<Guid> exerciseIds, CancellationToken cancellationToken, Guid? userId = null)
     {
@@ -137,7 +138,7 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
         int? page,
         int? pageSize,
         CancellationToken cancellationToken,
-        string? bodyPart = null, bool wearableOnly = false, string? supportingMuscle = null)
+        string? bodyPart = null, bool wearableOnly = false, string? supportingMuscle = null, bool includePageInfo = false)
     {
         var query = ForMember(userId);
         if (!string.IsNullOrWhiteSpace(bodyPart))
@@ -227,7 +228,8 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             .ThenBy(row => row.Id)
             .AsQueryable();
 
-        if (page.HasValue || pageSize.HasValue)
+        int? totalPages = null;
+        if (includePageInfo || page.HasValue || pageSize.HasValue)
         {
             var currentPage = page ?? 1;
             var currentPageSize = pageSize ?? 20;
@@ -250,6 +252,12 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             {
                 return ExerciseCatalogResult.BadRequest(
                     "Requested page exceeds the supported range.");
+            }
+
+            if (includePageInfo)
+            {
+                var total = await store.CountAsync(rows, cancellationToken);
+                totalPages = (int)Math.Ceiling((double)total / currentPageSize);
             }
 
             orderedQuery = orderedQuery
@@ -301,6 +309,12 @@ public sealed class ExerciseCatalogLibraryService(IExerciseCatalogStore store)
             }
         }
 
+        if (totalPages is int pages)
+        {
+            var currentPage = page ?? 1;
+            return ExerciseCatalogResult.Ok(new AdminCatalogPage<ExerciseResponse>(currentPage, currentPage < pages, exercises)
+                { TotalPages = pages });
+        }
         return ExerciseCatalogResult.Ok(exercises);
     }
 

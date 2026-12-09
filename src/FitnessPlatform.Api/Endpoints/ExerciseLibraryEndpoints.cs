@@ -54,9 +54,10 @@ public static class ExerciseLibraryEndpoints
             ClaimsPrincipal principal,
             int? page,
             int? pageSize,
+            bool? includePageInfo,
             ExerciseCatalogLibraryService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart, wearableOnly == true, supportingMuscle)).ToHttpResult())
+            (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart, wearableOnly == true, supportingMuscle, includePageInfo == true)).ToHttpResult())
         .WithName("GetExerciseLibrary");
 
         group.MapGet("/{id:guid}", async (
