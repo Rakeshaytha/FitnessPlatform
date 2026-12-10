@@ -446,7 +446,8 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         Guid id,
         ReviewCommentRequest? request,
         string? reviewerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireIndependentReviewer = false)
     {
         var exercise = await store.FindForUpdateAsync(id, cancellationToken);
 
@@ -472,6 +473,23 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             {
                 Error = "Inactive exercises cannot be approved."
             });
+        }
+
+        if (requireIndependentReviewer)
+        {
+            var lastSubmitter = await store.FirstAsync(
+                store.ReviewAudits
+                    .Where(a => a.ExerciseId == exercise.Id && a.Action == "Submit")
+                    .OrderByDescending(a => a.PerformedAtUtc)
+                    .Select(a => a.PerformedByUserId),
+                cancellationToken);
+            if (!ExerciseReviewWorkflowValidator.IsIndependentReviewer(lastSubmitter, reviewerId))
+            {
+                return ExerciseCatalogResult.Conflict(new
+                {
+                    Error = "An independent reviewer must approve this exercise. The submitter cannot approve their own submission."
+                });
+            }
         }
 
         var comment = request?.Comment?.Trim();
@@ -705,7 +723,8 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
     public async Task<ExerciseCatalogResult> BulkApproveAsync(
         BulkExerciseReviewRequest request,
         string? reviewerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireIndependentReviewer = false)
     {
         if (request.ExerciseIds is null || request.ExerciseIds.Count == 0)
         {
@@ -733,6 +752,28 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             {
                 Error = "All exercises must be active and in review before approval."
             });
+        }
+
+        if (requireIndependentReviewer)
+        {
+            var submitAudits = await store.ListAsync(
+                store.ReviewAudits
+                    .Where(a => ids.Contains(a.ExerciseId) && a.Action == "Submit")
+                    .OrderByDescending(a => a.PerformedAtUtc)
+                    .Select(a => new { a.ExerciseId, a.PerformedByUserId }),
+                cancellationToken);
+            var latestSubmitters = submitAudits
+                .GroupBy(a => a.ExerciseId)
+                .ToDictionary(g => g.Key, g => g.First().PerformedByUserId);
+
+            if (ids.Any(id => !ExerciseReviewWorkflowValidator.IsIndependentReviewer(
+                latestSubmitters.GetValueOrDefault(id), reviewerId)))
+            {
+                return ExerciseCatalogResult.Conflict(new
+                {
+                    Error = "An independent reviewer must approve every exercise in the batch. A submitter cannot approve their own submission."
+                });
+            }
         }
 
         var comment = request.Comment?.Trim();
@@ -769,6 +810,66 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         {
             UpdatedCount = exercises.Count,
             ReviewStatus = "Approved"
+        });
+    }
+
+    public async Task<ExerciseCatalogResult> EmergencyDisableAsync(
+        Guid id,
+        EmergencyDisableRequest request,
+        string? reviewerId,
+        CancellationToken cancellationToken)
+    {
+        var validationError = ExerciseReviewWorkflowValidator.ValidateEmergencyDisable(
+            request?.IncidentReference,
+            request?.Reason);
+        if (validationError is not null)
+        {
+            return ExerciseCatalogResult.BadRequest(new { Error = validationError });
+        }
+
+        var exercise = await store.FindForUpdateAsync(id, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseCatalogResult.NotFound(new { Error = "Exercise not found." });
+        }
+
+        if (!exercise.IsActive && exercise.ReviewStatus == "Disabled")
+        {
+            return ExerciseCatalogResult.Conflict(new { Error = "Exercise is already emergency-disabled." });
+        }
+
+        var previousStatus = exercise.ReviewStatus;
+        var updatedAtUtc = DateTime.UtcNow;
+        var incident = request!.IncidentReference.Trim();
+        var reason = request.Reason.Trim();
+
+        exercise.IsActive = false;
+        exercise.ReviewStatus = "Disabled";
+        exercise.UpdatedAtUtc = updatedAtUtc;
+
+        store.AddAudit(new ExerciseReviewAudit
+        {
+            ExerciseId = exercise.Id,
+            PreviousStatus = previousStatus,
+            NewStatus = "Disabled",
+            Action = "EmergencyDisable",
+            ActionSource = "Incident",
+            Comment = $"[{incident}] {reason}",
+            PerformedByUserId = reviewerId,
+            PerformedAtUtc = updatedAtUtc
+        });
+
+        await store.SaveChangesAsync(cancellationToken);
+
+        return ExerciseCatalogResult.Ok(new
+        {
+            exercise.Id,
+            exercise.Code,
+            exercise.Name,
+            exercise.ReviewStatus,
+            exercise.IsActive,
+            IncidentReference = incident,
+            exercise.UpdatedAtUtc
         });
     }
 

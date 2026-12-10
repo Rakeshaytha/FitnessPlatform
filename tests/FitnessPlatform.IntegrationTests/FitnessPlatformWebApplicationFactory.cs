@@ -91,6 +91,7 @@ public class FitnessPlatformWebApplicationFactory
         builder.UseSetting(
       "IntegrationTesting:Enabled",
       "true");
+        builder.UseSetting("Cms:RequireIndependentReviewer", "false");
 
         builder.UseSetting("ConnectionStrings:FitnessPlatformDb", TestConnectionString);
 
