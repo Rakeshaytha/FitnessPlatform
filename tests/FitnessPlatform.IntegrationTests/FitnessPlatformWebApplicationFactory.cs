@@ -14,8 +14,35 @@ public class FitnessPlatformWebApplicationFactory
 {
     internal static string TestDatabaseName { get; } = $"FitnessPlatformIntegrationTestsDb_{Guid.NewGuid():N}";
     private const string TestServer = @"(localdb)\MSSQLLocalDB";
-    private static readonly string TestConnectionString =
-        $"Server={TestServer};Database={TestDatabaseName};Trusted_Connection=True;TrustServerCertificate=True;";
+    internal static string BuildTestConnectionString(string databaseName)
+    {
+        var baseConnection = Environment.GetEnvironmentVariable("FITNESSPLATFORM_TEST_CONNECTION_STRING");
+        if (!string.IsNullOrWhiteSpace(baseConnection))
+        {
+            var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(baseConnection)
+            {
+                InitialCatalog = databaseName
+            };
+            return builder.ConnectionString;
+        }
+        return $"Server={TestServer};Database={databaseName};Trusted_Connection=True;TrustServerCertificate=True;";
+    }
+
+    internal static bool IsSafeTestDataSource(string dataSource)
+    {
+        if (dataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var baseConnection = Environment.GetEnvironmentVariable("FITNESSPLATFORM_TEST_CONNECTION_STRING");
+        if (string.IsNullOrWhiteSpace(baseConnection))
+            return false;
+
+        var configuredSource = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(baseConnection).DataSource;
+        return !string.IsNullOrWhiteSpace(configuredSource) &&
+            string.Equals(dataSource, configuredSource, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly string TestConnectionString = BuildTestConnectionString(TestDatabaseName);
     private static readonly Lazy<bool> DatabaseReady = new(() =>
     {
         var options = new DbContextOptionsBuilder<FitnessPlatformDbContext>()
