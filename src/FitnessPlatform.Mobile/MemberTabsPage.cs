@@ -81,6 +81,9 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
 
         ApplyLanguage();
         Window? activeWindow = null;
+#if ANDROID
+        CancellationTokenSource? offlinePlanRetry = null;
+#endif
         async Task SyncForegroundAsync()
         {
             await api.SyncPendingWorkoutAsync();
@@ -102,6 +105,12 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
             if (activeWindow is not null) activeWindow.Activated += SyncOnActivated;
             Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
             Connectivity.Current.ConnectivityChanged += SyncOnReconnect;
+#if ANDROID
+            offlinePlanRetry?.Cancel();
+            offlinePlanRetry?.Dispose();
+            offlinePlanRetry = new CancellationTokenSource();
+            _ = RetryOfflinePlansAsync(api, offlinePlanRetry.Token);
+#endif
             await Task.WhenAll(RefreshAvatarsAsync(api), SyncForegroundAsync());
         };
         Unloaded += (_, _) =>
@@ -110,6 +119,11 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
             if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
             activeWindow = null;
             Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
+#if ANDROID
+            offlinePlanRetry?.Cancel();
+            offlinePlanRetry?.Dispose();
+            offlinePlanRetry = null;
+#endif
         };
 #if ANDROID
         Loaded += (_, _) =>
@@ -121,6 +135,26 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         };
 #endif
     }
+
+#if ANDROID
+    private static async Task RetryOfflinePlansAsync(MemberTrainingApi api, CancellationToken cancellationToken)
+    {
+        // Android may report limited access or signal a connection before the API is reachable.
+        // Keep retrying finished drafts while the member screen is loaded.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                if (Connectivity.Current.NetworkAccess != NetworkAccess.None)
+                    await api.SyncOfflinePlanWorkoutsAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+#endif
 
     private async Task RefreshAvatarsAsync(MemberTrainingApi api)
     {

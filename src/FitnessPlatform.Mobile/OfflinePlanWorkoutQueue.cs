@@ -93,14 +93,15 @@ internal sealed partial class MemberTrainingApi
     private Task WritePlanWorkoutsAsync(List<OfflinePlanWorkoutDraft> drafts) =>
         SecureStorage.Default.SetAsync(offlinePlanWorkoutKey, JsonSerializer.Serialize(drafts));
 
-    internal async Task SyncOfflinePlanWorkoutsAsync()
+    internal async Task SyncOfflinePlanWorkoutsAsync(CancellationToken cancellationToken = default)
     {
-        await OfflinePlanWorkoutLock.WaitAsync();
+        await OfflinePlanWorkoutLock.WaitAsync(cancellationToken);
         try
         {
             var drafts = await ReadPlanWorkoutsAsync();
             foreach (var draft in drafts.Where(item => item.FinishedAt.HasValue).ToArray())
             {
+                if (cancellationToken.IsCancellationRequested) break;
                 try
                 {
                     await PostAsync<WorkoutSessionDetailResponse>($"{SessionsPath}/offline-finish", draft.Submission());
