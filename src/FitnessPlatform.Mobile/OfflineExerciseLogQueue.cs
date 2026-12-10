@@ -9,6 +9,7 @@ internal sealed partial class MemberTrainingApi
     private static readonly SemaphoreSlim ExerciseQueueLock = new(1);
     private readonly string exerciseQueueKey = MemberStorageKey(accessToken, "queued-exercise-logs");
     private readonly string attemptedExerciseQueueKey = MemberStorageKey(accessToken, "attempted-exercise-logs");
+    private readonly string exerciseIssuesKey = MemberStorageKey(accessToken, "exercise-log-issues");
 
     internal async Task<IReadOnlyList<PendingExerciseLog>> PendingExerciseLogsAsync()
     {
@@ -16,8 +17,10 @@ internal sealed partial class MemberTrainingApi
         try
         {
             var attempted = await ReadAttemptsAsync();
+            var issues = await ReadExerciseIssuesAsync();
             return (await ReadExerciseQueueAsync()).Select(entry =>
-                new PendingExerciseLog(entry, !attempted.Contains(entry.EntryId))).ToArray();
+                new PendingExerciseLog(entry, !attempted.Contains(entry.EntryId),
+                    issues.GetValueOrDefault(entry.EntryId))).ToArray();
         }
         finally { ExerciseQueueLock.Release(); }
     }
@@ -40,13 +43,53 @@ internal sealed partial class MemberTrainingApi
         finally { ExerciseQueueLock.Release(); }
     }
 
+    internal async Task<bool> RetryPendingExerciseAsync(Guid entryId)
+    {
+        await ExerciseQueueLock.WaitAsync();
+        try
+        {
+            var queue = await ReadExerciseQueueAsync();
+            var entry = queue.FirstOrDefault(item => item.EntryId == entryId);
+            if (entry is null) return false;
+            try
+            {
+                await SendExerciseLogAsync(queue, entry);
+                return true;
+            }
+            catch (HttpRequestException error) when (OfflineSyncPolicy.RequiresUserResolution(error.StatusCode))
+            {
+                await RecordExerciseIssueAsync(entry.EntryId, error);
+                return false;
+            }
+        }
+        finally { ExerciseQueueLock.Release(); }
+    }
+
+    internal async Task DiscardPendingExerciseAsync(Guid entryId)
+    {
+        await ExerciseQueueLock.WaitAsync();
+        try
+        {
+            var queue = await ReadExerciseQueueAsync();
+            if (queue.RemoveAll(item => item.EntryId == entryId) > 0)
+                await WriteExerciseQueueAsync(queue);
+            var attempted = await ReadAttemptsAsync();
+            if (attempted.Remove(entryId))
+                await SecureStorage.Default.SetAsync(attemptedExerciseQueueKey, JsonSerializer.Serialize(attempted));
+            var issues = await ReadExerciseIssuesAsync();
+            if (issues.Remove(entryId))
+                await WriteExerciseIssuesAsync(issues);
+        }
+        finally { ExerciseQueueLock.Release(); }
+    }
+
     private async Task<HashSet<Guid>> ReadAttemptsAsync()
     {
         var saved = await SecureStorage.Default.GetAsync(attemptedExerciseQueueKey);
         return saved is null ? [] : JsonSerializer.Deserialize<HashSet<Guid>>(saved) ?? [];
     }
 
-    internal sealed record PendingExerciseLog(LogExerciseRequest Entry, bool CanChange);
+    internal sealed record PendingExerciseLog(LogExerciseRequest Entry, bool CanChange, OfflineSyncIssue? Issue = null);
 
 
     internal async Task<WorkoutSessionDetailResponse?> SaveExerciseLogAsync(LogExerciseRequest request)
@@ -92,33 +135,45 @@ internal sealed partial class MemberTrainingApi
         }
     }
 
-    private async Task SyncExerciseLogsAsync()
+    private async Task<bool> SyncExerciseLogsAsync(bool includeQuarantined = true, CancellationToken cancellationToken = default)
     {
-        await ExerciseQueueLock.WaitAsync();
+        await ExerciseQueueLock.WaitAsync(cancellationToken);
+        var hadTransientFailure = false;
         try
         {
             var queue = await ReadExerciseQueueAsync();
+            var issues = await ReadExerciseIssuesAsync();
             foreach (var entry in queue.ToArray())
             {
+                if (cancellationToken.IsCancellationRequested) break;
+                if (!includeQuarantined && issues.ContainsKey(entry.EntryId)) continue;
                 try
                 {
                     await SendExerciseLogAsync(queue, entry);
                 }
-                catch (HttpRequestException error) when (!IsUnavailable(error) &&
-                    error.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+                catch (HttpRequestException error) when (OfflineSyncPolicy.RequiresUserResolution(error.StatusCode))
                 {
-                    // Preserve records that need attention and continue with other queued entries.
+                    await RecordExerciseIssueAsync(entry.EntryId, error);
+                }
+                catch (HttpRequestException error) when (IsUnavailable(error))
+                {
+                    hadTransientFailure = true;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    hadTransientFailure = true;
                 }
             }
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
         {
-            // Reconnect or sign-in will retry the durable queue.
+            hadTransientFailure = true;
         }
         finally
         {
             ExerciseQueueLock.Release();
         }
+        return hadTransientFailure;
     }
 
     private async Task<List<LogExerciseRequest>> ReadExerciseQueueAsync()
@@ -129,6 +184,25 @@ internal sealed partial class MemberTrainingApi
 
     private Task WriteExerciseQueueAsync(List<LogExerciseRequest> queue) =>
         SecureStorage.Default.SetAsync(exerciseQueueKey, JsonSerializer.Serialize(queue));
+
+    private async Task<Dictionary<Guid, OfflineSyncIssue>> ReadExerciseIssuesAsync()
+    {
+        var saved = await SecureStorage.Default.GetAsync(exerciseIssuesKey);
+        return saved is null ? [] : JsonSerializer.Deserialize<Dictionary<Guid, OfflineSyncIssue>>(saved) ?? [];
+    }
+
+    private Task WriteExerciseIssuesAsync(Dictionary<Guid, OfflineSyncIssue> issues) =>
+        SecureStorage.Default.SetAsync(exerciseIssuesKey, JsonSerializer.Serialize(issues));
+
+    private async Task RecordExerciseIssueAsync(Guid entryId, HttpRequestException error)
+    {
+        var status = error.StatusCode ?? HttpStatusCode.BadRequest;
+        var issues = await ReadExerciseIssuesAsync();
+        issues[entryId] = new OfflineSyncIssue((int)status,
+            OfflineSyncPolicy.DescribeIssue(status, error is WorkoutRequestException ? error.Message : null),
+            DateTimeOffset.UtcNow);
+        await WriteExerciseIssuesAsync(issues);
+    }
 
     private async Task<WorkoutSessionDetailResponse> SendExerciseLogAsync(List<LogExerciseRequest> queue, LogExerciseRequest entry)
     {
@@ -142,9 +216,12 @@ internal sealed partial class MemberTrainingApi
 
         attempted.Remove(entry.EntryId);
         await SecureStorage.Default.SetAsync(attemptedExerciseQueueKey, JsonSerializer.Serialize(attempted));
+        var issues = await ReadExerciseIssuesAsync();
+        if (issues.Remove(entry.EntryId))
+            await WriteExerciseIssuesAsync(issues);
         return response;
     }
 
     private static bool IsUnavailable(HttpRequestException error) =>
-        error.StatusCode is null || (int)error.StatusCode.Value >= 500 || error.StatusCode == HttpStatusCode.TooManyRequests;
+        OfflineSyncPolicy.IsTransientStatus(error.StatusCode);
 }

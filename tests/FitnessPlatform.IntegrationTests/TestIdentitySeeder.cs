@@ -24,7 +24,7 @@ public static class TestIdentitySeeder
         var connection = db.Database.GetDbConnection();
 
         if (connection.Database != FitnessPlatformWebApplicationFactory.TestDatabaseName ||
-            !connection.DataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
+            !FitnessPlatformWebApplicationFactory.IsSafeTestDataSource(connection.DataSource))
         {
             throw new InvalidOperationException(
                 "Unsafe database connection. Test seeding aborted.");

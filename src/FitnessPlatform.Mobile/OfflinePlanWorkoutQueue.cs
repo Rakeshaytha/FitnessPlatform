@@ -16,7 +16,10 @@ internal sealed record OfflinePlanWorkoutDraft(Guid SessionId, Guid AssignmentId
 internal sealed partial class MemberTrainingApi
 {
     private readonly string offlinePlanWorkoutKey = MemberStorageKey(accessToken, "offline-plan-workouts");
+    private readonly string offlinePlanIssuesKey = MemberStorageKey(accessToken, "offline-plan-workout-issues");
     private static readonly SemaphoreSlim OfflinePlanWorkoutLock = new(1);
+
+    internal sealed record PendingPlanWorkout(OfflinePlanWorkoutDraft Draft, OfflineSyncIssue? Issue = null);
 
     internal async Task<OfflinePlanWorkoutDraft> OpenOfflinePlanWorkoutAsync(OfflineTrainingPlan plan, OfflineTrainingDay day)
     {
@@ -80,6 +83,62 @@ internal sealed partial class MemberTrainingApi
         finally { OfflinePlanWorkoutLock.Release(); }
     }
 
+    internal async Task<IReadOnlyList<PendingPlanWorkout>> PendingPlanWorkoutItemsAsync()
+    {
+        await OfflinePlanWorkoutLock.WaitAsync();
+        try
+        {
+            var issues = await ReadPlanWorkoutIssuesAsync();
+            return (await ReadPlanWorkoutsAsync())
+                .Where(item => item.FinishedAt.HasValue)
+                .Select(item => new PendingPlanWorkout(item, issues.GetValueOrDefault(item.SessionId)))
+                .ToArray();
+        }
+        finally { OfflinePlanWorkoutLock.Release(); }
+    }
+
+    internal async Task<bool> RetryOfflinePlanWorkoutAsync(Guid sessionId)
+    {
+        await OfflinePlanWorkoutLock.WaitAsync();
+        try
+        {
+            var drafts = await ReadPlanWorkoutsAsync();
+            var draft = drafts.FirstOrDefault(item => item.SessionId == sessionId && item.FinishedAt.HasValue);
+            if (draft is null) return false;
+            try
+            {
+                await PostAsync<WorkoutSessionDetailResponse>($"{SessionsPath}/offline-finish", draft.Submission());
+                drafts.Remove(draft);
+                await WritePlanWorkoutsAsync(drafts);
+                var issues = await ReadPlanWorkoutIssuesAsync();
+                if (issues.Remove(sessionId))
+                    await WritePlanWorkoutIssuesAsync(issues);
+                return true;
+            }
+            catch (HttpRequestException error) when (OfflineSyncPolicy.RequiresUserResolution(error.StatusCode))
+            {
+                await RecordPlanWorkoutIssueAsync(sessionId, error);
+                return false;
+            }
+        }
+        finally { OfflinePlanWorkoutLock.Release(); }
+    }
+
+    internal async Task DiscardOfflinePlanWorkoutAsync(Guid sessionId)
+    {
+        await OfflinePlanWorkoutLock.WaitAsync();
+        try
+        {
+            var drafts = await ReadPlanWorkoutsAsync();
+            if (drafts.RemoveAll(item => item.SessionId == sessionId) > 0)
+                await WritePlanWorkoutsAsync(drafts);
+            var issues = await ReadPlanWorkoutIssuesAsync();
+            if (issues.Remove(sessionId))
+                await WritePlanWorkoutIssuesAsync(issues);
+        }
+        finally { OfflinePlanWorkoutLock.Release(); }
+    }
+
     private static OfflinePlanWorkoutDraft GetUnfinished(List<OfflinePlanWorkoutDraft> drafts, Guid id) =>
         drafts.FirstOrDefault(item => item.SessionId == id && item.FinishedAt is null)
             ?? throw new InvalidOperationException("This offline workout has already been finished.");
@@ -93,32 +152,64 @@ internal sealed partial class MemberTrainingApi
     private Task WritePlanWorkoutsAsync(List<OfflinePlanWorkoutDraft> drafts) =>
         SecureStorage.Default.SetAsync(offlinePlanWorkoutKey, JsonSerializer.Serialize(drafts));
 
-    internal async Task SyncOfflinePlanWorkoutsAsync(CancellationToken cancellationToken = default)
+    private async Task<Dictionary<Guid, OfflineSyncIssue>> ReadPlanWorkoutIssuesAsync()
+    {
+        var saved = await SecureStorage.Default.GetAsync(offlinePlanIssuesKey);
+        return saved is null ? [] : JsonSerializer.Deserialize<Dictionary<Guid, OfflineSyncIssue>>(saved) ?? [];
+    }
+
+    private Task WritePlanWorkoutIssuesAsync(Dictionary<Guid, OfflineSyncIssue> issues) =>
+        SecureStorage.Default.SetAsync(offlinePlanIssuesKey, JsonSerializer.Serialize(issues));
+
+    private async Task RecordPlanWorkoutIssueAsync(Guid sessionId, HttpRequestException error)
+    {
+        var status = error.StatusCode ?? HttpStatusCode.Conflict;
+        var issues = await ReadPlanWorkoutIssuesAsync();
+        issues[sessionId] = new OfflineSyncIssue((int)status,
+            OfflineSyncPolicy.DescribeIssue(status, error is WorkoutRequestException ? error.Message : null),
+            DateTimeOffset.UtcNow);
+        await WritePlanWorkoutIssuesAsync(issues);
+    }
+
+    internal async Task<bool> SyncOfflinePlanWorkoutsAsync(bool includeQuarantined = true, CancellationToken cancellationToken = default)
     {
         await OfflinePlanWorkoutLock.WaitAsync(cancellationToken);
+        var hadTransientFailure = false;
         try
         {
             var drafts = await ReadPlanWorkoutsAsync();
+            var issues = await ReadPlanWorkoutIssuesAsync();
             foreach (var draft in drafts.Where(item => item.FinishedAt.HasValue).ToArray())
             {
                 if (cancellationToken.IsCancellationRequested) break;
+                if (!includeQuarantined && issues.ContainsKey(draft.SessionId)) continue;
                 try
                 {
                     await PostAsync<WorkoutSessionDetailResponse>($"{SessionsPath}/offline-finish", draft.Submission());
                     drafts.Remove(draft);
                     await WritePlanWorkoutsAsync(drafts);
+                    if (issues.Remove(draft.SessionId))
+                        await WritePlanWorkoutIssuesAsync(issues);
                 }
-                catch (HttpRequestException error) when (!IsUnavailable(error) &&
-                    error.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+                catch (HttpRequestException error) when (OfflineSyncPolicy.RequiresUserResolution(error.StatusCode))
                 {
-                    // Keep a rejected workout and its measurements on the device.
+                    await RecordPlanWorkoutIssueAsync(draft.SessionId, error);
+                }
+                catch (HttpRequestException error) when (IsUnavailable(error))
+                {
+                    hadTransientFailure = true;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    hadTransientFailure = true;
                 }
             }
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
         {
-            // A later reconnect or manual sync will retry the same immutable submission.
+            hadTransientFailure = true;
         }
         finally { OfflinePlanWorkoutLock.Release(); }
+        return hadTransientFailure;
     }
 }

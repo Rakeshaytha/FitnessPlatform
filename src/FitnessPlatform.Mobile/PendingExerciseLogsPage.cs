@@ -16,20 +16,76 @@ internal sealed class PendingExerciseLogsPage(MemberTrainingApi api) : MemberCon
         var entries = await api.PendingExerciseLogsAsync();
         Body.Children.Clear();
         Body.Add(Heading("Pending workout logs"));
-        var history = await api.PendingHistoryChangesAsync();
-        var plans = await api.PendingPlanWorkoutsAsync();
-        if (entries.Count == 0 && history.Count == 0 && plans.Count == 0) Body.Add(Text("There are no queued workout changes."));
-        else Body.Add(TextAction("Sync queued logs", async () =>
+        var history = await api.PendingHistoryItemsAsync();
+        var plans = await api.PendingPlanWorkoutItemsAsync();
+        var total = entries.Count + history.Count + plans.Count;
+        var conflicts = entries.Count(e => e.Issue is not null) + history.Count(h => h.Issue is not null) + plans.Count(p => p.Issue is not null);
+        if (total == 0) Body.Add(Text("There are no queued workout changes."));
+        else
         {
-            await api.SyncPendingWorkoutAsync();
-            await RefreshAsync();
-        }));
+            Body.Add(Text(conflicts > 0
+                ? $"{total} queued item(s), including {conflicts} needing attention."
+                : $"{total} queued item(s) waiting to sync."));
+            Body.Add(TextAction("Sync queued logs", async () =>
+            {
+                await api.SyncPendingWorkoutAsync();
+                await RefreshAsync();
+            }));
+        }
 
-        foreach (var plan in plans)
-            Body.Add(Card(Text($"{plan.DayName} · plan workout pending sync")));
+        foreach (var item in plans)
+        {
+            var plan = item.Draft;
+            var controls = new List<View>
+            {
+                Text($"{plan.DayName} · plan workout pending sync ({plan.Exercises.Count} exercise(s))")
+            };
+            if (item.Issue is { } issue)
+            {
+                controls.Add(Text($"Needs attention (HTTP {issue.StatusCode}): {issue.Message}"));
+                controls.Add(TextAction("Retry sync", async () =>
+                {
+                    await api.RetryOfflinePlanWorkoutAsync(plan.SessionId);
+                    await RefreshAsync();
+                }));
+                controls.Add(TextAction("Discard local workout", async () =>
+                {
+                    if (await DisplayAlertAsync("Discard local workout?", "This unsynced plan workout will be removed from this device.", "Discard", "Keep"))
+                    {
+                        await api.DiscardOfflinePlanWorkoutAsync(plan.SessionId);
+                        await RefreshAsync();
+                    }
+                }));
+            }
+            Body.Add(Card(controls.ToArray()));
+        }
 
-        foreach (var change in history)
-            Body.Add(Card(Text(change.IsDelete ? "Manual workout deletion pending sync" : "Duration correction pending sync")));
+        foreach (var item in history)
+        {
+            var change = item.Change;
+            var controls = new List<View>
+            {
+                Text(change.IsDelete ? "Manual workout deletion pending sync" : "Duration correction pending sync")
+            };
+            if (item.Issue is { } issue)
+            {
+                controls.Add(Text($"Needs attention (HTTP {issue.StatusCode}): {issue.Message}"));
+                controls.Add(TextAction("Retry sync", async () =>
+                {
+                    await api.RetryHistoryChangeAsync(change.SessionId);
+                    await RefreshAsync();
+                }));
+                controls.Add(TextAction("Keep server version", async () =>
+                {
+                    if (await DisplayAlertAsync("Keep server version?", "Your queued local change will be discarded and the server record will be kept.", "Keep server version", "Cancel"))
+                    {
+                        await api.DiscardHistoryChangeAsync(change.SessionId);
+                        await RefreshAsync();
+                    }
+                }));
+            }
+            Body.Add(Card(controls.ToArray()));
+        }
 
         foreach (var pending in entries)
         {
@@ -46,7 +102,24 @@ internal sealed class PendingExerciseLogsPage(MemberTrainingApi api) : MemberCon
                 if (pending.CanChange)
                     controls.Add(TextAction($"Edit set {slot + 1}", () => EditAsync(entry, slot)));
             }
-            if (pending.CanChange)
+            if (pending.Issue is { } issue)
+            {
+                controls.Add(Text($"Needs attention (HTTP {issue.StatusCode}): {issue.Message}"));
+                controls.Add(TextAction("Retry sync", async () =>
+                {
+                    await api.RetryPendingExerciseAsync(entry.EntryId);
+                    await RefreshAsync();
+                }));
+                controls.Add(TextAction("Discard queued log", async () =>
+                {
+                    if (await DisplayAlertAsync("Discard queued exercise?", "This unsynced entry will be removed from this device.", "Discard", "Keep"))
+                    {
+                        await api.DiscardPendingExerciseAsync(entry.EntryId);
+                        await RefreshAsync();
+                    }
+                }));
+            }
+            else if (pending.CanChange)
                 controls.Add(TextAction("Delete queued log", async () =>
                 {
                     if (await DisplayAlertAsync("Delete queued exercise?", "The unsynced entry will be removed from this device.", "Delete", "Keep"))

@@ -20,6 +20,21 @@
     </div>
     <p data-local-status role="status"></p>
     <p role="status">@status</p>
+    @if (syncIssues.Count > 0)
+    {
+        <div aria-label="Queued exercise log conflicts" class="mt-2">
+            @foreach (var item in syncIssues)
+            {
+                <div class="border rounded p-2 mb-2">
+                    <div>Needs attention (HTTP @item.Issue.StatusCode): @item.Issue.Message</div>
+                    <div class="mt-1 d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => RetryEntryAsync(item.EntryId)">Retry</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DiscardEntryAsync(item.EntryId)">Discard</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
 </details>
 
 @code {
@@ -28,6 +43,7 @@
     private ElementReference panel;
     private IJSObjectReference? module;
     private DotNetObjectReference<OfflineExerciseLog>? callback;
+    private readonly List<(Guid EntryId, OfflineSyncIssue Issue)> syncIssues = [];
     private bool busy;
     private string? status;
 
@@ -61,7 +77,7 @@
         if (busy) return;
         busy = true;
         var sent = 0;
-        var needsReview = 0;
+        syncIssues.Clear();
         try
         {
             var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
@@ -71,21 +87,10 @@
             var entries = await module.InvokeAsync<LogExerciseRequest[]>("read", account);
             foreach (var entry in entries.OrderBy(entry => entry.RecordedAt))
             {
-                try
-                {
-                    var prepared = await module.InvokeAsync<LogExerciseRequest?>("beginUpload", account, entry.EntryId);
-                    if (prepared is null) continue;
-                    await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", prepared);
-                    await module.InvokeVoidAsync("acknowledge", account, prepared.EntryId);
-                    sent++;
-                }
-                catch (WorkoutApiException error) when (error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
-                {
-                    needsReview++;
-                }
+                if (await TrySendEntryAsync(account, entry.EntryId)) sent++;
             }
-            status = needsReview > 0
-                ? $"Synced {sent}. {needsReview} still need review and remain on this browser."
+            status = syncIssues.Count > 0
+                ? $"Synced {sent}. {syncIssues.Count} still need review and remain on this browser."
                 : sent == 0 ? "No queued logs." : $"Synced {sent} exercise logs.";
             await module.InvokeVoidAsync("clearStatus", panel);
         }
@@ -94,6 +99,67 @@
             status = $"Synced {sent}. Remaining logs are kept on this browser for retry.";
         }
         finally { busy = false; }
+    }
+
+    private async Task RetryEntryAsync(Guid entryId)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            var account = profile.Id.ToString("D");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            syncIssues.RemoveAll(item => item.EntryId == entryId);
+            if (await TrySendEntryAsync(account, entryId))
+                status = "Queued exercise log synced.";
+        }
+        catch (Exception error) when (error is JSException or WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            status = "Could not sync the queued log. Try again when connected.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DiscardEntryAsync(Guid entryId)
+    {
+        if (busy) return;
+        if (!await Js.InvokeAsync<bool>("confirm", "Discard this unsynced exercise log from this browser?")) return;
+        busy = true;
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            await module.InvokeVoidAsync("acknowledge", profile.Id.ToString("D"), entryId);
+            syncIssues.RemoveAll(item => item.EntryId == entryId);
+            status = "Discarded queued exercise log.";
+        }
+        catch (Exception error) when (error is JSException or WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            status = "Could not remove the queued log. Try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task<bool> TrySendEntryAsync(string account, Guid entryId)
+    {
+        if (module is not { } js) return false;
+        try
+        {
+            var prepared = await js.InvokeAsync<LogExerciseRequest?>("beginUpload", account, entryId);
+            if (prepared is null) return false;
+            await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", prepared);
+            await js.InvokeVoidAsync("acknowledge", account, prepared.EntryId);
+            return true;
+        }
+        catch (WorkoutApiException error) when (OfflineSyncPolicy.RequiresUserResolution(error.Status))
+        {
+            syncIssues.Add((entryId, new OfflineSyncIssue((int)error.Status,
+                OfflineSyncPolicy.DescribeIssue(error.Status, error.Message), DateTimeOffset.UtcNow)));
+            return false;
+        }
     }
 
     public async ValueTask DisposeAsync()

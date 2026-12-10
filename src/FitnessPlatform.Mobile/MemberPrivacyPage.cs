@@ -82,6 +82,7 @@ internal sealed class MemberPrivacyPage : MemberContentPage
             new AccountDeletionConfirmation(request.Reference, confirmation));
         if (status.ConfirmedAtUtc is not null)
         {
+            await api.ClearLocalOfflineDataAsync();
             await DisplayAlertAsync("Request confirmed", "Your account was disabled. Keep the copied reference to track data removal.", "OK");
             MainPage.ClearMemberSession();
             if (Window is { } window) window.Page = new MainPage();

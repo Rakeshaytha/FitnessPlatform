@@ -24,11 +24,11 @@ internal sealed partial class MemberTrainingApi(string accessToken)
 
     public event Action<WorkoutSessionDetailResponse>? WorkoutCompletionSynced;
 
-    public async Task SyncPendingWorkoutAsync()
+    public async Task<bool> SyncPendingWorkoutAsync(bool includeQuarantined = true, CancellationToken cancellationToken = default)
     {
-        await SyncExerciseLogsAsync();
-        await SyncOfflinePlanWorkoutsAsync();
-        await SyncHistoryChangesAsync();
+        var transient = await SyncExerciseLogsAsync(includeQuarantined, cancellationToken);
+        transient |= await SyncOfflinePlanWorkoutsAsync(includeQuarantined, cancellationToken);
+        transient |= await SyncHistoryChangesAsync(includeQuarantined, cancellationToken);
         WorkoutSessionDetailResponse? completed;
         try
         {
@@ -36,11 +36,33 @@ internal sealed partial class MemberTrainingApi(string accessToken)
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
         {
-            return;
+            return true;
         }
-        if (completed is null) return;
+        if (completed is null) return transient;
         WorkoutCompletionSynced?.Invoke(completed);
         await HealthWorkoutSync.ExportAfterCompletionAsync(completed.Session);
+        return transient;
+    }
+
+    internal async Task<bool> HasPendingOfflineWorkAsync() =>
+        (await PendingExerciseLogsAsync()).Count > 0 ||
+        (await PendingHistoryChangesAsync()).Count > 0 ||
+        (await PendingPlanWorkoutsAsync()).Count > 0 ||
+        await ReadPendingWorkoutCompletionAsync() is not null;
+
+    internal async Task ClearLocalOfflineDataAsync()
+    {
+        await ClearPlanSnapshotsAsync();
+        foreach (var key in new[]
+        {
+            exerciseQueueKey, attemptedExerciseQueueKey, exerciseIssuesKey,
+            historyQueueKey, historyIssuesKey,
+            offlinePlanWorkoutKey, offlinePlanIssuesKey,
+            workoutCompletionStorageKey, planningIntakeStorageKey
+        })
+        {
+            SecureStorage.Default.Remove(key);
+        }
     }
 
     public async Task<WorkoutSessionDetailResponse?> CompleteWorkoutAsync(Guid sessionId, string rowVersion, bool finishUnfinishedExercises = false)

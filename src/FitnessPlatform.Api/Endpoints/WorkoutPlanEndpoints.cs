@@ -176,19 +176,48 @@ public static class WorkoutPlanEndpoints
         // SUBMIT WORKOUT PLAN FOR REVIEW
         group.MapPost("/{planId:guid}/submit-for-review", async (
             Guid planId,
+            HttpContext httpContext,
             AdminTrainingService training,
             CancellationToken cancellationToken) =>
-            (await training.SubmitForReviewAsync(planId, cancellationToken)).ToHttpResult())
+            (await training.SubmitForReviewAsync(planId, cancellationToken,
+                httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? httpContext.User.FindFirst("sub")?.Value)).ToHttpResult())
         .WithName("SubmitWorkoutPlanForReview").AddEndpointFilter<SerializableTransactionFilter>();
 
         // APPROVE WORKOUT PLAN
         group.MapPost("/{planId:guid}/approve", async (
             Guid planId,
             ReviewCommentRequest? request,
+            HttpContext httpContext,
+            IConfiguration configuration,
             AdminTrainingService training,
             CancellationToken cancellationToken) =>
-            (await training.ApproveAsync(planId, request, cancellationToken)).ToHttpResult())
+            (await training.ApproveAsync(planId, request, cancellationToken,
+                httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? httpContext.User.FindFirst("sub")?.Value,
+                configuration.GetValue("Cms:RequireIndependentReviewer", true))).ToHttpResult())
         .WithName("ApproveWorkoutPlan").AddEndpointFilter<SerializableTransactionFilter>();
+
+        // EMERGENCY DISABLE WORKOUT PLAN
+        group.MapPost("/{planId:guid}/emergency-disable", async (
+            Guid planId,
+            EmergencyDisableRequest request,
+            HttpContext httpContext,
+            AdminTrainingService training,
+            CancellationToken cancellationToken) =>
+            (await training.EmergencyDisableAsync(planId, request,
+                httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? httpContext.User.FindFirst("sub")?.Value,
+                cancellationToken)).ToHttpResult())
+        .WithName("EmergencyDisableWorkoutPlan").AddEndpointFilter<SerializableTransactionFilter>();
+
+        // WORKOUT PLAN GOVERNANCE AUDIT HISTORY
+        group.MapGet("/{planId:guid}/audit-history", async (
+            Guid planId,
+            AdminTrainingService training,
+            CancellationToken cancellationToken) =>
+            (await training.GetAuditHistoryAsync(planId, cancellationToken)).ToHttpResult())
+        .WithName("GetWorkoutPlanAuditHistory");
 
         // REJECT WORKOUT PLAN
         group.MapPost("/{planId:guid}/reject", async (

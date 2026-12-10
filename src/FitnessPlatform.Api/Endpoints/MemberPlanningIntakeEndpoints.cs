@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FitnessPlatform.Api.Filters;
+using FitnessPlatform.Application.WorkoutPlans;
 using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,8 @@ namespace FitnessPlatform.Api.Endpoints;
 
 internal static class MemberPlanningIntakeEndpoints
 {
+    internal const string SafetyScreeningPreferenceKey = "member-safety-screening";
+
     public static void MapMemberPlanningIntake(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/member/planning-intake")
@@ -47,6 +50,54 @@ internal static class MemberPlanningIntakeEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(new MemberPlanningIntake(profile.PlanningAllergies, profile.PlanningInjuries,
                 profile.PreferredGymName));
+        }).AddEndpointFilter<SerializableTransactionFilter>();
+
+        var safety = app.MapGroup("/api/member/safety-screening")
+            .RequireAuthorization(policy => policy.RequireRole("Member"));
+
+        safety.MapGet("/", async (HttpContext http, IAppPreferenceStore preferences, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
+            var saved = await preferences.ReadAsync<SafetyScreeningStatusResponse>(SafetyScreeningPreferenceKey, userId, ct);
+            return Results.Ok(saved ?? new SafetyScreeningStatusResponse(
+                SafetyScreeningAnswers.CurrentQuestionnaireVersion,
+                SafetyPathwayStatuses.Unscreened,
+                SafetyPathwayStatuses.Unscreened,
+                [],
+                [],
+                null));
+        });
+
+        safety.MapPut("/", async (SubmitSafetyScreeningRequest request, HttpContext http,
+            FitnessPlatformDbContext db, IAppPreferenceStore preferences, TimeProvider clock, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
+
+            var error = SafetyScreeningEvaluator.Validate(request);
+            if (error is not null) return Results.BadRequest(new { Error = error });
+
+            var profile = await db.UserProfiles.SingleOrDefaultAsync(item => item.UserId == userId, ct);
+            if (profile is null) return Results.NotFound(new { Error = "Create your member profile first." });
+
+            var status = SafetyScreeningEvaluator.Evaluate(request, clock.GetUtcNow());
+            profile.PlanningInjuries = SafetyScreeningEvaluator.ToPlanningInjuriesCode(status);
+            if (status.NutritionPathwayStatus == SafetyPathwayStatuses.Hold &&
+                (string.IsNullOrWhiteSpace(profile.PlanningAllergies) ||
+                 string.Equals(profile.PlanningAllergies.Trim(), "None", StringComparison.OrdinalIgnoreCase)))
+            {
+                profile.PlanningAllergies = "SAFETY_HOLD:NUTRITION";
+            }
+            else if (status.NutritionPathwayStatus == SafetyPathwayStatuses.Eligible &&
+                     string.Equals(profile.PlanningAllergies, "SAFETY_HOLD:NUTRITION", StringComparison.Ordinal))
+            {
+                profile.PlanningAllergies = "None";
+            }
+
+            await db.SaveChangesAsync(ct);
+            await preferences.SaveAsync(SafetyScreeningPreferenceKey, userId, status, ct);
+            return Results.Ok(status);
         }).AddEndpointFilter<SerializableTransactionFilter>();
     }
 
