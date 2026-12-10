@@ -53,9 +53,11 @@ internal sealed class MemberSupportPage : MemberContentPage
             return;
         }
 
-        await api.PostAsync<MemberSupportRequest>(Path,
+        var created = await api.PostAsync<MemberSupportRequest>(Path,
             new CreateSupportRequest(category.SelectedItem as string ?? "General", message.Text));
         message.Text = "";
+        if (!string.IsNullOrWhiteSpace(created.UrgentGuidance))
+            await DisplayAlertAsync("Safety guidance", created.UrgentGuidance, "OK");
         await LoadAsync();
     }, "Could not send the support request.");
 

@@ -116,6 +116,10 @@
                 <button class="btn btn-outline-danger" disabled="@Busy" @onclick='() => ReviewAsync(item.Id, "retire", HttpMethod.Put)'>Retire</button>
             }
         </div>
+        @if (item.ReviewStatus != "Disabled" || item.IsActive)
+        {
+            <AdminEmergencyDisablePanel @key="item.Id" Endpoint="@($"{Route}/{item.Id}/emergency-disable")" TargetName="@item.Name" Disabled="@Busy" OnDisabled="() => OpenAsync(item.Id)" />
+        }
         }
         else
         {

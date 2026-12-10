@@ -23,8 +23,12 @@
         @foreach (var request in requests)
         {
             <section class="member-panel" @key="request.Reference">
-                <h3>@request.Category</h3>
+                <h3>@request.Category @(request.Priority != "Normal" ? $"· {request.Priority}" : "")</h3>
                 <p>@request.Status · @request.Reference</p>
+                @if (!string.IsNullOrWhiteSpace(request.UrgentGuidance))
+                {
+                    <p class="alert alert-warning" role="alert">@request.UrgentGuidance</p>
+                }
                 <p>@request.Message</p>
                 <p>@(request.Reply ?? "Awaiting a reply")</p>
             </section>

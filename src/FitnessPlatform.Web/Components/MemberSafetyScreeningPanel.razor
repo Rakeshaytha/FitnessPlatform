@@ -1,0 +1,102 @@
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<section class="setup-card member-panel mt-3" aria-labelledby="safety-screening-title">
+    <h2 id="safety-screening-title">Safety eligibility screening</h2>
+    <p>Answer each question with No, Yes, or Unsure. Selecting Yes or Unsure pauses the affected personalized pathway until reviewed.</p>
+
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+
+    @if (current is not null)
+    {
+        <div class="mb-3" role="status">
+            <strong>Training pathway:</strong> @current.TrainingPathwayStatus ·
+            <strong>Nutrition pathway:</strong> @current.NutritionPathwayStatus
+            @if (current.EvaluatedAtUtc is { } at)
+            {
+                <span> · Last checked @at.ToLocalTime().ToString("g")</span>
+            }
+        </div>
+
+        @if (current.ReviewedGuidance.Count > 0)
+        {
+            <div class="alert alert-warning" role="alert">
+                <strong>Safety guidance</strong>
+                <ul class="mb-0 mt-1">
+                    @foreach (var note in current.ReviewedGuidance)
+                    {
+                        <li>@note</li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+
+    <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+        <fieldset disabled="@busy" class="admin-fields">
+            <label>Acute symptoms, chest discomfort, dizziness, or unresolved injury
+                <select class="form-select" @bind="acute">
+                    <option value="No">No</option><option value="Yes">Yes</option><option value="Unsure">Unsure</option>
+                </select>
+            </label>
+            <label>Clinician-imposed exercise restriction
+                <select class="form-select" @bind="clinician">
+                    <option value="No">No</option><option value="Yes">Yes</option><option value="Unsure">Unsure</option>
+                </select>
+            </label>
+            <label>Pregnancy or recent postpartum recovery
+                <select class="form-select" @bind="pregnancy">
+                    <option value="No">No</option><option value="Yes">Yes</option><option value="Unsure">Unsure</option>
+                </select>
+            </label>
+            <label>History or current concern around disordered eating
+                <select class="form-select" @bind="eatingDisorder">
+                    <option value="No">No</option><option value="Yes">Yes</option><option value="Unsure">Unsure</option>
+                </select>
+            </label>
+            <label>Severe food allergy or clinician-prescribed medical diet
+                <select class="form-select" @bind="medicalDiet">
+                    <option value="No">No</option><option value="Yes">Yes</option><option value="Unsure">Unsure</option>
+                </select>
+            </label>
+            <div class="wide"><button class="btn btn-primary" type="submit">Save safety screening</button></div>
+        </fieldset>
+    </form>
+
+    @if (saved) { <p class="text-success mt-2 mb-0" role="status">Safety screening saved.</p> }
+</section>
+
+@code {
+    private const string Route = "api/member/safety-screening";
+    private SafetyScreeningStatusResponse? current;
+    private string acute = "No", clinician = "No", pregnancy = "No", eatingDisorder = "No", medicalDiet = "No";
+    private string? error;
+    private bool busy, saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { current = await Api.SendAsync<SafetyScreeningStatusResponse>(HttpMethod.Get, Route); }
+        catch (Exception ex) when (ex is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { error = "Could not load your current safety screening status."; }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy) return;
+        busy = true;
+        saved = false;
+        error = null;
+        try
+        {
+            current = await Api.SendAsync<SafetyScreeningStatusResponse>(HttpMethod.Put, Route,
+                new SubmitSafetyScreeningRequest(
+                    SafetyScreeningAnswers.CurrentQuestionnaireVersion,
+                    acute, clinician, pregnancy, eatingDisorder, medicalDiet));
+            saved = current is not null;
+        }
+        catch (WorkoutApiException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        { error = "Safety screening could not be saved. Try again."; }
+        finally { busy = false; }
+    }
+}

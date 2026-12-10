@@ -42,6 +42,7 @@
                 </AppSelectionDialog>
                 <button class="rep-ui-button rep-ui-primary" type="button" disabled="@busy" @onclick="SearchAsync">Find sample plans</button>
             </section>
+            <SafeMealsPanel Cuisine="@draftCuisine" Diet="@draftDiet" />
                 @if (results is { } search)
                 {
                     <section class="nutrition-results" aria-labelledby="nutrition-results-title">
