@@ -10,7 +10,10 @@ namespace FitnessPlatform.Api.Endpoints;
 
 internal static class MemberSupportEndpoints
 {
+    internal const string RateLimitPolicy = "member-support-create";
     private const string Prefix = "support-";
+    private const string SafetyUrgentGuidance =
+        "If you experienced pain, dizziness, or injury, stop exercising immediately and seek qualified medical care. Our safety team prioritizes content concern reports.";
 
     internal static void MapMemberSupport(this IEndpointRouteBuilder app)
     {
@@ -34,18 +37,30 @@ internal static class MemberSupportEndpoints
             if (used >= 100) return Results.Conflict(new { Error = "Your support request limit has been reached." });
             var reference = Guid.NewGuid();
             var now = clock.GetUtcNow();
-            var request = new MemberSupportRequest(reference, input.Category, message, "Open", null, now, now);
+            var priority = input.Category switch
+            {
+                "Content concern" => "SafetyUrgent",
+                "Accessibility" => "AccessibilityEscalation",
+                _ => "Normal"
+            };
+            var urgentGuidance = input.Category == "Content concern" ? SafetyUrgentGuidance : null;
+            var request = new MemberSupportRequest(reference, input.Category, message, "Open", null, now, now, priority, urgentGuidance);
             db.Add(new AppPreference { OwnerId = id, Category = Prefix + reference.ToString("N"), Value = JsonSerializer.Serialize(request) });
             await db.SaveChangesAsync(ct);
             return Results.Ok(request);
-        }).AddEndpointFilter<SerializableTransactionFilter>();
+        }).RequireRateLimiting(RateLimitPolicy).AddEndpointFilter<SerializableTransactionFilter>();
 
         var admin = app.MapGroup("/api/admin/support").RequireAuthorization(policy => policy.RequireRole("Admin"));
-        admin.MapGet("", async (int? page, HttpContext http, FitnessPlatformDbContext db, CancellationToken ct) =>
+        admin.MapGet("", async (int? page, string? category, string? priority, HttpContext http, FitnessPlatformDbContext db, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             if (page is < 1 or > 100000) return Results.BadRequest();
-            return Results.Ok(await ReadAsync(db.Set<AppPreference>(), ct, ((page ?? 1) - 1) * 50, 50));
+            var items = await ReadAsync(db.Set<AppPreference>(), ct, ((page ?? 1) - 1) * 50, 50);
+            if (!string.IsNullOrWhiteSpace(category))
+                items = items.Where(r => string.Equals(r.Category, category.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (!string.IsNullOrWhiteSpace(priority))
+                items = items.Where(r => string.Equals(r.Priority, priority.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            return Results.Ok(items);
         });
         admin.MapPut("/{reference:guid}", async (Guid reference, UpdateSupportRequest input, HttpContext http,
             FitnessPlatformDbContext db, TimeProvider clock, CancellationToken ct) =>

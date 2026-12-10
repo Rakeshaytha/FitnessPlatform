@@ -12,4 +12,5 @@ public static class MemberSupportCategories
 public sealed record CreateSupportRequest(string Category, string Message);
 public sealed record UpdateSupportRequest(string Status, string? Reply);
 public sealed record MemberSupportRequest(Guid Reference, string Category, string Message,
-    string Status, string? Reply, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    string Status, string? Reply, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    string Priority = "Normal", string? UrgentGuidance = null);

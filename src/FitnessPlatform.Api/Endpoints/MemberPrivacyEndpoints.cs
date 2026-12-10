@@ -11,11 +11,46 @@ internal static class MemberPrivacyEndpoints
 {
     private const string AnalyticsKey = "member-product-milestones";
     private const string PreferenceKey = "member-privacy-preferences";
+    private const string ConsentLedgerKey = "member-consent-ledger";
 
     internal static void MapMemberPrivacy(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/member/privacy").RequireAuthorization(policy => policy.RequireRole("Member"));
         group.MapGet("/export", ExportAsync);
+        group.MapGet("/consents", async (HttpContext http, IAppPreferenceStore store, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
+            var events = await store.ReadAsync<List<ConsentEventRecord>>(ConsentLedgerKey, userId, ct) ?? [];
+            return Results.Ok(events.OrderByDescending(e => e.RecordedAtUtc).ToArray());
+        });
+        group.MapPost("/consents", async (RecordConsentEventRequest request, HttpContext http,
+            IAppPreferenceStore store, TimeProvider clock, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
+
+            var purpose = request.Purpose?.Trim();
+            var version = request.NoticeVersion?.Trim();
+            var locale = request.Locale?.Trim();
+            if (string.IsNullOrWhiteSpace(purpose) || !ConsentPurposes.All.Contains(purpose) ||
+                string.IsNullOrWhiteSpace(version) || version.Length > 50 ||
+                string.IsNullOrWhiteSpace(locale) || locale.Length is < 2 or > 15)
+            {
+                return Results.BadRequest(new { Error = "Provide a valid consent purpose, notice version, and locale." });
+            }
+
+            var now = clock.GetUtcNow();
+            var entry = new ConsentEventRecord(Guid.NewGuid(), purpose, version, locale, request.Granted, now);
+            var ledger = await store.ReadAsync<List<ConsentEventRecord>>(ConsentLedgerKey, userId, ct) ?? [];
+            ledger.Add(entry);
+            await store.SaveAsync(ConsentLedgerKey, userId, ledger, ct);
+
+            if (purpose == ConsentPurposes.ProductAnalytics)
+                await store.SaveAsync(PreferenceKey, userId, new MemberPrivacyPreferences(request.Granted, now), ct);
+
+            return Results.Ok(entry);
+        }).AddEndpointFilter<SerializableTransactionFilter>();
         group.MapPost("/product-milestones", async (RecordProductMilestone input, HttpContext http,
             IAppPreferenceStore store, TimeProvider clock, CancellationToken ct) =>
         {
@@ -52,8 +87,12 @@ internal static class MemberPrivacyEndpoints
                 return Results.BadRequest(new { Error = "Choose whether to allow optional product analytics." });
             var current = await store.ReadAsync<MemberPrivacyPreferences>(PreferenceKey, userId, ct);
             if (current?.ProductAnalyticsAllowed == allowed) return Results.Ok(current);
-            var updated = new MemberPrivacyPreferences(allowed, clock.GetUtcNow());
+            var now = clock.GetUtcNow();
+            var updated = new MemberPrivacyPreferences(allowed, now);
             await store.SaveAsync(PreferenceKey, userId, updated, ct);
+            var ledger = await store.ReadAsync<List<ConsentEventRecord>>(ConsentLedgerKey, userId, ct) ?? [];
+            ledger.Add(new ConsentEventRecord(Guid.NewGuid(), ConsentPurposes.ProductAnalytics, "current", "en", allowed, now));
+            await store.SaveAsync(ConsentLedgerKey, userId, ledger, ct);
             return Results.Ok(updated);
         }).AddEndpointFilter<SerializableTransactionFilter>();
     }
@@ -111,6 +150,7 @@ internal static class MemberPrivacyEndpoints
             ExportedAtUtc = clock.GetUtcNow(),
             Account = account,
             PrivacyPreferences = await store.ReadAsync<MemberPrivacyPreferences>(PreferenceKey, userId, ct) ?? new(),
+            ConsentHistory = await store.ReadAsync<List<ConsentEventRecord>>(ConsentLedgerKey, userId, ct) ?? [],
             ProductMilestones = await store.ReadAsync<List<ProductMilestone>>(AnalyticsKey, userId, ct) ?? [],
             SupportRequests = await MemberSupportEndpoints.ReadMemberAsync(db, userId, ct),
             Profile = profile,

@@ -163,6 +163,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(PasswordRecoveryEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
+    options.AddPolicy(MemberSupportEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
 });
 // Register data protection required by Identity token providers
 builder.Services.AddDataProtection();
