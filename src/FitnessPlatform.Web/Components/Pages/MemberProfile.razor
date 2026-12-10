@@ -7,7 +7,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>My Profile | RepPath Beta 3.0</PageTitle>
+<PageTitle>My Profile | RepPath Beta 4.0</PageTitle>
 
 <section class="member-profile member-workspace">
     <h1 class="member-page-title">My profile</h1>
@@ -39,6 +39,9 @@
         </header>
         <nav class="rep-profile-links" aria-label="Member shortcuts">
             <a href="profile/settings"><span aria-hidden="true">⚙</span> Settings</a>
+            <a href="profile/privacy">Privacy</a>
+            <a href="profile/support">Support</a>
+            <a href="profile/connected-workouts"><span aria-hidden="true">↔</span> Connected workouts</a>
             <a href="profile/records"><span aria-hidden="true">★</span> Personal records</a>
             <a href="profile/gyms"><span aria-hidden="true">⌖</span> Gyms</a>
         </nav>
@@ -75,18 +78,8 @@
                         <ValidationMessage For="() => editor.DateOfBirth" />
                     </div>
                     <div>
-                        <label for="profile-country">Country</label>
-                        <InputSelect id="profile-country" class="form-select" autocomplete="country" @bind-Value="editor.CountryCode">
-                            <option value="">Select a country</option>
-                            @if (editor.CountryCode.Length > 0 && !Countries.Any(x => x.Code == editor.CountryCode))
-                            {
-                                <option value="@editor.CountryCode">@editor.CountryCode</option>
-                            }
-                            @foreach (var country in Countries)
-                            {
-                                <option value="@country.Code">@country.Name</option>
-                            }
-                        </InputSelect>
+                        <AppChoiceInput Label="Country" EmptyLabel="Select a country" Options="CountryCodes"
+                            OptionLabel="CountryName" @bind-Value="editor.CountryCode" />
                         <ValidationMessage For="() => editor.CountryCode" />
                     </div>
                     <div>
@@ -95,13 +88,12 @@
                         <ValidationMessage For="() => editor.HeightCm" />
                     </div>
                     <div>
-                        <label for="profile-weight">Weight (kg, optional)</label>
-                        <InputNumber id="profile-weight" class="form-control" min="0.01" max="500" step="0.01" @bind-Value="editor.WeightKg" />
-                        <ValidationMessage For="() => editor.WeightKg" />
+                        <label for="profile-weight">Weight (@settings.WeightUnit, optional)</label>
+                        <InputNumber id="profile-weight" class="form-control" min="0.01" max="@settings.DisplayWeight(500)" step="0.001" @bind-Value="editor.Weight" />
+                        <ValidationMessage For="() => editor.Weight" />
                     </div>
                     <div>
-                        <label for="profile-image-url">Profile image URL (optional)</label>
-                        <InputText id="profile-image-url" class="form-control" type="url" maxlength="1000" @bind-Value="editor.ImageUrl" />
+                        <PhotoUploadField Label="Profile photo" @bind-Value="editor.ImageUrl" />
                     </div>
                     <div class="profile-actions">
                         <button class="btn btn-primary" type="submit">@(busy ? "Saving…" : profile is null ? "Create profile" : "Save profile")</button>
@@ -119,9 +111,9 @@
         <section class="profile-card member-panel member-profile-overview" aria-label="Member Information">
             <div class="profile-header">
                 <div class="member-profile-identity">
-                    @if (Uri.TryCreate(current.ImageUrl, UriKind.Absolute, out var image) && image.Scheme == Uri.UriSchemeHttps)
+                    @if (FitnessPlatform.Contracts.Exercises.PhotoReference.Display(current.ImageUrl) is { } image)
                     {
-                        <img class="member-avatar" src="@image.AbsoluteUri" alt="" referrerpolicy="no-referrer" />
+                        <img class="member-avatar" src="@image" alt="" referrerpolicy="no-referrer" />
                     }
                     <div><h2>Member Information</h2><p class="plan-description">@current.FirstName @current.LastName</p></div>
                 </div>
@@ -131,7 +123,7 @@
                 <div><dt>Date of birth</dt><dd>@(current.DateOfBirth?.ToString("d MMM yyyy") ?? "—")</dd></div>
                 <div><dt>Country</dt><dd>@(Countries.FirstOrDefault(x => x.Code == current.CountryCode)?.Name ?? current.CountryCode)</dd></div>
                 <div><dt>Height</dt><dd>@(current.HeightCm is decimal height ? $"{height:0.##} cm" : "Not provided")</dd></div>
-                <div><dt>Weight</dt><dd>@(current.WeightKg is decimal weight ? $"{weight:0.##} kg" : "Not provided")</dd></div>
+                <div><dt>Weight</dt><dd>@(current.WeightKg is decimal weight ? settings.FormatWeight(weight) : "Not provided")</dd></div>
             </dl>
         </section>
     }
@@ -146,6 +138,9 @@
         .OrderBy(country => country.Name, StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
+    private static readonly string[] CountryCodes = Countries.Select(country => country.Code).ToArray();
+    private static string CountryName(string code) => Countries.FirstOrDefault(country => country.Code == code)?.Name ?? code;
+
     private sealed record CountryOption(string Code, string Name);
 
     private const string Profiles = "api/profiles";
@@ -157,6 +152,7 @@
     private string? notice;
     private UserProfileResponse? profile;
     private ProfileDraft? draft;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -172,6 +168,7 @@
         signedIn = await Api.RestoreAsync();
         if (!signedIn) return;
 
+        settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
         profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, Profiles + "/me", allowMissing: true);
         draft = profile is null ? new ProfileDraft() : null;
         loaded = true;
@@ -190,7 +187,7 @@
             ImageUrl = current.ImageUrl ?? "",
             CountryCode = current.CountryCode,
             HeightCm = current.HeightCm,
-            WeightKg = current.WeightKg
+            Weight = current.WeightKg is decimal kg ? settings.DisplayWeight(kg) : null
         };
     }
 
@@ -209,6 +206,13 @@
             return;
         }
 
+        var weightKg = editor.Weight is decimal displayed ? settings.WeightInKg(displayed) : (decimal?)null;
+        if (weightKg is < 0.01m or > 500m)
+        {
+            error = $"Enter a weight between {settings.DisplayWeight(0.01m)} and {settings.DisplayWeight(500)} {settings.WeightUnit}.";
+            return;
+        }
+
         var country = editor.CountryCode.Trim().ToUpperInvariant();
         var first = editor.FirstName.Trim();
         var last = editor.LastName.Trim();
@@ -216,12 +220,12 @@
             ? await Api.SendAsync<UserProfileResponse>(HttpMethod.Put, $"{Profiles}/{existing.Id}", new UpdateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = editor.WeightKg, ImageUrl = editor.ImageUrl ?? ""
+                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = weightKg, ImageUrl = editor.ImageUrl ?? ""
             })
             : await Api.SendAsync<UserProfileResponse>(HttpMethod.Post, Profiles, new CreateUserProfileRequest
             {
                 FirstName = first, LastName = last, DateOfBirth = editor.DateOfBirth,
-                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = editor.WeightKg, ImageUrl = editor.ImageUrl ?? ""
+                CountryCode = country, HeightCm = editor.HeightCm, WeightKg = weightKg, ImageUrl = editor.ImageUrl ?? ""
             });
 
         if (saved is null)
@@ -287,7 +291,6 @@
         [Range(typeof(decimal), "0.01", "300")]
         public decimal? HeightCm { get; set; }
 
-        [Range(typeof(decimal), "0.01", "500")]
-        public decimal? WeightKg { get; set; }
+        public decimal? Weight { get; set; }
     }
 }

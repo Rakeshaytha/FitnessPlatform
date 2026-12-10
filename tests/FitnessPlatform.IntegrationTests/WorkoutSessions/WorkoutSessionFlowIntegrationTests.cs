@@ -1,3 +1,6 @@
+using FitnessPlatform.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using FitnessPlatform.Contracts.WorkoutSessions;
 using FitnessPlatform.Domain.Constants;
 using System.Net;
@@ -8,6 +11,87 @@ namespace FitnessPlatform.IntegrationTests.WorkoutSessions;
 
 public sealed class WorkoutSessionFlowIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoggingMode_ControlsStartingAnotherExercise(bool freestyle)
+    {
+        using var factory = WorkoutSessionTestData.CreateFactory();
+        using var client = WorkoutSessionTestData.CreateClient(factory);
+        var fixture = await WorkoutSessionTestData.PrepareAssignedMemberAsync(factory, client);
+        if (freestyle)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<FitnessPlatformDbContext>();
+            var day = await db.WorkoutPlanDays.SingleAsync(item => item.Id == fixture.Plan.TrainingDayId);
+            day.AllowFreestyle = true;
+            await db.SaveChangesAsync();
+        }
+
+        var session = await WorkoutSessionExecutionTestData.StartAsync(client, fixture);
+        Assert.Equal(freestyle, session.Session.AllowFreestyle);
+        var first = session.Exercises.First();
+        var second = session.Exercises.Last();
+        var root = $"{WorkoutSessionExecutionTestData.Route}/{session.Session.Id}/exercises";
+        session = await TransitionAsync(client, $"{root}/{first.Id}/start", session);
+        if (!freestyle)
+        {
+            await AssertConflictAsync(client, $"{root}/{second.Id}/start", session, "WORKOUT_SESSION_EXERCISE_ALREADY_IN_PROGRESS");
+            return;
+        }
+
+        session = await TransitionAsync(client, $"{root}/{second.Id}/start", session);
+        Assert.Equal(2, session.Exercises.Count(item => item.Status == WorkoutSessionExerciseStatuses.InProgress));
+        session = await AddSetAsync(client, $"{root}/{second.Id}", session);
+        session = await AddSetAsync(client, $"{root}/{first.Id}", session);
+        Assert.Single(session.Exercises.Single(item => item.Id == first.Id).Sets);
+        Assert.Single(session.Exercises.Single(item => item.Id == second.Id).Sets);
+    }
+
+    [Fact]
+    public async Task IndependentLogging_FinishesInOneSessionAndKeepsLoggedSets()
+    {
+        using var factory = WorkoutSessionTestData.CreateFactory();
+        using var client = WorkoutSessionTestData.CreateClient(factory);
+        var fixture = await WorkoutSessionTestData.PrepareAssignedMemberAsync(factory, client);
+        var session = await WorkoutSessionExecutionTestData.StartAsync(client, fixture);
+        var first = session.Exercises.First();
+        var second = session.Exercises.Last();
+        var root = $"{WorkoutSessionExecutionTestData.Route}/{session.Session.Id}";
+        var secondPath = $"{root}/exercises/{second.Id}";
+
+        session = await TransitionAsync(client, $"{secondPath}/start", session);
+        using (var openFirst = await client.PostAsJsonAsync($"{root}/exercises/{first.Id}/start",
+            new WorkoutSessionConcurrencyRequest { RowVersion = session.Session.RowVersion, AllowIndependentExercises = true }))
+        {
+            session = await ReadAsync(openFirst, session);
+        }
+        Assert.True(session.Session.AllowFreestyle);
+        session = await AddSetAsync(client, secondPath, session);
+        var workingSet = Assert.Single(session.Exercises.Single(item => item.Id == second.Id).Sets);
+        using (var recorded = await client.PostAsJsonAsync($"{secondPath}/sets/{workingSet.Id}/complete",
+            new CompleteWorkoutSessionSetRequest { RowVersion = session.Session.RowVersion, ActualReps = 8, ActualWeightKg = 40m }))
+        {
+            session = await ReadAsync(recorded, session);
+        }
+        session = await AddSetAsync(client, secondPath, session);
+
+        await AssertConflictAsync(client, $"{root}/complete", session, "WORKOUT_SESSION_EXERCISES_UNFINISHED");
+        using var finish = await client.PostAsJsonAsync($"{root}/complete",
+            new WorkoutSessionConcurrencyRequest { RowVersion = session.Session.RowVersion, FinishUnfinishedExercises = true });
+        session = await ReadAsync(finish, session);
+
+        Assert.Equal(WorkoutSessionStatuses.Completed, session.Session.Status);
+        Assert.Equal(WorkoutSessionExerciseStatuses.Skipped, session.Exercises.Single(item => item.Id == first.Id).Status);
+        var savedExercise = session.Exercises.Single(item => item.Id == second.Id);
+        Assert.Equal(WorkoutSessionExerciseStatuses.Completed, savedExercise.Status);
+        Assert.Equal(new[] { WorkoutSessionSetStatuses.Completed, WorkoutSessionSetStatuses.Skipped },
+            savedExercise.Sets.OrderBy(set => set.SetNumber).Select(set => set.Status));
+        var history = await client.GetFromJsonAsync<WorkoutSessionHistoryResponse>($"{WorkoutSessionExecutionTestData.Route}/history");
+        Assert.Equal(session.Session.Id, Assert.Single(history!.Sessions).Id);
+    }
+
+
     [Fact]
     public async Task FinishWorkout_ReportsHistorySummaryRecordsAndProgression()
     {

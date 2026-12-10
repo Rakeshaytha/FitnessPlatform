@@ -3,7 +3,19 @@
 @using System.Xml
 @using System.Xml.Linq
 
-<div class="exercise-instructions">@((MarkupString)Render(Value))</div>
+@{
+    var instructions = Render(Value);
+    var visible = System.Net.WebUtility.HtmlDecode(Regex.Replace(instructions, "<[^>]*>", ""))
+        .Replace("\u200B", "").Replace("\uFEFF", "");
+}
+@if (string.IsNullOrWhiteSpace(visible))
+{
+    <p class="catalog-meta">Instructions have not been added yet.</p>
+}
+else
+{
+    <div class="exercise-instructions">@((MarkupString)instructions)</div>
+}
 
 @code {
     [Parameter] public string Value { get; set; } = "";

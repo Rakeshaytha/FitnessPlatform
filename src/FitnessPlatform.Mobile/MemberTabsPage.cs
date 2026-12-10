@@ -7,36 +7,124 @@ namespace FitnessPlatform.Mobile;
 internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
 {
     private readonly List<ToolbarItem> profileButtons = [];
+    private readonly Label membership = new() { FontSize = 12, FontAttributes = FontAttributes.Bold };
+    private readonly Border membershipBadge = new()
+    {
+        Padding = new Thickness(9, 4),
+        VerticalOptions = LayoutOptions.Center,
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 }
+    };
     private bool openingProfile;
 
     public MemberTabsPage(MemberTrainingApi api)
     {
         On<AndroidPlatform>().SetToolbarPlacement(ToolbarPlacement.Bottom);
-        AddTab("Plans", new WorkoutPlansPage(api));
+        On<AndroidPlatform>().SetIsSwipePagingEnabled(false);
+        var plans = new WorkoutPlansPage(api);
+        var title = MemberContentPage.Heading("Workout plans", 18);
+        title.VerticalOptions = LayoutOptions.Center;
+        membershipBadge.Content = membership;
+        ShowMembership(api.HasActivePlusMembership);
+        Microsoft.Maui.Controls.NavigationPage.SetTitleView(plans,
+            new HorizontalStackLayout { Spacing = 8, Children = { title, membershipBadge } });
         AddTab("Exercises", new ExerciseLibraryPage(api));
+        AddTab("Plans", plans);
         AddTab("History", new WorkoutHistoryPage(api));
-        AddTab("Analytics", new WorkoutAnalyticsPage(api));
+        AddTab("Milestones", new WorkoutAnalyticsPage(api));
+        AddTab("Settings", new MemberAppSettingsPage(api), "tab_settings.png");
         foreach (var navigation in Children.OfType<NavigationPage>())
         {
             var avatar = new ToolbarItem { Text = "My profile", IconImageSource = ImageSource.FromFile("tab_avatar") };
             avatar.Clicked += async (_, _) =>
             {
-                if (openingProfile || navigation.CurrentPage is MemberProfilePage) return;
+                if (openingProfile || Navigation.ModalStack.Count > 0) return;
                 openingProfile = true;
-                try { await navigation.PushAsync(new MemberProfilePage(api), animated: true); }
+                try
+                {
+                    var profile = new MemberProfilePage(api, () => RefreshAvatarsAsync(api));
+                    var modal = new NavigationPage(profile)
+                    {
+                        BarBackgroundColor = KineticLogPage.Canvas,
+                        BarTextColor = KineticLogPage.Ink
+                    };
+                    await Navigation.PushModalAsync(modal, animated: true);
+                }
                 finally { openingProfile = false; }
             };
             profileButtons.Add(avatar);
             var root = navigation.RootPage;
             root.ToolbarItems.Add(avatar);
-            navigation.Popped += async (_, args) =>
-            {
-                if (args.Page is MemberProfilePage)
-                    await RefreshAvatarsAsync(api);
-            };
         }
 
-        Loaded += async (_, _) => await RefreshAvatarsAsync(api);
+        void ApplyLanguage()
+        {
+            var language = AppLanguage.Current;
+            var titles = new[] { language.Exercises, language.Plans, language.History, language.Milestones, language.Settings };
+            for (var i = 0; i < titles.Length; i++) Children[i].Title = titles[i];
+            Page Root(int index) => ((NavigationPage)Children[index]).RootPage;
+            if (language.Code == "en")
+            {
+                title.Text = "Workout plans";
+                Root(0).Title = "Exercise library";
+                Root(2).Title = "Workout History";
+                Root(3).Title = "Personal Milestones";
+            }
+            else
+            {
+                title.Text = language.Plans;
+                Root(0).Title = language.Exercises;
+                Root(2).Title = language.History;
+                Root(3).Title = language.Milestones;
+            }
+            Root(4).Title = language.Settings;
+        }
+
+        ApplyLanguage();
+        Window? activeWindow = null;
+#if ANDROID
+        CancellationTokenSource? offlinePlanRetry = null;
+#endif
+        async Task SyncForegroundAsync()
+        {
+            await api.SyncPendingWorkoutAsync(includeQuarantined: false);
+            await api.HealthWorkoutSync.CheckOnForegroundAsync();
+        }
+        async void SyncOnActivated(object? sender, EventArgs args) => await SyncForegroundAsync();
+        async void SyncOnReconnect(object? sender, ConnectivityChangedEventArgs args)
+        {
+            if (args.NetworkAccess == NetworkAccess.Internet && activeWindow is not null)
+                await api.SyncPendingWorkoutAsync(includeQuarantined: false);
+        }
+
+        Loaded += async (_, _) =>
+        {
+            AppLanguage.Changed -= ApplyLanguage;
+            if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
+            AppLanguage.Changed += ApplyLanguage;
+            activeWindow = Window;
+            if (activeWindow is not null) activeWindow.Activated += SyncOnActivated;
+            Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
+            Connectivity.Current.ConnectivityChanged += SyncOnReconnect;
+#if ANDROID
+            offlinePlanRetry?.Cancel();
+            offlinePlanRetry?.Dispose();
+            offlinePlanRetry = new CancellationTokenSource();
+            _ = RetryOfflineWorkoutsAsync(api, offlinePlanRetry.Token);
+#endif
+            await Task.WhenAll(RefreshAvatarsAsync(api), SyncForegroundAsync());
+        };
+        Unloaded += (_, _) =>
+        {
+            AppLanguage.Changed -= ApplyLanguage;
+            if (activeWindow is not null) activeWindow.Activated -= SyncOnActivated;
+            activeWindow = null;
+            Connectivity.Current.ConnectivityChanged -= SyncOnReconnect;
+#if ANDROID
+            offlinePlanRetry?.Cancel();
+            offlinePlanRetry?.Dispose();
+            offlinePlanRetry = null;
+#endif
+        };
 #if ANDROID
         Loaded += (_, _) =>
         {
@@ -48,15 +136,46 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
 #endif
     }
 
+#if ANDROID
+    private static async Task RetryOfflineWorkoutsAsync(MemberTrainingApi api, CancellationToken cancellationToken)
+    {
+        // Android may report limited access or signal a connection before the API is reachable.
+        // Retry all non-quarantined offline workout queues with capped exponential backoff while loaded.
+        var consecutiveFailures = 0;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(FitnessPlatform.Contracts.WorkoutSessions.OfflineSyncPolicy.RetryDelay(consecutiveFailures), cancellationToken);
+                if (Connectivity.Current.NetworkAccess == NetworkAccess.None)
+                {
+                    consecutiveFailures = 0;
+                    continue;
+                }
+                var hadTransientFailure = await api.SyncPendingWorkoutAsync(includeQuarantined: false, cancellationToken);
+                consecutiveFailures = hadTransientFailure ? Math.Min(consecutiveFailures + 1, 4) : 0;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+#endif
+
     private async Task RefreshAvatarsAsync(MemberTrainingApi api)
     {
         try
         {
             var profile = await api.GetAsync<UserProfileResponse>("api/profiles/me");
-            var photo = Uri.TryCreate(profile.ImageUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-                ? uri : null;
+            api.HasActivePlusMembership = profile.HasActivePlusMembership;
+#if ANDROID
+            if (!profile.HasActivePlusMembership)
+                WorkoutReminderReceiver.Disable();
+#endif
+            ShowMembership(api.HasActivePlusMembership);
+            var photo = MemberPhotoPicker.PhotoSource(profile.ImageUrl);
             foreach (var button in profileButtons)
-                button.IconImageSource = photo is null ? ImageSource.FromFile("tab_avatar") : ImageSource.FromUri(photo);
+                button.IconImageSource = photo ?? ImageSource.FromFile("tab_avatar");
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
         {
@@ -64,11 +183,20 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         }
     }
 
-    private void AddTab(string title, ContentPage page) =>
-        Children.Add(new Microsoft.Maui.Controls.NavigationPage(page) { Title = title });
+    private void ShowMembership(bool plus)
+    {
+        membership.Text = plus ? "Plus" : "Free";
+        membership.TextColor = plus ? KineticLogPage.Lime : KineticLogPage.Ink;
+        membershipBadge.BackgroundColor = Color.FromArgb(plus ? "#273720" : "#242D3A");
+        membershipBadge.Stroke = new SolidColorBrush(Color.FromArgb(plus ? "#607E32" : "#465367"));
+        SemanticProperties.SetDescription(membership, plus ? "RepPath Plus membership" : "Free membership");
+    }
+
+    private void AddTab(string title, ContentPage page, string? icon = null) =>
+        Children.Add(new Microsoft.Maui.Controls.NavigationPage(page) { Title = title, IconImageSource = icon is null ? null : ImageSource.FromFile(icon) });
 
 #if ANDROID
-    private static readonly string[] TabDrawables = ["tab_plans", "tab_exercises", "tab_history", "tab_analytics"];
+    private static readonly string[] TabDrawables = ["tab_exercises", "tab_plans", "tab_history", "tab_milestones", "tab_settings"];
 
     private void StyleAndroidTabs()
     {
@@ -78,8 +206,9 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         if (tabBar is null) return;
 
         var density = tabBar.Resources?.DisplayMetrics?.Density ?? 1f;
-        tabBar.ItemIconSize = (int)Math.Round(26 * density);
-        var height = (int)Math.Round(68 * density);
+        tabBar.ItemIconSize = (int)Math.Round(23 * density);
+        tabBar.SetBackgroundColor(global::Android.Graphics.Color.ParseColor("#151921"));
+        var height = (int)Math.Round(66 * density);
         tabBar.SetMinimumHeight(height);
         if (tabBar.LayoutParameters is { Height: >= 0 } layout && layout.Height < height)
         {
@@ -88,8 +217,10 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
         }
 
         var states = new[] { new[] { global::Android.Resource.Attribute.StateChecked }, Array.Empty<int>() };
-        tabBar.ItemIconTintList = new global::Android.Content.Res.ColorStateList(states,
-            [unchecked((int)0xFFA4402A), unchecked((int)0xFF695B53)]);
+        var tint = new global::Android.Content.Res.ColorStateList(states,
+            [unchecked((int)0xFFC6F432), unchecked((int)0xFF94A3B8)]);
+        tabBar.ItemIconTintList = tint;
+        tabBar.ItemTextColor = tint;
 
         var menu = tabBar.Menu;
         var resources = tabBar.Resources;
@@ -100,12 +231,14 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
                 menu.GetItem(index)?.SetIcon(drawableId);
             if (tabBar.GetChildAt(0) is global::Android.Views.ViewGroup items && items.GetChildAt(index) is { } tab)
             {
-                var border = new global::Android.Graphics.Drawables.GradientDrawable();
-                border.SetColor(global::Android.Graphics.Color.Transparent);
-                border.SetCornerRadius(12 * density);
-                border.SetStroke(Math.Max(1, (int)density), global::Android.Graphics.Color.ParseColor("#E6D9CE"));
-                var ripple = global::Android.Content.Res.ColorStateList.ValueOf(global::Android.Graphics.Color.ParseColor("#F4C9B7"));
-                var inset = new global::Android.Graphics.Drawables.InsetDrawable(border, (int)Math.Round(3 * density));
+                var selected = new global::Android.Graphics.Drawables.GradientDrawable();
+                selected.SetColor(global::Android.Graphics.Color.ParseColor("#293621"));
+                selected.SetCornerRadius(18 * density);
+                var background = new global::Android.Graphics.Drawables.StateListDrawable();
+                background.AddState([global::Android.Resource.Attribute.StateSelected], selected);
+                background.AddState([], new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Transparent));
+                var inset = new global::Android.Graphics.Drawables.InsetDrawable(background, (int)Math.Round(4 * density));
+                var ripple = global::Android.Content.Res.ColorStateList.ValueOf(global::Android.Graphics.Color.ParseColor("#354322"));
                 tab.Background = new global::Android.Graphics.Drawables.RippleDrawable(ripple, inset, null);
             }
         }

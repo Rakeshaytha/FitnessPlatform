@@ -1,0 +1,36 @@
+@using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
+@inject IJSRuntime Js
+
+<div>
+    <button type="button" class="btn btn-outline-secondary" @onclick="SaveAsync">Save plan for 24 hours on this trusted browser</button>
+    <button type="button" class="btn btn-outline-secondary" @onclick="RemoveAsync">Remove offline plan</button>
+    <p role="status">@status</p>
+    <OfflineHistoryControls />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MemberWorkoutPlanDetailResponse Plan { get; set; } = null!;
+    private string? status;
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await using var storage = await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            await storage.InvokeVoidAsync("savePlan", Plan.Assignment.UserProfileId.ToString("D"), OfflineTrainingPlan.From(Plan));
+            status = "Plan saved. Open Workout plans when you're offline.";
+        }
+        catch (JSException) { status = "This browser could not save the offline plan."; }
+    }
+
+    private async Task RemoveAsync()
+    {
+        try
+        {
+            await using var storage = await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            await storage.InvokeVoidAsync("forgetPlan", Plan.Assignment.UserProfileId.ToString("D"));
+            status = "Offline plan removed.";
+        }
+        catch (JSException) { status = "This browser could not remove the offline plan."; }
+    }
+}

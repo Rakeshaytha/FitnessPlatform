@@ -125,3 +125,32 @@
 
 .workout .workout-guide-panel { background: var(--rep-tint); border-color: var(--rep-line); border-inline-start: .25rem solid var(--rep-primary); scroll-margin-top: 1rem; }
 .workout-guide-panel .workout-header { align-items: flex-start; }
+
+.workout-recap {
+    padding: 1rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--rep-border, #344057);
+    border-radius: 1rem;
+    background: var(--rep-surface, #171e29);
+}
+
+.workout-recap h3 { font-size: 1.1rem; }
+.workout-recap-target { color: var(--rep-lime, #c8f535); }
+.workout-recap-message:empty { display: none; }
+
+.workout-day-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; }
+.workout-day-row h3 { font-size: 1.05rem; margin-bottom: .25rem; }
+.workout-day-row p { margin-bottom: .4rem; }
+
+.workout-exercise-row[data-status="Completed"] .workout-day-row { background: #142720; border-color: #43835f; }
+.workout-day-row .member-status[data-status="Completed"] { color: #86efac; font-weight: 700; }
+
+.workout-exercise-row[data-status="InProgress"] .workout-day-row { background: #2c2118; border-color: #976c3b; }
+.workout-day-row .member-status[data-status="InProgress"] { color: #fcd49a; font-weight: 700; }
+.workout-exercise-row[data-status="Pending"] .workout-day-row { background: #172333; border-color: #3d566f; }
+.workout-day-row .member-status[data-status="Pending"] { color: #bfdbfe; font-weight: 700; }
+
+.workout-set[data-saved="true"] {
+    width: 100%; min-height: 3rem; align-items: center; padding: .15rem .55rem;
+    border: 1px solid #303848; border-radius: .75rem; background: #1f2430;
+}

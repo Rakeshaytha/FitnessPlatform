@@ -1,0 +1,83 @@
+@page "/profile/support"
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<PageTitle>Support | RepPath</PageTitle>
+<section class="member-workspace">
+    <h1 class="member-page-title">Support</h1>
+    @if (signedIn)
+    {
+        <form class="member-panel" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+            <label>Category
+                <select class="form-select" @bind="category">
+                    @foreach (var option in MemberSupportCategories.All)
+                    {
+                        <option value="@option">@option</option>
+                    }
+                </select>
+            </label>
+            <label>Describe the issue <textarea class="form-control" required maxlength="2000" @bind="message" @bind:event="oninput"></textarea></label>
+            <button type="submit" class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(message))">Send request</button>
+        </form>
+        <h2>My requests</h2>
+        @foreach (var request in requests)
+        {
+            <section class="member-panel" @key="request.Reference">
+                <h3>@request.Category</h3>
+                <p>@request.Status · @request.Reference</p>
+                <p>@request.Message</p>
+                <p>@(request.Reply ?? "Awaiting a reply")</p>
+            </section>
+        }
+    }
+    else if (ready)
+    {
+        <p><a href="workout">Sign in</a> to contact support.</p>
+    }
+    @if (feedback is not null)
+    {
+        <p role="status">@feedback</p>
+    }
+</section>
+
+@code {
+    private const string Path = "api/member/support";
+    private MemberSupportRequest[] requests = [];
+    private string category = "General";
+    private string message = "";
+    private string? feedback;
+    private bool signedIn;
+    private bool busy;
+    private bool ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        signedIn = await Api.RestoreAsync();
+        ready = true;
+        if (signedIn)
+        {
+            try { requests = await Api.SendAsync<MemberSupportRequest[]>(HttpMethod.Get, Path) ?? []; }
+            catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            { feedback = "Could not load support requests."; }
+        }
+        StateHasChanged();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!signedIn || busy || string.IsNullOrWhiteSpace(message)) return;
+        busy = true;
+        try
+        {
+            var created = await Api.SendAsync<MemberSupportRequest>(HttpMethod.Post, Path, new CreateSupportRequest(category, message));
+            if (created is null) { feedback = "RepPath did not return a request reference."; return; }
+            requests = [created, .. requests];
+            message = "";
+            feedback = "Support request sent.";
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        { feedback = error is WorkoutApiException response ? response.Message : "Could not send the request."; }
+        finally { busy = false; }
+    }
+}

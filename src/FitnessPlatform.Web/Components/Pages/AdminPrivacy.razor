@@ -1,0 +1,215 @@
+@page "/admin/privacy"
+@using FitnessPlatform.Contracts.Authentication
+@using FitnessPlatform.Contracts.Profiles
+
+<PageTitle>Privacy requests | RepPath</PageTitle>
+<section class="member-workspace">
+    <h1 class="member-page-title">Privacy requests</h1>
+    @if (!ready)
+    {
+        <p role="status">Loading privacy requests…</p>
+    }
+    else if (!signedIn)
+    {
+        <form class="member-panel" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+            <h2>Privacy officer sign-in</h2>
+            <label>Email <input class="form-control" type="email" required autocomplete="username" @bind="email" @bind:event="oninput" /></label>
+            <label>Password <input class="form-control" type="password" required autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+            <button type="submit" class="btn btn-primary" disabled="@busy">Sign in</button>
+        </form>
+    }
+    else
+    {
+        <label>Deletion stage
+            <select class="form-select" @bind="stage" @bind:after="ChangeStageAsync" disabled="@busy">
+                <option value="application">RepPath data removal</option>
+                <option value="follow-up">Processor and backup follow-up</option>
+                <option value="completed">Completed</option>
+            </select>
+        </label>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => LoadAsync(queue?.Page ?? 1)">Refresh queue</button>
+            <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="SignOutAsync">Sign out</button>
+        </div>
+        @if (erasureReference is Guid reference)
+        {
+            <section class="member-panel">
+                <h2>Confirm RepPath data removal</h2>
+                <p>This permanently removes member-owned data from RepPath for request <code>@reference</code>.</p>
+                <label>Type ERASE <input class="form-control" autocomplete="off" @bind="erasureConfirmation" @bind:event="oninput" /></label>
+                <button type="button" class="btn btn-danger" disabled="@(busy || erasureConfirmation != "ERASE")" @onclick="EraseAsync">Confirm removal</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => erasureReference = null">Cancel</button>
+            </section>
+        }
+        @if (completionReference is Guid followUp)
+        {
+            <section class="member-panel">
+                <h2>Record deletion completion</h2>
+                <p>Confirm only after verifying processor and backup removal for request <code>@followUp</code>.</p>
+                <label class="d-block"><input type="checkbox" @bind="processorsVerified" disabled="@busy" /> Processor removal verified</label>
+                <label class="d-block"><input type="checkbox" @bind="backupsVerified" disabled="@busy" /> Backup removal verified</label>
+                <label>Type COMPLETE <input class="form-control" autocomplete="off" @bind="completionConfirmation" @bind:event="oninput" /></label>
+                <button type="button" class="btn btn-primary" disabled="@(busy || !CanComplete)" @onclick="CompleteAsync">Record completion</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => completionReference = null">Cancel</button>
+            </section>
+        }
+        @if (queue is { } current)
+        {
+            @if (current.Requests.Count == 0)
+            {
+                <p role="status">No requests in this stage on this page.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table">
+                        <caption>Confirmed deletion requests</caption>
+                        <thead><tr><th scope="col">Reference</th><th scope="col">Confirmed (UTC)</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                        <tbody>
+                        @foreach (var request in current.Requests)
+                        {
+                            <tr @key="request.Reference">
+                                <td><code>@request.Reference</code></td>
+                                <td>@request.ConfirmedAtUtc?.UtcDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>@request.Status</td>
+                                <td>
+                                    @if (request.ApplicationErasedAtUtc is null)
+                                    {
+                                        <button type="button" class="btn btn-outline-danger" disabled="@busy"
+                                            @onclick="() => SelectErasure(request.Reference)">Remove RepPath data</button>
+                                    }
+                                    else if (request.CompletedAtUtc is null)
+                                    {
+                                        <button type="button" class="btn btn-outline-primary" disabled="@busy"
+                                            @onclick="() => SelectCompletion(request.Reference)">Record completion</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <button type="button" class="btn btn-outline-secondary" disabled="@(busy || current.Page == 1)" @onclick="() => LoadAsync(current.Page - 1)">Previous page</button>
+            <button type="button" class="btn btn-outline-secondary" disabled="@(busy || !current.HasNextPage)" @onclick="() => LoadAsync(current.Page + 1)">Next page</button>
+        }
+    }
+    @if (message is not null)
+    {
+        <p role="alert">@message</p>
+    }
+</section>
+
+@code {
+    [Inject(Key = "privacy")] private MemberWorkoutApi Api { get; set; } = default!;
+    private AccountDeletionQueuePage? queue;
+    private string stage = "application";
+
+    private Task ChangeStageAsync()
+    {
+        erasureReference = null;
+        completionReference = null;
+        queue = null;
+        return LoadAsync(1);
+    }
+    private Guid? erasureReference;
+    private string erasureConfirmation = "";
+
+    private void SelectErasure(Guid reference)
+    {
+        erasureReference = reference;
+        erasureConfirmation = "";
+    }
+
+    private Task EraseAsync() => RunAsync(async () =>
+    {
+        if (erasureReference is not Guid reference || erasureConfirmation != "ERASE") return;
+        await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post,
+            $"api/admin/privacy/deletion-requests/{reference}/erase", new AccountDeletionConfirmation(reference, erasureConfirmation));
+        erasureReference = null;
+        erasureConfirmation = "";
+        await FetchAsync(1);
+    });
+    private Guid? completionReference;
+    private string completionConfirmation = "";
+    private bool processorsVerified;
+    private bool backupsVerified;
+    private bool CanComplete => processorsVerified && backupsVerified && completionConfirmation == "COMPLETE";
+
+    private void SelectCompletion(Guid reference)
+    {
+        completionReference = reference;
+        processorsVerified = false;
+        backupsVerified = false;
+        completionConfirmation = "";
+    }
+
+    private Task CompleteAsync() => RunAsync(async () =>
+    {
+        if (completionReference is not Guid reference || !CanComplete) return;
+        await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post,
+            $"api/admin/privacy/deletion-requests/{reference}/complete", new AccountDeletionCompletion(reference, completionConfirmation, processorsVerified, backupsVerified));
+        completionReference = null;
+        completionConfirmation = "";
+        await FetchAsync(1);
+    });
+
+    private string email = "";
+    private string password = "";
+    private string? message;
+    private bool ready;
+    private bool signedIn;
+    private bool busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        signedIn = await Api.RestoreAsync();
+        ready = true;
+        if (signedIn) await LoadAsync(1);
+        StateHasChanged();
+    }
+
+    private async Task SignInAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.SignInAsync(new LoginRequest { Email = email.Trim(), Password = password });
+            signedIn = true;
+            await FetchAsync(1);
+        });
+        password = "";
+    }
+
+    private Task LoadAsync(int page) => RunAsync(() => FetchAsync(page));
+
+    private async Task FetchAsync(int page) => queue = await Api.SendAsync<AccountDeletionQueuePage>(
+        HttpMethod.Get, $"api/admin/privacy/deletion-requests?page={page}&stage={stage}");
+
+    private Task SignOutAsync() => RunAsync(async () =>
+    {
+        await Api.SignOutAsync();
+        queue = null;
+        signedIn = false;
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        try { await action(); }
+        catch (WorkoutApiException error) when (error.Status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            await Api.SignOutAsync();
+            signedIn = false;
+            queue = null;
+            message = error.Message;
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            message = error is WorkoutApiException response ? response.Message : "Could not update privacy requests. Try again.";
+        }
+        finally { busy = false; }
+    }
+}

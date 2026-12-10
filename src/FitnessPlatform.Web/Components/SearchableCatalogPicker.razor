@@ -1,41 +1,48 @@
 @typeparam TOption where TOption : class
 @implements IDisposable
 
-<div class="catalog-picker">
-    <label for="@inputId">@Label</label>
-    <input id="@inputId" class="form-control" type="search" placeholder="@Placeholder" autocomplete="off"
-           value="@query" @oninput="SearchAsync" @onfocus="OpenAsync" @onkeydown="HandleKeyAsync" />
-    @if (open)
-    {
-        <div class="catalog-picker-results" role="group" aria-label="@($"{Label} results")">
-            @if (loading)
+<div class="catalog-picker rep-ui-selection">
+    <span>@Label</span>
+    <AppSelectionDialog Title="@Label" Trigger="@(string.IsNullOrWhiteSpace(SelectedName) ? Placeholder : SelectedName)"
+                        Open="StartSelection" Shown="LoadInitialAsync" Cancel="Close"
+                        Apply="CommitSelectionAsync" ApplyDisabled="@(!hasDraft)">
+        <label for="@inputId">Search
+            <input id="@inputId" class="form-control" type="search" placeholder="@Placeholder" autocomplete="off"
+                   value="@query" @oninput="SearchAsync" />
+        </label>
+        @if (loading)
+        {
+            <p role="status">Searching…</p>
+        }
+        else if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        else if (choices.Count == 0)
+        {
+            <p role="status">@EmptyMessage</p>
+        }
+        else
+        {
+            @foreach (var option in choices)
             {
-                <div class="catalog-picker-message" role="status">Searching…</div>
+                <button type="button" class="rep-ui-button" @key="option" @onclick="() => Choose(option)"
+                        aria-pressed="@(Equals(option, draft) ? "true" : "false")">
+                    @if (Thumbnail?.Invoke(option) is { } image)
+                    {
+                        <img src="@image" alt="" width="48" height="40" loading="lazy" referrerpolicy="no-referrer" />
+                    }
+                    <span><strong>@Name(option)</strong>
+                    @if (Detail is not null) { <small class="d-block">@Detail(option)</small> }</span>
+                </button>
             }
-            else if (error is not null)
-            {
-                <div class="catalog-picker-message" role="alert">@error</div>
-            }
-            else if (choices.Count == 0)
-            {
-                <div class="catalog-picker-message" role="status">@EmptyMessage</div>
-            }
-            else
-            {
-                @foreach (var option in choices)
-                {
-                    <button type="button" class="catalog-picker-option" @key="option" @onclick="() => ChooseAsync(option)">
-                        @if (Thumbnail?.Invoke(option) is { } image)
-                        {
-                            <img src="@image" alt="" width="48" height="40" loading="lazy" referrerpolicy="no-referrer" />
-                        }
-                        <strong>@Name(option)</strong>
-                        @if (Detail is not null) { <small>@Detail(option)</small> }
-                    </button>
-                }
-            }
-        </div>
-    }
+        }
+        @if (!string.IsNullOrWhiteSpace(SelectedName))
+        {
+            <button type="button" class="rep-ui-button" aria-pressed="@(hasDraft && draft is null ? "true" : "false")"
+                    @onclick="() => Choose(null)">Clear selection</button>
+        }
+    </AppSelectionDialog>
 </div>
 
 @code {
@@ -52,33 +59,33 @@
     private readonly string inputId = $"catalog-picker-{Guid.NewGuid():N}";
     private IReadOnlyList<TOption> choices = [];
     private string query = "";
-    private bool open, loading, selected, disposed;
+    private bool loading, hasDraft, disposed;
+    private TOption? draft;
     private int revision;
     private string? error;
 
-    protected override void OnInitialized()
+    private void StartSelection()
     {
-        query = SelectedName;
-        selected = query.Length > 0;
+        query = "";
+        choices = [];
+        error = null;
+        draft = null;
+        hasDraft = false;
+        loading = true;
     }
 
-    private Task OpenAsync() => open ? Task.CompletedTask : LoadAsync(selected ? "" : query, false);
+    private Task LoadInitialAsync() => LoadAsync(query, false);
 
-    private async Task SearchAsync(ChangeEventArgs args)
+    private Task SearchAsync(ChangeEventArgs args)
     {
         query = args.Value?.ToString() ?? "";
-        if (selected)
-        {
-            selected = false;
-            await SelectionChanged.InvokeAsync(null);
-        }
-        await LoadAsync(query, true);
+        return LoadAsync(query, true);
     }
 
     private async Task LoadAsync(string search, bool debounce)
     {
         var request = ++revision;
-        open = loading = true;
+        loading = true;
         if (debounce) await Task.Delay(250);
         if (request != revision || disposed) return;
 
@@ -99,23 +106,21 @@
         if (request == revision && !disposed) loading = false;
     }
 
-    private async Task ChooseAsync(TOption option)
+    private void Choose(TOption? option)
     {
-        query = Name(option);
-        selected = true;
-        Close();
-        await SelectionChanged.InvokeAsync(option);
+        draft = option;
+        hasDraft = true;
     }
 
-    private Task HandleKeyAsync(KeyboardEventArgs args)
+    private async Task CommitSelectionAsync()
     {
-        if (args.Key == "Escape") Close();
-        return args.Key == "ArrowDown" ? OpenAsync() : Task.CompletedTask;
+        Close();
+        await SelectionChanged.InvokeAsync(draft);
     }
 
     private void Close()
     {
-        open = loading = false;
+        loading = false;
         revision++;
     }
 

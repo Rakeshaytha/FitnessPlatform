@@ -1,0 +1,18 @@
+@inherits InputBase<string>
+
+<ExerciseCategorySelect Label="@Label" EmptyLabel="@EmptyLabel" Options="Options" OptionLabel="OptionLabel"
+                        AllowEmpty="false" @bind-Value="CurrentValueAsString" />
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string EmptyLabel { get; set; } = "Choose an option";
+    [Parameter] public IReadOnlyList<string> Options { get; set; } = [];
+    [Parameter] public Func<string, string>? OptionLabel { get; set; }
+
+    protected override bool TryParseValueFromString(string? value, out string result, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? validationErrorMessage)
+    {
+        result = value ?? "";
+        validationErrorMessage = null;
+        return true;
+    }
+}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -11,6 +11,9 @@ public class WorkoutSession
     // Primary identifier
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public string? HealthSource { get; set; }
+    public decimal? HealthDistanceMeters { get; set; }
+
     // Member performing the workout
     public Guid UserProfileId { get; set; }
 
@@ -22,6 +25,8 @@ public class WorkoutSession
 
     // References the selected workout day
     public Guid? WorkoutPlanDayId { get; set; }
+    public bool AllowFreestyle { get; set; }
+    public string? OfflineSubmissionHash { get; set; }
 
     // Historical workout plan snapshot
     public string WorkoutPlanName { get; set; } = string.Empty;

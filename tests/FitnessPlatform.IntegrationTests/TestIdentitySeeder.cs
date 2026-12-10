@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Infrastructure.Identity;
+using FitnessPlatform.Infrastructure.Identity;
 using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +23,8 @@ public static class TestIdentitySeeder
 
         var connection = db.Database.GetDbConnection();
 
-        if (connection.Database != "FitnessPlatformIntegrationTestsDb" ||
-            !connection.DataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
+        if (connection.Database != FitnessPlatformWebApplicationFactory.TestDatabaseName ||
+            !FitnessPlatformWebApplicationFactory.IsSafeTestDataSource(connection.DataSource))
         {
             throw new InvalidOperationException(
                 "Unsafe database connection. Test seeding aborted.");
@@ -36,18 +36,7 @@ public static class TestIdentitySeeder
         var userManager = scope.ServiceProvider
             .GetRequiredService<UserManager<ApplicationUser>>();
 
-        foreach (var role in new[] { "Admin", "Trainer", "Member" })
-        {
-            if (!await roleManager.RoleExistsAsync(role))
-            {
-                var result = await roleManager.CreateAsync(
-                    new IdentityRole<Guid>(role));
-
-                if (!result.Succeeded)
-                    throw new InvalidOperationException(
-                        $"Unable to create role: {role}");
-            }
-        }
+        await FitnessPlatform.Infrastructure.Identity.IdentityRoleSeeder.SeedRolesAsync(roleManager);
 
         await CreateUserAsync(userManager, AdminEmail, "Admin");
         await CreateUserAsync(userManager, Member1Email, "Member");

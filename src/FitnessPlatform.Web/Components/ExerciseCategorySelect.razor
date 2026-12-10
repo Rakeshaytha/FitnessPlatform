@@ -1,3 +1,5 @@
+@if (Required)
+{
 <label>@Label
     <select class="form-select" required="@Required" @bind:get="Value" @bind:set="ValueChanged.InvokeAsync">
         <option value="">@(Required ? $"Select {Label.ToLowerInvariant()}" : "All")</option>
@@ -8,18 +10,54 @@
     </select>
 </label>
 
+}
+else
+{
+    <div class="rep-ui-selection">
+        <span>@Label</span>
+        <AppSelectionDialog Title="@Label" Trigger="@(string.IsNullOrWhiteSpace(Value) ? EmptyLabel : Display(Value))"
+                            Open="StartSelection" Apply="CommitSelectionAsync">
+            @if (Options.Count > 10)
+            {
+                <input type="search" class="form-control" placeholder="Search options" aria-label="Search options" @bind="query" @bind:event="oninput" />
+            }
+            <button type="button" class="rep-ui-button" aria-pressed="@(draft.Length == 0 ? "true" : "false")" @onclick='() => draft = ""'>@EmptyLabel</button>
+            @foreach (var option in AvailableOptions.Where(option => Display(option).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                <button type="button" class="rep-ui-button" aria-pressed="@(StringComparer.OrdinalIgnoreCase.Equals(draft, option) ? "true" : "false")"
+                        @onclick="() => draft = option">@Display(option)</button>
+            }
+        </AppSelectionDialog>
+    </div>
+}
+
 @code {
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public IReadOnlyList<string> Options { get; set; } = [];
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
 
+    [Parameter] public string EmptyLabel { get; set; } = "All";
+    [Parameter] public Func<string, string>? OptionLabel { get; set; }
+    private string Display(string value) => OptionLabel?.Invoke(value) ?? value;
+    [Parameter] public bool SortOptions { get; set; } = true;
+    [Parameter] public bool AllowEmpty { get; set; } = true;
     [Parameter] public bool Required { get; set; }
     [Parameter] public IReadOnlyList<string> StandardOptions { get; set; } = [];
 
+    private string draft = "", query = "";
+
+    private void StartSelection()
+    {
+        draft = Value ?? "";
+        query = "";
+    }
+
+    private Task CommitSelectionAsync() => ValueChanged.InvokeAsync(draft);
+
     private IEnumerable<string> AvailableOptions =>
-        Options.Prepend(Value).Concat(StandardOptions)
+        (Options.Contains(Value, StringComparer.OrdinalIgnoreCase) ? Options : Options.Prepend(Value)).Concat(StandardOptions)
             .Where(option => !string.IsNullOrWhiteSpace(option))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(option => option, StringComparer.OrdinalIgnoreCase);
+            .OrderBy(option => SortOptions ? Display(option) : "", StringComparer.OrdinalIgnoreCase);
 }

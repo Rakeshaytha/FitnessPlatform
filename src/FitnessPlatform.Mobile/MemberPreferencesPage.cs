@@ -12,6 +12,8 @@ internal sealed class MemberPreferencesPage : MemberContentPage
     private readonly Guid profileId;
     private readonly VerticalStackLayout sections = new() { Spacing = 14 };
     private readonly Label progress = Text("");
+    private readonly Button resumeSetup;
+    private View? unfinishedSection;
     private bool loaded;
 
     public MemberPreferencesPage(MemberTrainingApi api, Guid profileId) : base("Member preferences")
@@ -20,6 +22,13 @@ internal sealed class MemberPreferencesPage : MemberContentPage
         this.profileId = profileId;
         Body.Add(Action("Reload preferences", LoadAsync));
         Body.Add(progress);
+        resumeSetup = TextAction("Continue setup", async () =>
+        {
+            if (Content is ScrollView scroll && unfinishedSection is { } section)
+                await scroll.ScrollToAsync(section, ScrollToPosition.Start, animated: true);
+        });
+        resumeSetup.IsVisible = false;
+        Body.Add(resumeSetup);
         AddResults();
         Body.Add(sections);
     }
@@ -29,6 +38,7 @@ internal sealed class MemberPreferencesPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (AppControls.HasOpenPanel(this)) return;
         if (!loaded)
             await LoadAsync();
     }
@@ -46,7 +56,17 @@ internal sealed class MemberPreferencesPage : MemberContentPage
         void ShowProgress()
         {
             var completed = (goalsSaved ? 1 : 0) + (trainingSaved ? 1 : 0) + (dietSaved ? 1 : 0);
+            var nextSection = !goalsSaved ? 0 : !trainingSaved ? 1 : !dietSaved ? 2 : -1;
+            unfinishedSection = nextSection >= 0 ? (View)sections.Children[nextSection] : null;
             progress.Text = $"{completed * 100.0 / 3:0}% complete · {completed} of 3 sections saved";
+            resumeSetup.IsVisible = unfinishedSection is not null;
+            resumeSetup.Text = nextSection switch
+            {
+                0 => "Continue to fitness goals",
+                1 => "Continue to workout preferences",
+                2 => "Continue to dietary preferences",
+                _ => "Continue setup"
+            };
         }
 
         var choices = new List<(int Id, CheckBox Checkbox)>();
@@ -125,10 +145,10 @@ internal sealed class MemberPreferencesPage : MemberContentPage
         Results.Add(Text("Preferences saved."));
     }, "Could not save preferences. Try again.");
 
-    private static Picker OptionPicker(List<MasterOptionResponse> options, string category, string title, string? saved)
+    private static AppSelectionField OptionPicker(List<MasterOptionResponse> options, string category, string title, string? saved)
     {
         var values = options.Where(item => item.Category == category).Select(item => item.Value).ToList();
-        return new Picker { Title = title, ItemsSource = values, SelectedItem = values.Find(value =>
+        return new AppSelectionField { Title = title, ItemsSource = values, SelectedItem = values.Find(value =>
             string.Equals(value, saved, StringComparison.OrdinalIgnoreCase)) };
     }
 }

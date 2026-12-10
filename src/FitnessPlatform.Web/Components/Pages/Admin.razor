@@ -4,9 +4,9 @@
 @using FitnessPlatform.Contracts.Authentication
 @using Microsoft.Extensions.DependencyInjection
 
-<PageTitle>Administration | RepPath Beta 3.0</PageTitle>
+<PageTitle>Administration | RepPath Beta 4.0</PageTitle>
 <section class="admin-workspace">
-    <h1>Administration</h1>
+    <header class="admin-heading"><h1>Administration</h1></header>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
 
     @if (!ready)
@@ -17,8 +17,8 @@
     {
         <form class="admin-card admin-login" @onsubmit="SignInAsync" @onsubmit:preventDefault>
             <h2>Administrator sign-in</h2>
-            <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" /></label>
-            <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" /></label>
+            <label>Email <input class="form-control" type="email" autocomplete="username" required @bind="email" @bind:event="oninput" /></label>
+            <label>Password <input class="form-control" type="password" autocomplete="current-password" required @bind="password" @bind:event="oninput" /></label>
             <button class="btn btn-primary" disabled="@busy">Sign in</button>
             <a href="forgot-password">Forgot password?</a>
         </form>
@@ -33,6 +33,7 @@
             <button disabled="@panelEditing" class="@TabClass("nutrition")" aria-pressed="@(tab == "nutrition")" @onclick='() => tab = "nutrition"'>Nutrition reviews</button>
             <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
             <button disabled="@panelEditing" class="@TabClass("scheduling")" aria-pressed="@(tab == "scheduling")" @onclick='() => tab = "scheduling"'>Workout scheduling</button>
+            <button disabled="@panelEditing" class="@TabClass("support")" aria-pressed="@(tab == "support")" @onclick='() => tab = "support"'>Member support</button>
             <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
         </nav>
         @switch (tab)
@@ -68,6 +69,9 @@
                 break;
             case "scheduling":
                 <AdminWorkoutScheduling />
+                break;
+            case "support":
+                <AdminSupport />
                 break;
             case "assignments":
                 <AdminAssignments />

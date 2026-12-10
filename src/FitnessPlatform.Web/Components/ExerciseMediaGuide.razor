@@ -1,64 +1,116 @@
 @using FitnessPlatform.Contracts.Exercises
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 
-@if (ShowPlaceholders || ImageSource is not null || GifSource is not null || VideoSource is not null)
+@if (ImageSource is not null || EndImageSource is not null || GifSource is not null || VideoSource is not null)
 {
-    <section class="exercise-media @(ShowPlaceholders ? "exercise-media-preview" : "")" aria-label="Exercise visual guide">
-        <div class="admin-actions" aria-label="Guide format">
-            @if (ShowPlaceholders || ImageSource is not null)
+    <section class="exercise-media @(ShowPlaceholders ? "exercise-media-preview" : "")" aria-label="Exercise gallery">
+        <div class="exercise-gallery" tabindex="0" role="region" aria-label="@($"{Exercise.Name} media. Scroll horizontally to see more.")">
+            @if (ImageSource is { } image)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(ImageSource is null)" aria-pressed="@(Active == "image")" @onclick='() => selected = "image"'>Image</button>
+                <figure>
+                    <figcaption>Start position</figcaption>
+                    <button type="button" class="media-preview" aria-label="Open start position full screen"
+                            aria-haspopup="dialog" @onclick='() => Open(image, "Start position")'>
+                        <img src="@image" alt="@($"{Exercise.Name} start position")" loading="lazy" />
+                    </button>
+                </figure>
             }
-            @if (ShowPlaceholders || GifSource is not null)
+            @if (EndImageSource is { } end)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(GifSource is null)" aria-pressed="@(Active == "gif")" @onclick='() => selected = "gif"'>GIF</button>
+                <figure>
+                    <figcaption>End position</figcaption>
+                    <button type="button" class="media-preview" aria-label="Open end position full screen"
+                            aria-haspopup="dialog" @onclick='() => Open(end, "End position")'>
+                        <img src="@end" alt="@($"{Exercise.Name} end position")" loading="lazy" />
+                    </button>
+                </figure>
             }
-            @if (ShowPlaceholders || VideoSource is not null)
+            @if (GifSource is { } gif)
             {
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(VideoSource is null)" aria-pressed="@(Active == "video")" @onclick='() => selected = "video"'>Video</button>
+                <figure>
+                    <figcaption>Animation</figcaption>
+                    <button type="button" class="btn btn-outline-primary btn-sm" aria-haspopup="dialog"
+                            @onclick='() => Open(gif, "Animation")'>Play full screen</button>
+                </figure>
+            }
+            @if (VideoSource is { } video)
+            {
+                <figure>
+                    <figcaption>Demonstration video</figcaption>
+                    @if (IsVideoFile(video))
+                    {
+                        <video src="@video" controls playsinline preload="none" poster="@ImageSource"></video>
+                    }
+                    <a href="@video" target="_blank" rel="noopener noreferrer">Open video</a>
+                </figure>
             }
         </div>
-        @if (Active == "video" && VideoSource is { } video)
-        {
-            @if (Uri.TryCreate(video, UriKind.Absolute, out var uri) &&
-                new[] { ".mp4", ".webm", ".ogv" }.Contains(Path.GetExtension(uri.AbsolutePath), StringComparer.OrdinalIgnoreCase))
-            {
-                <video @key="video" src="@video" controls playsinline preload="metadata" poster="@ImageSource"></video>
-            }
-            <a href="@video" target="_blank" rel="noopener noreferrer">Open demonstration video</a>
-        }
-        else if (Active == "gif" && GifSource is { } gif)
-        {
-            <img src="@gif" alt="@($"{Exercise.Name} animated demonstration")" loading="lazy" referrerpolicy="no-referrer" />
-        }
-        else if (ImageSource is { } image)
-        {
-            <img src="@image" alt="@($"{Exercise.Name} demonstration")" loading="lazy" referrerpolicy="no-referrer" />
-        }
-        else if (ShowPlaceholders && GifSource is null && VideoSource is null)
-        {
-            <div class="exercise-media-placeholder">Demonstration unavailable</div>
-        }
-        else
-        {
-            <p class="mb-0">Choose a guide format to view the demonstration.</p>
-        }
     </section>
+}
+else if (ShowPlaceholders)
+{
+    <div class="exercise-media-placeholder">Demonstration unavailable</div>
 }
 else
 {
     <p class="catalog-meta">No visual guide has been added.</p>
 }
 
+<dialog @ref="dialog" class="media-viewer" aria-label="@($"{Exercise.Name} full-screen media")">
+    @if (activeMedia is { } media)
+    {
+        <div class="viewer-layout">
+            <header>
+                <div><strong>@Exercise.Name</strong><span>@media.Caption</span></div>
+                <button type="button" class="btn btn-outline-light" data-media-close autofocus @onclick="CloseAsync">Close <span aria-hidden="true">×</span></button>
+            </header>
+            <img src="@media.Source" alt="@($"{Exercise.Name}, {media.Caption}")" referrerpolicy="no-referrer" />
+        </div>
+    }
+</dialog>
+
 @code {
     [Parameter, EditorRequired] public ExerciseResponse Exercise { get; set; } = null!;
     [Parameter] public bool ShowPlaceholders { get; set; }
-    private string? selected;
+    private ElementReference dialog;
+    private IJSObjectReference? viewer;
+    private (string Source, string Caption)? activeMedia;
+    private bool opening;
     private string? ImageSource => MediaUrl(Exercise.ImageUrl);
+    private string? EndImageSource => MediaUrl(Exercise.EndImageUrl);
     private string? GifSource => MediaUrl(Exercise.GifUrl);
     private string? VideoSource => MediaUrl(Exercise.VideoUrl);
-    private string? Active => selected ?? (ImageSource is not null ? "image" : null);
 
-    internal static string? MediaUrl(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
-            ? uri.AbsoluteUri : null;
+    private void Open(string source, string caption)
+    {
+        activeMedia = (source, caption);
+        opening = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!opening) return;
+        opening = false;
+        viewer ??= await Js.InvokeAsync<IJSObjectReference>("import", "./exercise-media-viewer.js");
+        await viewer.InvokeVoidAsync("show", dialog);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (viewer is not null) await viewer.InvokeVoidAsync("close", dialog);
+        activeMedia = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (viewer is null) return;
+        try { await viewer.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+    private static bool IsVideoFile(string video) =>
+        Uri.TryCreate(video, UriKind.Absolute, out var uri) &&
+        new[] { ".mp4", ".webm", ".ogv" }.Contains(Path.GetExtension(uri.AbsolutePath), StringComparer.OrdinalIgnoreCase);
+
+    internal static string? MediaUrl(string? value) => PhotoReference.Display(value);
 }

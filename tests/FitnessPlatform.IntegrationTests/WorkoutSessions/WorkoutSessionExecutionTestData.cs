@@ -16,13 +16,12 @@ internal static class WorkoutSessionExecutionTestData
     public static async Task<WorkoutSessionDetailResponse> StartAsync(
         HttpClient client,
         WorkoutSessionTestData.AssignedMember fixture,
-        string? notes = null)
+        string? notes = null,
+        bool allowIndependentExercises = false)
     {
-        using var response = await client.PostAsJsonAsync(
-            $"{Route}/start",
-            WorkoutSessionTestData.CreateStartRequest(
-                fixture,
-                notes: notes));
+        var request = WorkoutSessionTestData.CreateStartRequest(fixture, notes: notes);
+        request.AllowIndependentExercises = allowIndependentExercises;
+        using var response = await client.PostAsJsonAsync($"{Route}/start", request);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 

@@ -21,8 +21,8 @@ public sealed class MemberPlanRecommendationService(IMemberTrainingPlanStore mem
 
         var training = await memberPlans.GetWorkoutPreferencesAsync(profile.Id, ct);
         var diet = await memberPlans.GetDietaryPreferencesAsync(profile.Id, ct);
-        var exerciseReview = !ConfirmedNone(profile.PlanningInjuries);
-        var mealReview = !ConfirmedNone(profile.PlanningAllergies);
+        var exerciseReview = MemberPlanningEligibility.RequiresSafetyReview(profile.PlanningInjuries);
+        var mealReview = MemberPlanningEligibility.RequiresSafetyReview(profile.PlanningAllergies);
         var equipment = training?.TrainingLocation is "Gym" or "Mixed" && profile.PreferredGymEquipment is not null
             ? System.Text.Json.JsonSerializer.Deserialize<List<string>>(profile.PreferredGymEquipment)
             : null;
@@ -45,6 +45,4 @@ public sealed class MemberPlanRecommendationService(IMemberTrainingPlanStore mem
             GymName = equipment is null ? null : profile.PreferredGymName
         }, false);
     }
-
-    private static bool ConfirmedNone(string? value) => string.Equals(value?.Trim(), "None", StringComparison.OrdinalIgnoreCase);
 }

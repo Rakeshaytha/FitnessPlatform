@@ -1,0 +1,56 @@
+@page "/legal/{Document}"
+@using FitnessPlatform.Contracts.Profiles
+
+<PageTitle>@Title | RepPath</PageTitle>
+
+<section class="member-workspace">
+    <h1 class="member-page-title" lang="@Locale.Code" dir="@Direction">@Title</h1>
+    @if (Sections is null)
+    {
+        <p>Choose which information to view.</p>
+    }
+    else
+    {
+        @if (Document is "terms" or "privacy")
+        {
+            <p>Preview draft</p>
+        }
+        @foreach (var item in Sections)
+        {
+            <section class="member-panel" lang="en" dir="ltr">
+                <h2 class="h5">@item.Heading</h2>
+                <p>@item.Text</p>
+            </section>
+        }
+    }
+    <nav aria-label="RepPath information" class="catalog-actions mt-3">
+        <a href="@Link("terms")" lang="@Locale.Code" dir="@Direction">@Locale.Terms</a>
+        <a href="@Link("privacy")" lang="@Locale.Code" dir="@Direction">@Locale.Privacy</a>
+        <a href="@Link("subscriptions")" lang="@Locale.Code" dir="@Direction">@Locale.Subscriptions</a>
+    </nav>
+</section>
+
+@code {
+    [Parameter] public string? Document { get; set; }
+
+    [SupplyParameterFromQuery(Name = "lang")] public string? Language { get; set; }
+    private MemberLanguage Locale => MemberLanguage.Find(Language);
+    private string Direction => Locale.RightToLeft ? "rtl" : "ltr";
+    private string Link(string document) => $"legal/{document}?lang={Locale.Code}";
+
+    private string Title => Document switch
+    {
+        "terms" => Locale.Terms,
+        "privacy" => Locale.Privacy,
+        "subscriptions" => Locale.Subscriptions,
+        _ => "RepPath information"
+    };
+
+    private IReadOnlyList<MemberInformation.Section>? Sections => Document switch
+    {
+        "terms" => MemberInformation.Terms,
+        "privacy" => MemberInformation.Privacy,
+        "subscriptions" => MemberInformation.Subscription,
+        _ => null
+    };
+}

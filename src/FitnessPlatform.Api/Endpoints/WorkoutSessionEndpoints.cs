@@ -24,9 +24,53 @@ public static partial class WorkoutSessionEndpoints
 
         memberGroup.WithTags(EndpointTag);
 
-        memberGroup.MapGet("/exercises/{exerciseId:guid}/trend", async (Guid exerciseId, HttpContext http,
+        memberGroup.MapWhoopWorkoutImport();
+
+        memberGroup.MapPost("/apple-health/import", async (ImportHealthWorkoutsRequest request, HttpContext http,
+            IWorkoutSessionChangeStore store, TimeProvider clock, CancellationToken ct) =>
+            GetAuthenticatedUserId(http) is Guid userId
+                ? (await new HealthWorkoutImport(store, clock).ImportAsync(userId, request, ct, HealthWorkoutImport.AppleHealth)).ToHttpResult()
+                : Results.Unauthorized())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
+        memberGroup.MapPost("/health-connect/import", async (ImportHealthWorkoutsRequest request, HttpContext http,
+            IWorkoutSessionChangeStore store, TimeProvider clock, CancellationToken ct) =>
+            GetAuthenticatedUserId(http) is Guid userId
+                ? (await new HealthWorkoutImport(store, clock).ImportAsync(userId, request, ct)).ToHttpResult()
+                : Results.Unauthorized())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
+        memberGroup.MapGet("/{sessionId:guid}/exercises/{exerciseId:guid}/synced-workouts",
+            async (Guid sessionId, Guid exerciseId, HttpContext http, IWorkoutSessionChangeStore store, TimeProvider clock, CancellationToken ct) =>
+                GetAuthenticatedUserId(http) is Guid userId
+                    ? (await new SyncedWorkoutUsage(store, clock).OptionsAsync(userId, sessionId, exerciseId, ct)).ToHttpResult()
+                    : Results.Unauthorized());
+
+        memberGroup.MapPost("/{sessionId:guid}/exercises/{exerciseId:guid}/synced-workouts",
+            async (Guid sessionId, Guid exerciseId, UseSyncedWorkoutRequest request, HttpContext http,
+                IWorkoutSessionChangeStore store, TimeProvider clock, CancellationToken ct) =>
+                GetAuthenticatedUserId(http) is Guid userId
+                    ? (await new SyncedWorkoutUsage(store, clock).ApplyAsync(userId, sessionId, exerciseId, request, ct)).ToHttpResult()
+                    : Results.Unauthorized())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
+        memberGroup.MapGet("/{sessionId:guid}/health-export", async (Guid sessionId, HttpContext http,
+            IWorkoutSessionChangeStore store, CancellationToken ct) =>
+        {
+            if (GetAuthenticatedUserId(http) is not Guid userId) return Results.Unauthorized();
+            if (await store.GetMemberProfileIdAsync(userId, ct) is not Guid profileId ||
+                await store.ReadOwnedSessionAsync(profileId, sessionId, ct) is not { } session)
+                return Results.NotFound();
+            var response = WorkoutSessionResponseMapper.MapSessionResponse(session);
+            return response.CanExportToHealth ? Results.Ok(response) : Results.Conflict(new
+            {
+                Error = "Only completed workouts recorded in RepPath can be exported."
+            });
+        });
+
+        memberGroup.MapGet("/exercises/{exerciseId:guid}/trend", async (Guid exerciseId, DateOnly? fromDate, DateOnly? toDate, Guid? assignmentId, HttpContext http,
             FitnessPlatform.Application.WorkoutSessions.WorkoutSessionReports reports, CancellationToken ct) =>
-            (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct)).ToHttpResult())
+            (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct, fromDate, toDate, assignmentId)).ToHttpResult())
             .WithName("GetWorkoutExerciseTrend");
 
         memberGroup.MapGet("/analytics", async (DateOnly? fromDate, DateOnly? toDate,
@@ -36,6 +80,10 @@ public static partial class WorkoutSessionEndpoints
                 grouping ?? WorkoutAnalyticsGrouping.Overall, interval ?? WorkoutAnalyticsInterval.Week, assignmentId, ct, timeZoneId)).ToHttpResult())
             .WithName("GetWorkoutAnalytics")
             .Produces<WorkoutAnalyticsResponse>();
+
+        memberGroup.MapGet("/{sessionId:guid}/exercises/{exerciseId:guid}/substitutions", FindSubstitutionsAsync);
+        memberGroup.MapPost("/{sessionId:guid}/exercises/{exerciseId:guid}/substitutions", ApplySubstitutionAsync)
+            .AddEndpointFilter<SerializableTransactionFilter>();
 
         memberGroup.MapGet("/history", GetWorkoutSessionHistoryAsync)
             .WithName("GetWorkoutSessionHistory")
@@ -76,6 +124,16 @@ public static partial class WorkoutSessionEndpoints
             .WithName("LogExercise")
             .AddEndpointFilter<SerializableTransactionFilter>()
             .Produces<WorkoutSessionDetailResponse>(StatusCodes.Status201Created);
+
+        memberGroup.MapPost("/manual/{sessionId:guid}/delete", async (Guid sessionId, DeleteManualWorkoutRequest request,
+            HttpContext http, DirectExerciseLogging logging, CancellationToken ct) =>
+            (await logging.DeleteAsync(GetAuthenticatedUserId(http), sessionId, request, ct)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
+        memberGroup.MapPost("/offline-finish", async (FinishOfflineWorkoutRequest request, HttpContext http,
+            WorkoutSessionChanges changes, CancellationToken ct) =>
+            (await changes.FinishOfflineWorkoutAsync(request, GetAuthenticatedUserId(http), ct)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
 
         // Start a new workout session.
         memberGroup.MapPost(
@@ -246,6 +304,13 @@ public static partial class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+
+        memberGroup.MapPatch("/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}/duration",
+            async (Guid sessionId, Guid exerciseId, Guid setId, CorrectCompletedSetDurationRequest request,
+                HttpContext httpContext, WorkoutSessionChanges changes, CancellationToken cancellationToken) =>
+                (await changes.CorrectCompletedSetDurationAsync(sessionId, exerciseId, setId, request,
+                    GetAuthenticatedUserId(httpContext), cancellationToken)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
 
         memberGroup.MapPut(
             "/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}",

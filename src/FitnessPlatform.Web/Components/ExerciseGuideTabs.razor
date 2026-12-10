@@ -1,0 +1,38 @@
+@using FitnessPlatform.Contracts.Exercises
+
+<section class="guide-tabs" aria-label="@($"{Exercise.Name} exercise details")">
+    @if (ShowName)
+    {
+        <h3>@Exercise.Name</h3>
+    }
+    <h4>Instructions</h4>
+    @if (!string.IsNullOrWhiteSpace(Exercise.Instructions))
+    {
+        <ExerciseInstructionContent Value="@Exercise.Instructions" />
+    }
+    else
+    {
+        <p>@(string.IsNullOrWhiteSpace(Exercise.Description) ? "No instructions have been added." : Exercise.Description)</p>
+    }
+
+    <div class="guide-controls" role="group" aria-label="Exercise details view">
+        <button type="button" class="btn btn-outline-primary" aria-pressed="@showImpact"
+                @onclick="() => showImpact = true">Muscle Impact</button>
+        <button type="button" class="btn btn-outline-primary" aria-pressed="@(!showImpact)"
+                @onclick="() => showImpact = false">Exercise Guide</button>
+    </div>
+    @if (showImpact)
+    {
+        <ExerciseMuscleImpact Exercise="Exercise" />
+    }
+    else
+    {
+        <ExerciseMediaGuide Exercise="Exercise" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ExerciseResponse Exercise { get; set; } = null!;
+    [Parameter] public bool ShowName { get; set; } = true;
+    private bool showImpact = true;
+}

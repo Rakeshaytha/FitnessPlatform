@@ -1,0 +1,24 @@
+@using FitnessPlatform.Contracts.WorkoutSessions
+
+<div class="exercise-analytics-disclosure">
+    <button type="button" class="btn btn-outline-primary" aria-expanded="@open" @onclick="() => open = !open">
+        @(open ? "Hide exercise analytics" : "Exercise analytics")
+    </button>
+    @if (open)
+    {
+        <WorkoutExerciseTrends FixedExerciseId="ExerciseId" FromDate="FromDate" ToDate="ToDate"
+            AssignmentId="AssignmentId" Interval="Interval" InitialMetric="@InitialMetric" IncludeCompleted="IncludeCompleted" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid ExerciseId { get; set; }
+    [Parameter] public DateOnly? FromDate { get; set; }
+    [Parameter] public DateOnly? ToDate { get; set; }
+    [Parameter] public Guid? AssignmentId { get; set; }
+    [Parameter] public WorkoutAnalyticsInterval Interval { get; set; }
+    [Parameter] public string InitialMetric { get; set; } = "weight";
+    [Parameter] public bool IncludeCompleted { get; set; } = true;
+
+    private bool open;
+}

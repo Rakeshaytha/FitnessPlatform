@@ -6,9 +6,11 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class MemberAuthApi
 {
-#if DEBUG
     public async Task<LoginResponse> SignInAsync(string email, string password)
     {
+        if (RepPathApi.Client.BaseAddress is null)
+            throw new InvalidOperationException("A RepPath API address has not been configured for this build.");
+
         using var response = await RepPathApi.Client.PostAsJsonAsync("api/auth/login", new LoginRequest { Email = email, Password = password });
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("The email or password was not accepted.");
@@ -26,8 +28,4 @@ internal sealed class MemberAuthApi
 
         return login;
     }
-#else
-    public Task<LoginResponse> SignInAsync(string email, string password) =>
-        Task.FromException<LoginResponse>(new InvalidOperationException("A production sign-in endpoint has not been configured."));
-#endif
 }

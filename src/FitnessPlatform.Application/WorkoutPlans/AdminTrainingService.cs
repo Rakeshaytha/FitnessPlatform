@@ -5,8 +5,9 @@ using FitnessPlatform.Domain.Entities;
 
 namespace FitnessPlatform.Application.WorkoutPlans;
 
-public sealed class AdminTrainingService(IAdminTrainingStore store)
+public sealed class AdminTrainingService(IAdminTrainingStore store, IAppPreferenceStore preferences)
 {
+    private const string AuditPreferenceKey = "workout-plan-audit";
     public async Task<AdminTrainingResult> DeactivateAsync(
         Guid planId,
         CancellationToken cancellationToken)
@@ -101,7 +102,8 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
 
     public async Task<AdminTrainingResult> SubmitForReviewAsync(
         Guid planId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? submittedByUserId = null)
     {
         var plan = await store.FindAdminPlanAsync(planId, cancellationToken);
 
@@ -171,6 +173,7 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
             });
         }
 
+        var previousStatus = plan.ReviewStatus;
         plan.ReviewStatus = "In Review";
 
         plan.RejectionReason = null;
@@ -178,6 +181,8 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
         plan.UpdatedAtUtc = DateTime.UtcNow;
 
         await store.SaveChangesAsync(cancellationToken);
+        await AppendAuditAsync(plan.Id, new ContentGovernanceAuditEntry(
+            Guid.NewGuid(), "Submit", previousStatus, "In Review", submittedByUserId, DateTimeOffset.UtcNow), cancellationToken);
 
         return AdminTrainingResult.Ok(new
         {
@@ -193,7 +198,9 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
     public async Task<AdminTrainingResult> ApproveAsync(
         Guid planId,
         ReviewCommentRequest? request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? reviewerUserId = null,
+        bool requireIndependentReviewer = false)
     {
         var plan = await store.FindAdminPlanAsync(planId, cancellationToken);
 
@@ -231,17 +238,38 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
             });
         }
 
+        if (requireIndependentReviewer)
+        {
+            var audits = await ReadAuditsAsync(plan.Id, cancellationToken);
+            var lastSubmitter = audits
+                .Where(a => a.Action == "Submit")
+                .OrderByDescending(a => a.PerformedAtUtc)
+                .Select(a => a.PerformedByUserId)
+                .FirstOrDefault();
+
+            if (!WorkoutPlanReviewWorkflowValidator.IsIndependentReviewer(lastSubmitter, reviewerUserId))
+            {
+                return AdminTrainingResult.Conflict(new
+                {
+                    Error = "An independent reviewer must approve this workout plan. The submitter cannot approve their own submission."
+                });
+            }
+        }
+
         var comment = request?.Comment?.Trim();
         if (comment?.Length > 1000)
         {
             return AdminTrainingResult.BadRequest(new { Error = "Review comments cannot exceed 1000 characters." });
         }
 
+        var previousStatus = plan.ReviewStatus;
         plan.ReviewComment = comment;
         plan.ReviewStatus = "Approved";
         plan.UpdatedAtUtc = DateTime.UtcNow;
 
         await store.SaveChangesAsync(cancellationToken);
+        await AppendAuditAsync(plan.Id, new ContentGovernanceAuditEntry(
+            Guid.NewGuid(), "Approve", previousStatus, "Approved", reviewerUserId, DateTimeOffset.UtcNow, Comment: comment), cancellationToken);
 
         return AdminTrainingResult.Ok(new
         {
@@ -252,6 +280,82 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
             plan.UpdatedAtUtc,
             Message = "Workout plan approved successfully."
         });
+    }
+
+    public async Task<AdminTrainingResult> EmergencyDisableAsync(
+        Guid planId,
+        EmergencyDisableRequest request,
+        string? reviewerUserId,
+        CancellationToken cancellationToken)
+    {
+        var validationError = WorkoutPlanReviewWorkflowValidator.ValidateEmergencyDisable(
+            request?.IncidentReference,
+            request?.Reason);
+        if (validationError is not null)
+        {
+            return AdminTrainingResult.BadRequest(new { Error = validationError });
+        }
+
+        var plan = await store.FindAdminPlanAsync(planId, cancellationToken);
+        if (plan is null)
+        {
+            return AdminTrainingResult.NotFound(new { Error = "Workout plan not found." });
+        }
+
+        if (!plan.IsActive && plan.ReviewStatus == "Disabled")
+        {
+            return AdminTrainingResult.Conflict(new { Error = "Workout plan is already emergency-disabled." });
+        }
+
+        var previousStatus = plan.ReviewStatus;
+        var incident = request!.IncidentReference.Trim();
+        var reason = request.Reason.Trim();
+
+        plan.IsActive = false;
+        plan.ReviewStatus = "Disabled";
+        plan.ReviewComment = $"[{incident}] {reason}";
+        plan.UpdatedAtUtc = DateTime.UtcNow;
+
+        await store.SaveChangesAsync(cancellationToken);
+        await AppendAuditAsync(plan.Id, new ContentGovernanceAuditEntry(
+            Guid.NewGuid(), "EmergencyDisable", previousStatus, "Disabled", reviewerUserId, DateTimeOffset.UtcNow,
+            IncidentReference: incident, Comment: reason), cancellationToken);
+
+        return AdminTrainingResult.Ok(new
+        {
+            plan.Id,
+            plan.Name,
+            plan.VersionNumber,
+            plan.ReviewStatus,
+            plan.IsActive,
+            IncidentReference = incident,
+            plan.UpdatedAtUtc,
+            Message = "Workout plan emergency-disabled."
+        });
+    }
+
+    public async Task<AdminTrainingResult> GetAuditHistoryAsync(
+        Guid planId,
+        CancellationToken cancellationToken)
+    {
+        var plan = await store.FindAdminPlanAsync(planId, cancellationToken);
+        if (plan is null)
+        {
+            return AdminTrainingResult.NotFound(new { Error = "Workout plan not found." });
+        }
+
+        var audits = await ReadAuditsAsync(planId, cancellationToken);
+        return AdminTrainingResult.Ok(audits.OrderByDescending(a => a.PerformedAtUtc).ToArray());
+    }
+
+    private async Task<List<ContentGovernanceAuditEntry>> ReadAuditsAsync(Guid planId, CancellationToken cancellationToken) =>
+        await preferences.ReadAsync<List<ContentGovernanceAuditEntry>>(AuditPreferenceKey, planId, cancellationToken) ?? [];
+
+    private async Task AppendAuditAsync(Guid planId, ContentGovernanceAuditEntry entry, CancellationToken cancellationToken)
+    {
+        var audits = await ReadAuditsAsync(planId, cancellationToken);
+        audits.Add(entry);
+        await preferences.SaveAsync(AuditPreferenceKey, planId, audits, cancellationToken);
     }
 
     public async Task<AdminTrainingResult> RejectAsync(
@@ -654,6 +758,7 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
         var duplicatePlan = new WorkoutPlan
         {
             Id = duplicatePlanId,
+            CoverPhoto = sourcePlan.CoverPhoto,
 
             VersionNumber = 1,
             VersionGroupId = duplicatePlanId,
@@ -688,6 +793,7 @@ public sealed class AdminTrainingService(IAdminTrainingStore store)
             new WorkoutPlanResponse
             {
                 Id = duplicatePlan.Id,
+                CoverPhoto = duplicatePlan.CoverPhoto,
                 Name = duplicatePlan.Name,
                 Description = duplicatePlan.Description,
                 GoalCode = duplicatePlan.GoalCode,

@@ -23,6 +23,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,
@@ -39,6 +40,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus
             }), cancellationToken);
@@ -84,6 +86,9 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             VideoUrl = request.VideoUrl,
             ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim(),
             GifUrl = request.GifUrl,
+            EndImageUrl = request.EndImageUrl,
+            PrimaryMuscles = request.PrimaryMuscles?.Trim(),
+            SecondaryMuscles = request.SecondaryMuscles?.Trim(),
             IsActive = true,
             ReviewStatus = "Draft",
             CreatedAtUtc = DateTime.UtcNow,
@@ -103,6 +108,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = exercise.Description,
                 MuscleGroup = exercise.MuscleGroup,
                 ExerciseType = exercise.ExerciseType,
+            TrackingMode = exercise.TrackingMode,
                 ExerciseSubcategory = exercise.ExerciseSubcategory,
                 PrimaryMuscles = exercise.PrimaryMuscles,
                 SecondaryMuscles = exercise.SecondaryMuscles,
@@ -119,9 +125,25 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = exercise.VideoUrl,
                 ImageUrl = exercise.ImageUrl,
                 GifUrl = exercise.GifUrl,
+                EndImageUrl = exercise.EndImageUrl,
                 IsActive = exercise.IsActive,
                 ReviewStatus = exercise.ReviewStatus
             });
+    }
+
+    public async Task<ExerciseCatalogResult> SetTrackingModeAsync(Guid id, string? mode, CancellationToken cancellationToken)
+    {
+        if (mode is not null && !ExerciseLoggingDefaults.TrackingModes.ContainsKey(mode))
+            return ExerciseCatalogResult.BadRequest(new { Error = "Choose a valid exercise tracking mode." });
+
+        var exercise = await store.FindForUpdateAsync(id, cancellationToken);
+        if (exercise is null || exercise.OwnerUserId.HasValue)
+            return ExerciseCatalogResult.NotFound(new { Error = "Exercise not found." });
+
+        exercise.TrackingMode = mode;
+        exercise.UpdatedAtUtc = DateTime.UtcNow;
+        await store.SaveChangesAsync(cancellationToken);
+        return ExerciseCatalogResult.NoContent();
     }
 
     public async Task<ExerciseCatalogResult> UpdateAsync(
@@ -168,6 +190,9 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         exercise.Instructions = request.Instructions.Trim();
         exercise.VideoUrl = request.VideoUrl;
         exercise.GifUrl = request.GifUrl;
+        if (request.EndImageUrl is not null) exercise.EndImageUrl = request.EndImageUrl;
+        if (request.PrimaryMuscles is not null) exercise.PrimaryMuscles = request.PrimaryMuscles.Trim();
+        if (request.SecondaryMuscles is not null) exercise.SecondaryMuscles = request.SecondaryMuscles.Trim();
         if (request.ImageUrl is not null)
         {
             exercise.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
@@ -186,6 +211,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             Description = exercise.Description,
             MuscleGroup = exercise.MuscleGroup,
             ExerciseType = exercise.ExerciseType,
+            TrackingMode = exercise.TrackingMode,
             ExerciseSubcategory = exercise.ExerciseSubcategory,
             PrimaryMuscles = exercise.PrimaryMuscles,
             SecondaryMuscles = exercise.SecondaryMuscles,
@@ -202,6 +228,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             VideoUrl = exercise.VideoUrl,
             ImageUrl = exercise.ImageUrl,
             GifUrl = exercise.GifUrl,
+            EndImageUrl = exercise.EndImageUrl,
             IsActive = exercise.IsActive,
             ReviewStatus = exercise.ReviewStatus
         });
@@ -219,7 +246,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         bool? activeOnly,
         int? page,
         int? pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool summaryOnly = false)
     {
         int currentPage = page ?? 1;
         int currentPageSize = pageSize ?? 20;
@@ -307,11 +334,19 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
 
         int totalCount = await store.CountAsync(query, cancellationToken);
 
-        var exercises = await store.ListAsync(query
+        var pageQuery = query
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
             .Skip((currentPage - 1) * currentPageSize)
-            .Take(currentPageSize)
+            .Take(currentPageSize);
+        // The Back Office opens a separate detail request for media, instructions and muscle tags.
+        var exercises = summaryOnly
+            ? await store.ListAsync(pageQuery.Select(x => new ExerciseResponse
+            {
+                Id = x.Id, Code = x.Code, Name = x.Name, Equipment = x.Equipment,
+                IsActive = x.IsActive, ReviewStatus = x.ReviewStatus
+            }), cancellationToken)
+            : await store.ListAsync(pageQuery
             .Select(x => new ExerciseResponse
             {
                 Id = x.Id,
@@ -320,6 +355,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 Description = x.Description,
                 MuscleGroup = x.MuscleGroup,
                 ExerciseType = x.ExerciseType,
+                TrackingMode = x.TrackingMode,
                 ExerciseSubcategory = x.ExerciseSubcategory,
                 PrimaryMuscles = x.PrimaryMuscles,
                 SecondaryMuscles = x.SecondaryMuscles,
@@ -336,6 +372,7 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
                 VideoUrl = x.VideoUrl,
                 ImageUrl = x.ImageUrl,
                 GifUrl = x.GifUrl,
+                EndImageUrl = x.EndImageUrl,
                 IsActive = x.IsActive,
                 ReviewStatus = x.ReviewStatus
             }), cancellationToken);
@@ -409,7 +446,8 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         Guid id,
         ReviewCommentRequest? request,
         string? reviewerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireIndependentReviewer = false)
     {
         var exercise = await store.FindForUpdateAsync(id, cancellationToken);
 
@@ -435,6 +473,23 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             {
                 Error = "Inactive exercises cannot be approved."
             });
+        }
+
+        if (requireIndependentReviewer)
+        {
+            var lastSubmitter = await store.FirstAsync(
+                store.ReviewAudits
+                    .Where(a => a.ExerciseId == exercise.Id && a.Action == "Submit")
+                    .OrderByDescending(a => a.PerformedAtUtc)
+                    .Select(a => a.PerformedByUserId),
+                cancellationToken);
+            if (!ExerciseReviewWorkflowValidator.IsIndependentReviewer(lastSubmitter, reviewerId))
+            {
+                return ExerciseCatalogResult.Conflict(new
+                {
+                    Error = "An independent reviewer must approve this exercise. The submitter cannot approve their own submission."
+                });
+            }
         }
 
         var comment = request?.Comment?.Trim();
@@ -668,7 +723,8 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
     public async Task<ExerciseCatalogResult> BulkApproveAsync(
         BulkExerciseReviewRequest request,
         string? reviewerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireIndependentReviewer = false)
     {
         if (request.ExerciseIds is null || request.ExerciseIds.Count == 0)
         {
@@ -696,6 +752,28 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
             {
                 Error = "All exercises must be active and in review before approval."
             });
+        }
+
+        if (requireIndependentReviewer)
+        {
+            var submitAudits = await store.ListAsync(
+                store.ReviewAudits
+                    .Where(a => ids.Contains(a.ExerciseId) && a.Action == "Submit")
+                    .OrderByDescending(a => a.PerformedAtUtc)
+                    .Select(a => new { a.ExerciseId, a.PerformedByUserId }),
+                cancellationToken);
+            var latestSubmitters = submitAudits
+                .GroupBy(a => a.ExerciseId)
+                .ToDictionary(g => g.Key, g => g.First().PerformedByUserId);
+
+            if (ids.Any(id => !ExerciseReviewWorkflowValidator.IsIndependentReviewer(
+                latestSubmitters.GetValueOrDefault(id), reviewerId)))
+            {
+                return ExerciseCatalogResult.Conflict(new
+                {
+                    Error = "An independent reviewer must approve every exercise in the batch. A submitter cannot approve their own submission."
+                });
+            }
         }
 
         var comment = request.Comment?.Trim();
@@ -732,6 +810,66 @@ public sealed class ExerciseCatalogAdminService(IExerciseCatalogStore store)
         {
             UpdatedCount = exercises.Count,
             ReviewStatus = "Approved"
+        });
+    }
+
+    public async Task<ExerciseCatalogResult> EmergencyDisableAsync(
+        Guid id,
+        EmergencyDisableRequest request,
+        string? reviewerId,
+        CancellationToken cancellationToken)
+    {
+        var validationError = ExerciseReviewWorkflowValidator.ValidateEmergencyDisable(
+            request?.IncidentReference,
+            request?.Reason);
+        if (validationError is not null)
+        {
+            return ExerciseCatalogResult.BadRequest(new { Error = validationError });
+        }
+
+        var exercise = await store.FindForUpdateAsync(id, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseCatalogResult.NotFound(new { Error = "Exercise not found." });
+        }
+
+        if (!exercise.IsActive && exercise.ReviewStatus == "Disabled")
+        {
+            return ExerciseCatalogResult.Conflict(new { Error = "Exercise is already emergency-disabled." });
+        }
+
+        var previousStatus = exercise.ReviewStatus;
+        var updatedAtUtc = DateTime.UtcNow;
+        var incident = request!.IncidentReference.Trim();
+        var reason = request.Reason.Trim();
+
+        exercise.IsActive = false;
+        exercise.ReviewStatus = "Disabled";
+        exercise.UpdatedAtUtc = updatedAtUtc;
+
+        store.AddAudit(new ExerciseReviewAudit
+        {
+            ExerciseId = exercise.Id,
+            PreviousStatus = previousStatus,
+            NewStatus = "Disabled",
+            Action = "EmergencyDisable",
+            ActionSource = "Incident",
+            Comment = $"[{incident}] {reason}",
+            PerformedByUserId = reviewerId,
+            PerformedAtUtc = updatedAtUtc
+        });
+
+        await store.SaveChangesAsync(cancellationToken);
+
+        return ExerciseCatalogResult.Ok(new
+        {
+            exercise.Id,
+            exercise.Code,
+            exercise.Name,
+            exercise.ReviewStatus,
+            exercise.IsActive,
+            IncidentReference = incident,
+            exercise.UpdatedAtUtc
         });
     }
 

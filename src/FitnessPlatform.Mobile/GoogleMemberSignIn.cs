@@ -9,9 +9,12 @@ internal static class GoogleMemberSignIn
 {
     internal static async Task<LoginResponse> SignInAsync()
     {
+        if (RepPathApi.Client.BaseAddress is null)
+            throw new InvalidOperationException("A RepPath API address has not been configured for this build.");
+
         var verifier = Encode(RandomNumberGenerator.GetBytes(32));
         var challenge = Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        var start = await PostAsync<GoogleStartResponse>("start", new GoogleStartRequest("android", challenge));
+        var start = await PostAsync<GoogleStartResponse>("start", new GoogleStartRequest(OperatingSystem.IsIOS() ? "ios" : "android", challenge));
         if (!Uri.TryCreate(start.Url, UriKind.Absolute, out var url) ||
             url.Scheme != Uri.UriSchemeHttps || url.Host != "accounts.google.com")
             throw new InvalidOperationException("Invalid Google sign-in address.");

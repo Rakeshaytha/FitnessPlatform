@@ -4,7 +4,7 @@ public enum WorkoutAnalyticsGrouping { Overall, Plan, Exercise, MuscleGroup, Equ
 
 public enum WorkoutAnalyticsInterval { Day, Week, Month }
 
-public enum WorkoutAnalyticsMetric { Workouts, Sets, Reps, Volume, PeakWeight, ExerciseTime, TrainingDays, ExercisesPerformed, PeakReps }
+public enum WorkoutAnalyticsMetric { Workouts, Sets, Reps, Volume, PeakWeight, ExerciseTime, TrainingDays, ExercisesPerformed, PeakReps, CardioMinutes }
 
 public sealed record WorkoutAnalyticsResponse(
     DateOnly FromDate, DateOnly ToDate, WorkoutAnalyticsInterval Interval,
@@ -31,6 +31,7 @@ public sealed record WorkoutAnalyticsPoint(DateOnly PeriodStart, WorkoutAnalytic
 public sealed record WorkoutAnalyticsTotals(int Workouts, int Sets, long? Reps, decimal? VolumeKg,
     decimal? PeakWeightKg, long? ExerciseSeconds)
 {
+    public long CardioSeconds { get; init; }
     public int TrainingDays { get; init; }
     public int ExercisesPerformed { get; init; }
     public int? PeakReps { get; init; }
@@ -46,6 +47,7 @@ public sealed record WorkoutAnalyticsTotals(int Workouts, int Sets, long? Reps, 
         WorkoutAnalyticsMetric.Volume => VolumeKg,
         WorkoutAnalyticsMetric.PeakWeight => PeakWeightKg,
         WorkoutAnalyticsMetric.ExerciseTime => ExerciseSeconds,
+        WorkoutAnalyticsMetric.CardioMinutes => CardioSeconds / 60m,
         _ => null
     };
 }

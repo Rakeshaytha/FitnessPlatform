@@ -32,7 +32,7 @@ internal static class GoogleLoginEndpoints
 
     private static IResult Start(GoogleStartRequest request, IConfiguration config, IDataProtectionProvider protection, Guid? memberId)
     {
-        if (request.Client is not ("web" or "android") || !ValidKey(request.Challenge))
+        if (request.Client is not ("web" or "android" or "ios") || !ValidKey(request.Challenge))
             return Results.BadRequest();
         if (Settings.Read(config) is not { } settings)
             return Error(503, "Google sign-in has not been configured.");
@@ -55,7 +55,7 @@ internal static class GoogleLoginEndpoints
 
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
-        return Results.Redirect(QueryHelpers.AddQueryString(login.Client == "android" ? AndroidReturn : settings.WebReturn,
+        return Results.Redirect(QueryHelpers.AddQueryString(login.Client is "android" or "ios" ? AndroidReturn : settings.WebReturn,
             new Dictionary<string, string?> { ["googleCode"] = code ?? "", ["googleState"] = state }));
     }
 

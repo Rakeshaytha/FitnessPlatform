@@ -5,7 +5,10 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class PreviousExerciseSet : Label
 {
-    public PreviousExerciseSet(MemberTrainingApi api, Guid exerciseId, MemberAppSettings settings)
+    internal WorkoutExerciseTrendPoint? Latest { get; private set; }
+    internal event Action<WorkoutExerciseTrendPoint>? PreviousLoaded;
+
+    public PreviousExerciseSet(MemberTrainingApi api, Guid exerciseId, MemberAppSettings settings, bool compact = false)
     {
         async void Load(object? sender, EventArgs args)
         {
@@ -14,8 +17,10 @@ internal sealed class PreviousExerciseSet : Label
             {
                 var sets = await api.GetAsync<List<WorkoutExerciseTrendPoint>>(
                     $"{MemberTrainingApi.SessionsPath}/exercises/{exerciseId}/trend");
-                Text = sets.FirstOrDefault() is { } previous
-                    ? $"Last workout · {settings.DescribeSet(previous)} · {previous.Date:d MMM yyyy}"
+                Latest = sets.FirstOrDefault();
+                if (Latest is { } value) PreviousLoaded?.Invoke(value);
+                Text = Latest is { } previous
+                    ? compact ? $"Last · {settings.DescribeSet(previous)}" : $"Last workout · {settings.DescribeSet(previous)} · {previous.Date:d MMM yyyy}"
                     : "First session";
             }
             catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
@@ -24,6 +29,8 @@ internal sealed class PreviousExerciseSet : Label
             }
         }
         FontSize = 13;
+        StyleId = "PreviousExerciseSet";
+        TextColor = KineticLogPage.Cyan;
         Loaded += Load;
     }
 }

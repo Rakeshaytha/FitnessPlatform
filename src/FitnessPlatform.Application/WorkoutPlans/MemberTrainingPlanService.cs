@@ -24,6 +24,13 @@ public sealed class MemberTrainingPlanService(
         return new(MemberPlanReadStatus.Found, await store.SearchAsync(profile.Id, filter, page, size, ct));
     }
 
+    public async Task<MemberPlanReadResult<List<MemberPlanCategory>>> CategoriesAsync(Guid? userId, CancellationToken ct)
+    {
+        var profile = await FindProfileAsync(userId, ct);
+        return profile is null ? MissingProfile<List<MemberPlanCategory>>()
+            : new(MemberPlanReadStatus.Found, await store.GetCategoriesAsync(profile.Id, ct));
+    }
+
     public async Task<MemberPlanReadResult<List<WorkoutPlanDayDetailResponse>>> PreviewAsync(Guid? userId, Guid planId, CancellationToken ct)
     {
         var profile = await FindProfileAsync(userId, ct);
@@ -93,7 +100,7 @@ public sealed class MemberTrainingPlanService(
         string? mealName = schedule is null ? null : "Custom diet plan";
         if (request.MealTemplateId is Guid templateId)
         {
-            if (!string.Equals(profile.PlanningAllergies, "None", StringComparison.OrdinalIgnoreCase) || diet is null)
+            if (MemberPlanningEligibility.RequiresSafetyReview(profile.PlanningAllergies) || diet is null)
                 return new(MemberPlanWriteStatus.Conflict, "Review your allergies and dietary preferences before choosing a suggested meal template.");
             var template = await diets.ResolvePublishedAsync(templateId, diet.DietType, diet.PreferredCuisine, ct);
             if (template is null)
@@ -104,6 +111,7 @@ public sealed class MemberTrainingPlanService(
 
         var plan = new WorkoutPlan
         {
+            CoverPhoto = FitnessPlatform.Contracts.Exercises.PhotoReference.Display(request.CoverPhoto),
             OwnerProfileId = profile.Id,
             Name = request.Name.Trim(),
             Description = request.Description?.Trim() ?? "",
@@ -125,7 +133,7 @@ public sealed class MemberTrainingPlanService(
             {
                 WorkoutPlanId = plan.Id, DayNumber = source.DayNumber,
                 Name = source.Name.Trim(), Description = source.Description?.Trim() ?? "",
-                IsRestDay = source.IsRestDay, EstimatedDurationMinutes = source.EstimatedDurationMinutes
+                IsRestDay = source.IsRestDay, AllowFreestyle = !source.IsRestDay && source.AllowFreestyle, EstimatedDurationMinutes = source.EstimatedDurationMinutes
             };
             day.Exercises = WorkoutPlanDraft.BuildExercises(day.Id, source.Exercises).ToList();
             return day;

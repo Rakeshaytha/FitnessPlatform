@@ -16,6 +16,11 @@ public static class ExerciseEndpoints
             .RequireAuthorization(policy =>
                 policy.RequireRole("Admin"));
 
+        group.MapPut("/{id:guid}/tracking-mode", async (Guid id, ExerciseTrackingModeRequest request,
+            ExerciseCatalogAdminService catalog, CancellationToken cancellationToken) =>
+            (await catalog.SetTrackingModeAsync(id, request.TrackingMode, cancellationToken)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
         group.MapGet("/filter-options", async (ExerciseCatalogAdminService catalog, CancellationToken cancellationToken) =>
             Results.Ok(await catalog.FilterOptionsAsync(cancellationToken)));
 
@@ -30,7 +35,12 @@ public static class ExerciseEndpoints
             SaveExerciseRequest request,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.CreateAsync(request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo) || !PhotoUpload.TryNormalize(request.EndImageUrl, out var endPhoto)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
+            request.EndImageUrl = endPhoto;
+            return (await catalog.CreateAsync(request, cancellationToken)).ToHttpResult();
+        })
         .WithName("CreateExercise");
 
         group.MapPut("/{id:guid}", async (
@@ -38,7 +48,12 @@ public static class ExerciseEndpoints
             SaveExerciseRequest request,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.UpdateAsync(id, request, cancellationToken)).ToHttpResult())
+        {
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo) || !PhotoUpload.TryNormalize(request.EndImageUrl, out var endPhoto)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
+            request.EndImageUrl = endPhoto;
+            return (await catalog.UpdateAsync(id, request, cancellationToken)).ToHttpResult();
+        })
         .WithName("UpdateExercise").AddEndpointFilter<SerializableTransactionFilter>();
 
         group.MapGet("/", async (
@@ -53,9 +68,10 @@ public static class ExerciseEndpoints
             bool? activeOnly,
             int? page,
             int? pageSize,
+            bool? summaryOnly,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.SearchAsync(muscleGroup, exerciseType, uncategorizedOnly, equipment, difficultyLevel, trainingLocation, search, reviewStatus, activeOnly, page, pageSize, cancellationToken)).ToHttpResult())
+            (await catalog.SearchAsync(muscleGroup, exerciseType, uncategorizedOnly, equipment, difficultyLevel, trainingLocation, search, reviewStatus, activeOnly, page, pageSize, cancellationToken, summaryOnly == true)).ToHttpResult())
         .WithName("GetExercises");
 
         group.MapPost("/{id:guid}/submit-review", async (
@@ -70,9 +86,11 @@ public static class ExerciseEndpoints
             Guid id,
             ReviewCommentRequest? request,
             HttpContext httpContext,
+            IConfiguration configuration,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.ApproveAsync(id, request, httpContext.User.FindFirstValue("sub"), cancellationToken)).ToHttpResult())
+            (await catalog.ApproveAsync(id, request, httpContext.User.FindFirstValue("sub"), cancellationToken,
+                configuration.GetValue("Cms:RequireIndependentReviewer", true))).ToHttpResult())
         .WithName("ApproveExercise").AddEndpointFilter<SerializableTransactionFilter>();
 
         group.MapPut("/{id:guid}/{decision:regex(^(reject|request-correction)$)}", async (
@@ -93,6 +111,15 @@ public static class ExerciseEndpoints
             (await catalog.RetireAsync(id, httpContext.User.FindFirstValue("sub"), cancellationToken)).ToHttpResult())
         .WithName("RetireExercise").AddEndpointFilter<SerializableTransactionFilter>();
 
+        group.MapPost("/{id:guid}/emergency-disable", async (
+            Guid id,
+            EmergencyDisableRequest request,
+            HttpContext httpContext,
+            ExerciseCatalogAdminService catalog,
+            CancellationToken cancellationToken) =>
+            (await catalog.EmergencyDisableAsync(id, request, httpContext.User.FindFirstValue("sub"), cancellationToken)).ToHttpResult())
+        .WithName("EmergencyDisableExercise").AddEndpointFilter<SerializableTransactionFilter>();
+
         group.MapPut("/bulk/submit-review", async (
             BulkExerciseReviewRequest request,
             HttpContext httpContext,
@@ -104,9 +131,11 @@ public static class ExerciseEndpoints
         group.MapPut("/bulk/approve", async (
             BulkExerciseReviewRequest request,
             HttpContext httpContext,
+            IConfiguration configuration,
             ExerciseCatalogAdminService catalog,
             CancellationToken cancellationToken) =>
-            (await catalog.BulkApproveAsync(request, httpContext.User.FindFirstValue("sub"), cancellationToken)).ToHttpResult())
+            (await catalog.BulkApproveAsync(request, httpContext.User.FindFirstValue("sub"), cancellationToken,
+                configuration.GetValue("Cms:RequireIndependentReviewer", true))).ToHttpResult())
         .WithName("BulkApproveExercises").AddEndpointFilter<SerializableTransactionFilter>();
 
         group.MapGet("/{id:guid}/audit-history", async (

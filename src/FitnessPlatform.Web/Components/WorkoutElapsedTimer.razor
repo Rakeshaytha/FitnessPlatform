@@ -1,0 +1,115 @@
+@implements IDisposable
+@using System.Diagnostics
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+
+<div class="workout-rest-countdown">
+    @if (ExerciseClock is { } clock && EndedAtUtc is null)
+    {
+        var action = clock.IsPaused ? "Resume" : "Pause";
+        <div class="exercise-clock">
+            <div><span>@Label</span><strong>@DisplayTime</strong></div>
+            <button type="button" class="btn btn-outline-secondary" aria-label="@($"{action} exercise timer")" disabled="@Disabled" @onclick="Toggle">
+                <span aria-hidden="true">@(clock.IsPaused ? "▶" : "Ⅱ")</span> @action
+            </button>
+        </div>
+    }
+    else
+    {
+        <strong>@Label · @DisplayTime</strong>
+    }
+    @if (ExerciseClock is null && StartedAtUtc is null)
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="Toggle">
+            @(stopwatch.IsRunning ? "Pause" : stopwatch.Elapsed == TimeSpan.Zero ? "Start" : "Resume")
+        </button>
+        @if (stopwatch.Elapsed > TimeSpan.Zero)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="Reset">Reset</button>
+        }
+        @if (UseTime.HasDelegate && ElapsedSeconds > 0)
+        {
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@Disabled" @onclick="ApplyAsync">Use time</button>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public MemberAppSettings Settings { get; set; } = new();
+    [Parameter] public ExerciseElapsedClock? ExerciseClock { get; set; }
+    [Parameter] public EventCallback OnExerciseToggle { get; set; }
+    [Parameter] public DateTime? StartedAtUtc { get; set; }
+    [Parameter] public DateTime? EndedAtUtc { get; set; }
+    [Parameter] public int ExcludedSeconds { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool ShowTenths { get; set; }
+    [Parameter] public EventCallback<int> UseTime { get; set; }
+
+    private readonly Stopwatch stopwatch = new();
+    private readonly CancellationTokenSource disposed = new();
+    private bool ticking;
+    private bool IsRunning => ExerciseClock is { } clock
+        ? !clock.IsPaused && !EndedAtUtc.HasValue
+        : StartedAtUtc.HasValue ? !EndedAtUtc.HasValue : stopwatch.IsRunning;
+    private string DisplayTime => ShowTenths
+        ? $"{Math.Floor(stopwatch.Elapsed.TotalMilliseconds / 100) / 10:0.0} s"
+        : Settings.FormatTimer(ElapsedSeconds);
+    private int ElapsedSeconds => ExerciseClock?.ElapsedSeconds(DateTime.UtcNow, EndedAtUtc) ??
+        (StartedAtUtc is { } start
+            ? (int)Math.Max(0, ((EndedAtUtc ?? DateTime.UtcNow) - start).TotalSeconds - ExcludedSeconds)
+            : (int)Math.Min(86400, stopwatch.Elapsed.TotalSeconds));
+
+    protected override void OnParametersSet()
+    {
+        if (Disabled) stopwatch.Stop();
+        StartTicks();
+    }
+
+    private async Task Toggle()
+    {
+        if (ExerciseClock is { } clock)
+        {
+            clock.Toggle(DateTime.UtcNow);
+            await OnExerciseToggle.InvokeAsync();
+        }
+        else if (stopwatch.IsRunning) stopwatch.Stop();
+        else stopwatch.Start();
+        StartTicks();
+    }
+
+    private void Reset() => stopwatch.Reset();
+
+    private Task ApplyAsync()
+    {
+        stopwatch.Stop();
+        return UseTime.InvokeAsync(ElapsedSeconds);
+    }
+
+    private void StartTicks()
+    {
+        if (IsRunning && !ticking)
+        {
+            ticking = true;
+            _ = TickAsync(disposed.Token);
+        }
+    }
+
+    private async Task TickAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(ShowTenths ? 100 : 1000));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken) && IsRunning)
+                StateHasChanged();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        finally { ticking = false; }
+    }
+
+    public void Dispose()
+    {
+        disposed.Cancel();
+        disposed.Dispose();
+    }
+}

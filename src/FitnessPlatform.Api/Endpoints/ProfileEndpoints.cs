@@ -36,6 +36,8 @@ public static class ProfileEndpoints
             }
 
 
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
             if (!string.IsNullOrWhiteSpace(request.ImageUrl) && NormalizeImageUrl(request.ImageUrl) is null)
             {
                 return Results.BadRequest(new { Error = "Enter an HTTPS profile image URL up to 1000 characters." });
@@ -204,6 +206,8 @@ public static class ProfileEndpoints
                 return Results.Forbid();
             }
 
+            if (!PhotoUpload.TryNormalize(request.ImageUrl, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+            request.ImageUrl = photo;
             if (!string.IsNullOrWhiteSpace(request.ImageUrl) && NormalizeImageUrl(request.ImageUrl) is null)
             {
                 return Results.BadRequest(new { Error = "Enter an HTTPS profile image URL up to 1000 characters." });
@@ -306,13 +310,10 @@ public static class ProfileEndpoints
             WeightKg = profile.WeightKg,
             ImageUrl = profile.ImageUrl,
             CountryCode = profile.CountryCode,
+            HasActivePlusMembership = profile.HasActivePlusMembership,
             CreatedAtUtc = profile.CreatedAtUtc
         };
     }
 
-    private static string? NormalizeImageUrl(string? value) =>
-        value?.Trim() is { Length: > 0 and <= 1000 } url &&
-        Uri.TryCreate(url, UriKind.Absolute, out var image) && image.Scheme == Uri.UriSchemeHttps
-            ? url
-            : null;
+    private static string? NormalizeImageUrl(string? value) => FitnessPlatform.Contracts.Exercises.PhotoReference.Display(value?.Trim());
 }

@@ -11,35 +11,62 @@ internal sealed class MemberProfilePage : MemberContentPage
     private readonly DatePicker birth = new() { Date = null, MaximumDate = DateTime.Today };
     private readonly Entry country = new() { Placeholder = "Country code (e.g. AE)", MaxLength = 2 };
     private readonly Entry height = new() { Placeholder = "Height (cm)", Keyboard = Keyboard.Numeric };
-    private readonly Entry weight = new() { Placeholder = "Weight (kg)", Keyboard = Keyboard.Numeric };
-    private readonly Entry image = new() { Placeholder = "HTTPS profile image URL (optional)", Keyboard = Keyboard.Url };
+    private readonly Entry weight = new() { Keyboard = Keyboard.Numeric };
+    private readonly MemberPhotoPicker image = new("Profile photo");
     private readonly Button save;
     private readonly Border memberEditor;
     private readonly Label memberName = Heading("Member information", 22);
+    private readonly Label membershipLabel = new() { FontSize = 12, FontAttributes = FontAttributes.Bold };
+    private readonly Border membershipBadge = new()
+    {
+        HorizontalOptions = LayoutOptions.Start,
+        Padding = new Thickness(9, 4),
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 }
+    };
     private readonly Label initials = Heading("◎", 22);
     private readonly Image avatar = new() { WidthRequest = 56, HeightRequest = 56, Aspect = Aspect.AspectFill, IsVisible = false };
+    private MemberAppSettings memberSettings = new();
     private UserProfileResponse? profile;
     private bool loaded;
 
-    public MemberProfilePage(MemberTrainingApi api) : base("My profile")
+    public MemberProfilePage(MemberTrainingApi api, Func<Task> refreshTabAvatars) : base("My profile")
     {
         this.api = api;
-        var settings = new ToolbarItem { Text = "Settings", IconImageSource = WorkoutIcon.Image("⚙", primary: true) };
-        settings.Clicked += async (_, _) => await Navigation.PushAsync(new MemberAppSettingsPage(api));
-        ToolbarItems.Add(settings);
+        var back = WorkoutIcon.Create("←", "Back to previous screen", async () =>
+        {
+            await Navigation.PopModalAsync();
+            await refreshTabAvatars();
+        });
+        back.BackgroundColor = Colors.Transparent;
+        var title = Heading("My profile", 19);
+        title.VerticalOptions = LayoutOptions.Center;
+        NavigationPage.SetTitleView(this, new HorizontalStackLayout { Spacing = 8, Children = { back, title } });
         save = Action("Save profile", SaveAsync);
         save.IsEnabled = false;
         memberEditor = Card(Heading("Member information"), first, last, Text("Date of birth"), birth, country, height, weight, image, save);
         memberEditor.IsVisible = false;
-        var identity = new VerticalStackLayout
+        Body.Children.RemoveAt(0);
+        var avatarContent = new Grid { WidthRequest = 56, HeightRequest = 56, Children = { avatar, initials } };
+        var avatarRing = new Border
         {
-            Spacing = 5,
-            Children = { avatar, initials, memberName }
+            WidthRequest = 60, HeightRequest = 60, Padding = 0,
+            BackgroundColor = KineticLogPage.Raised, Stroke = new SolidColorBrush(KineticLogPage.Lime), StrokeThickness = 2,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 30 },
+            Content = avatarContent
         };
-        initials.TextColor = Color.FromArgb("#A4402A");
-        initials.BackgroundColor = Color.FromArgb("#F8ECE3");
-        initials.Padding = new Thickness(12, 6);
-        initials.HorizontalOptions = LayoutOptions.Start;
+        avatar.Clip = new Microsoft.Maui.Controls.Shapes.EllipseGeometry(new Point(28, 28), 28, 28);
+        initials.TextColor = KineticLogPage.Lime;
+        initials.HorizontalTextAlignment = TextAlignment.Center;
+        initials.VerticalTextAlignment = TextAlignment.Center;
+        var identity = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
+        memberName.VerticalOptions = LayoutOptions.Center;
+        identity.Add(avatarRing, 0);
+        membershipBadge.Content = membershipLabel;
+        ShowMembership(hasActivePlusMembership: false);
+        identity.Add(new VerticalStackLayout
+        {
+            Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { memberName, membershipBadge }
+        }, 1);
         Body.Add(Card(WorkoutIcon.Header(identity, WorkoutIcon.Create("✎", "Edit member information", () =>
         {
             memberEditor.IsVisible = !memberEditor.IsVisible;
@@ -48,23 +75,39 @@ internal sealed class MemberProfilePage : MemberContentPage
             WorkoutIcon.Create("↻", "Reload profile", LoadAsync))));
         Body.Add(memberEditor);
         Body.Add(Card(ExerciseSection.Band("Training progress", "↗", progress: true),
-            IconRow(
-                ("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api))))));
+            api.HasActivePlusMembership
+                ? MemberNavigationTile.Create("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api)))
+                : RepPathPlusPage.LockedButton(Navigation, "personal records", "Personal records · Plus")));
         Body.Add(Card(Heading("Member preferences"),
             IconRow(
                 ("☷", "Fitness and diet", OpenPreferencesAsync),
                 ("＋", "Allergies and injuries", () => Navigation.PushAsync(new PlanningIntakePage(api))),
                 ("⌖", "Nearby gyms", () => Navigation.PushAsync(new NearbyGymsPage(api))))));
+        Body.Add(MemberNavigationTile.Create("↔", "Connected workouts", () => Navigation.PushAsync(new ConnectedWorkoutsPage(api))));
         Body.Add(Card(Heading("Coaching and nutrition"),
             IconRow(
                 ("◎", "Trainers", () => Navigation.PushAsync(new TrainerDirectoryPage(api))),
                 ("▤", "Nutrition", () => Navigation.PushAsync(new MemberNutritionPage(api))))));
-        Body.Add(TextAction("Sign out", () =>
+        var signOut = TextAction("Sign out", async () =>
         {
-            SecureStorage.Default.Remove(MainPage.MemberTokenKey);
-            Window.Page = new MainPage();
-            return Task.CompletedTask;
-        }));
+            if (await api.HasPendingOfflineWorkAsync() &&
+                !await DisplayAlertAsync("Unsynced workout changes",
+                    "You have queued offline workout changes on this device. Signing out will remove local offline data.",
+                    "Sign out and remove", "Cancel"))
+                return;
+            await api.ClearLocalOfflineDataAsync();
+            MainPage.ClearMemberSession();
+            var window = Window;
+            await Navigation.PopModalAsync(animated: false);
+            if (window is not null) window.Page = new MainPage();
+        });
+        var danger = Color.FromArgb("#EF4444");
+        signOut.BorderColor = danger;
+        signOut.BorderWidth = 1;
+        signOut.CornerRadius = 16;
+        signOut.BackgroundColor = Color.FromArgb("#21161B");
+        signOut.TextColor = danger;
+        Body.Add(signOut);
         AddResults();
     }
 
@@ -87,10 +130,19 @@ internal sealed class MemberProfilePage : MemberContentPage
         return row;
     }
 
+    private void ShowMembership(bool hasActivePlusMembership)
+    {
+        membershipLabel.Text = hasActivePlusMembership ? "Plus" : "Free";
+        membershipLabel.TextColor = hasActivePlusMembership ? KineticLogPage.Lime : KineticLogPage.Ink;
+        membershipBadge.BackgroundColor = Color.FromArgb(hasActivePlusMembership ? "#273720" : "#242D3A");
+        membershipBadge.Stroke = new SolidColorBrush(Color.FromArgb(hasActivePlusMembership ? "#607E32" : "#465367"));
+        SemanticProperties.SetDescription(membershipLabel, hasActivePlusMembership ? "RepPath Plus membership" : "Free membership");
+    }
+
     private void ShowAvatar(string? imageUrl)
     {
-        var photo = Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
-        avatar.Source = photo is null ? null : ImageSource.FromUri(photo);
+        var photo = MemberPhotoPicker.PhotoSource(imageUrl);
+        avatar.Source = photo;
         avatar.IsVisible = photo is not null;
         initials.IsVisible = photo is null;
     }
@@ -100,6 +152,18 @@ internal sealed class MemberProfilePage : MemberContentPage
         base.OnAppearing();
         if (!loaded)
             await LoadAsync();
+        else
+            await RefreshWeightUnitAsync();
+    }
+
+    private async Task RefreshWeightUnitAsync()
+    {
+        var latest = await api.ReadSettingsAsync();
+        if (latest.UsePounds != memberSettings.UsePounds && decimal.TryParse(weight.Text, out var current))
+            weight.Text = latest.DisplayWeight(memberSettings.WeightInKg(current)).ToString();
+        memberSettings = latest;
+        weight.Placeholder = $"Weight ({memberSettings.WeightUnit})";
+        SemanticProperties.SetDescription(weight, weight.Placeholder);
     }
 
     private Task LoadAsync() => RunAsync(async () =>
@@ -107,6 +171,7 @@ internal sealed class MemberProfilePage : MemberContentPage
         Results.Children.Clear();
         try
         {
+            await RefreshWeightUnitAsync();
             profile = await api.GetAsync<UserProfileResponse>("api/profiles/me");
             memberName.Text = $"{profile.FirstName} {profile.LastName}".Trim();
             initials.Text = $"{profile.FirstName.FirstOrDefault()}{profile.LastName.FirstOrDefault()}".Replace("\0", "").ToUpperInvariant();
@@ -115,9 +180,11 @@ internal sealed class MemberProfilePage : MemberContentPage
             birth.Date = profile.DateOfBirth?.ToDateTime(TimeOnly.MinValue);
             country.Text = profile.CountryCode;
             height.Text = profile.HeightCm?.ToString();
-            weight.Text = profile.WeightKg?.ToString();
-            image.Text = profile.ImageUrl;
+            weight.Text = profile.WeightKg is decimal kg ? memberSettings.DisplayWeight(kg).ToString() : null;
+            image.Value = profile.ImageUrl;
             ShowAvatar(profile.ImageUrl);
+            api.HasActivePlusMembership = profile.HasActivePlusMembership;
+            ShowMembership(profile.HasActivePlusMembership);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -144,16 +211,21 @@ internal sealed class MemberProfilePage : MemberContentPage
         Results.Children.Clear();
         var countryCode = country.Text?.Trim().ToUpperInvariant() ?? "";
         if (string.IsNullOrWhiteSpace(first.Text) || string.IsNullOrWhiteSpace(last.Text) ||
-            countryCode.Length != 2 || !decimal.TryParse(height.Text, out var cm) || !decimal.TryParse(weight.Text, out var kg))
+            countryCode.Length != 2)
         {
-            Results.Add(Text("Enter your name, two-letter country code, height and weight."));
+            Results.Add(Text("Enter your name and two-letter country code."));
+            return;
+        }
+        if (!TryReadMeasurement(height.Text, out var cm) || !TryReadMeasurement(weight.Text, out var displayedWeight))
+        {
+            Results.Add(Text("Enter numeric values for height and weight, or leave them blank."));
             return;
         }
         var input = new CreateUserProfileRequest
         {
             FirstName = first.Text.Trim(), LastName = last.Text.Trim(), CountryCode = countryCode,
             DateOfBirth = birth.Date is DateTime date ? DateOnly.FromDateTime(date) : null,
-            HeightCm = cm, WeightKg = kg, ImageUrl = image.Text?.Trim()
+            HeightCm = cm, WeightKg = displayedWeight is decimal value ? memberSettings.WeightInKg(value) : null, ImageUrl = image.Value?.Trim()
         };
         if (profile is null)
             profile = await api.PostAsync<UserProfileResponse>("api/profiles/", input);
@@ -170,6 +242,17 @@ internal sealed class MemberProfilePage : MemberContentPage
         ShowAvatar(input.ImageUrl);
         Results.Add(Text("Profile saved."));
     }, "Could not save your profile. Check the details and try again.");
+
+    private static bool TryReadMeasurement(string? text, out decimal? measurement)
+    {
+        measurement = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        if (!decimal.TryParse(text, out var value))
+            return false;
+        measurement = value;
+        return true;
+    }
 }
 
 internal sealed class PlanningIntakePage : MemberContentPage
@@ -202,7 +285,7 @@ internal sealed class PlanningIntakePage : MemberContentPage
 
     private Task LoadAsync() => RunAsync(async () =>
     {
-        var intake = await api.GetAsync<MemberPlanningIntake>("api/member/planning-intake/");
+        var intake = await api.ReadPlanningIntakeAsync();
         allergies.Text = intake.Allergies;
         injuries.Text = intake.Injuries;
         loaded = true;
@@ -211,10 +294,10 @@ internal sealed class PlanningIntakePage : MemberContentPage
 
     private Task SaveAsync() => RunAsync(async () =>
     {
-        await api.PutAsync("api/member/planning-intake/?preserveGym=true",
-            new MemberPlanningIntake(allergies.Text, injuries.Text, null));
+        var synced = await api.SavePlanningIntakeAsync(new MemberPlanningIntake(allergies.Text, injuries.Text, null));
         Results.Children.Clear();
-        Results.Add(Text("Planning information saved."));
+        Results.Add(Text(synced ? "Planning information saved." :
+            "Planning is paused until your safety information syncs. Try again when connected."));
     }, "Could not save planning information. Try again.");
 }
 

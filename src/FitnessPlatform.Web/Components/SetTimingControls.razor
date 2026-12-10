@@ -1,0 +1,164 @@
+@implements IDisposable
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject IJSRuntime Js
+
+@if (Remaining > 0)
+{
+    <section class="set-timer-panel set-rest-panel" aria-label="Rest timer">
+        @if (!string.IsNullOrWhiteSpace(Confirmation))
+        {
+            <div class="set-rest-confirmation">
+                <span role="status">@Confirmation</span>
+                @if (OnUndo.HasDelegate)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="OnUndo">Undo</button>
+                }
+            </div>
+        }
+        <div class="set-rest-ring" style="@RingStyle">
+            <div><span>Rest</span><strong>@Settings.FormatTimer(Remaining)</strong></div>
+        </div>
+        <div class="set-timer-actions">
+            <button type="button" class="btn btn-outline-secondary" @onclick="OnExtend">+15 sec</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="Skip">Skip</button>
+        </div>
+    </section>
+}
+else
+{
+    @if (ready && !readyDismissed && !Timing.HasStarted)
+    {
+        <div class="set-ready-popup">
+            <div class="set-ready-banner">
+                @if (!string.IsNullOrWhiteSpace(Confirmation))
+                {
+                    <span>@Confirmation</span>
+                }
+                <strong role="status">@ReadyLabel</strong>
+                <button type="button" class="btn btn-primary" @onclick="() => readyDismissed = true">Dismiss</button>
+            </div>
+        </div>
+    }
+    @if (ShowSet)
+    {
+        <section class="set-timer-panel set-timer-active" aria-label="Set timer">
+            <div class="set-timer-readout"><span>Set time</span><strong>@TimerText</strong></div>
+            <div class="set-timer-actions">
+                <button type="button" class="btn @(!Timing.HasStarted ? "btn-primary" : "btn-outline-secondary")"
+                        disabled="@Timing.IsExercisePaused" @onclick="Toggle">
+                    @(!Timing.HasStarted ? "Start set" : Timing.IsRunning ? "Pause set timer" : "Resume set timer")
+                </button>
+                @if (Timing.HasStarted && !Timing.IsExercisePaused)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Timing.Reset">Reset timer</button>
+                }
+                @if (OnUseTime is not null)
+                {
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(Timing.ElapsedSeconds is null)"
+                            @onclick="UseTime">Use time</button>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public SetTiming Timing { get; set; } = default!;
+    [Parameter, EditorRequired] public MemberAppSettings Settings { get; set; } = default!;
+    [Parameter] public DateTimeOffset? RestUntil { get; set; }
+    [Parameter] public bool ExercisePaused { get; set; }
+    [Parameter] public int RestSeconds { get; set; }
+    [Parameter] public string ReadyLabel { get; set; } = "Ready for the next set";
+    [Parameter] public EventCallback OnExtend { get; set; }
+    [Parameter] public string? Confirmation { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
+    [Parameter] public EventCallback OnSkip { get; set; }
+    [Parameter] public Action<int>? OnUseTime { get; set; }
+    [Parameter] public EventCallback DurationChanged { get; set; }
+
+    private readonly CancellationTokenSource disposed = new();
+    private bool ticking, ready, readyDismissed;
+    private DateTimeOffset? lastDeadline;
+    private int Remaining => RestUntil is { } deadline
+        ? Math.Max(0, (int)Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds)) : 0;
+    [Parameter] public bool RestOnly { get; set; }
+    private bool ShowSet => !RestOnly && (Settings.ShowsTimer(WorkoutTimerLevels.Set) || Settings.ShowsTimer(WorkoutTimerLevels.Rep));
+    private string RingStyle => FormattableString.Invariant($"--rest-progress: {Math.Clamp(100d * Remaining / Math.Max(1, RestSeconds), 0, 100)}%");
+    private string TimerText => Timing.IsExercisePaused ? "Exercise paused"
+        : Settings.ShowsTimer(WorkoutTimerLevels.Rep) ? Settings.FormatTimerWithTenths(Timing.Elapsed.TotalSeconds)
+        : Settings.FormatTimer(Timing.ElapsedSeconds ?? 0);
+
+    protected override void OnParametersSet()
+    {
+        Timing.SetExercisePaused(ExercisePaused);
+        if (lastDeadline != RestUntil)
+        {
+            lastDeadline = RestUntil;
+            if (RestUntil is not null)
+            {
+                ready = Remaining == 0;
+                readyDismissed = false;
+            }
+        }
+        StartRefresh();
+    }
+
+    private async Task Skip()
+    {
+        ready = true;
+        readyDismissed = false;
+        await OnSkip.InvokeAsync();
+    }
+
+    private void Toggle()
+    {
+        ready = false;
+        Timing.Toggle();
+        StartRefresh();
+    }
+
+    private async Task UseTime()
+    {
+        if (Timing.ElapsedSeconds is int seconds)
+        {
+            OnUseTime?.Invoke(seconds);
+            await DurationChanged.InvokeAsync();
+        }
+    }
+
+    private void StartRefresh()
+    {
+        if (!ticking && (Remaining > 0 || (ShowSet && Timing.IsRunning)))
+            _ = RefreshAsync(disposed.Token);
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        ticking = true;
+        using var clock = new PeriodicTimer(TimeSpan.FromMilliseconds(Settings.ShowsTimer(WorkoutTimerLevels.Rep) ? 100 : 250));
+        try
+        {
+            while (await clock.WaitForNextTickAsync(token))
+            {
+                if (RestUntil is not null && Remaining == 0 && !ready && !Timing.HasStarted)
+                {
+                    ready = true;
+                    StateHasChanged();
+                    await WorkoutHaptics.PulseAsync(Js, restFinished: true);
+                }
+                StateHasChanged();
+                if (Remaining == 0 && !Timing.IsRunning) return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { ticking = false; }
+    }
+
+    public void Dispose()
+    {
+        Timing.Stop();
+        disposed.Cancel();
+        disposed.Dispose();
+    }
+}

@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Infrastructure.Persistence;
+using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,7 +19,7 @@ public class DatabaseIsolationTests
         var databaseName = db.Database.GetDbConnection().Database;
 
         Assert.Equal(
-            "FitnessPlatformIntegrationTestsDb",
+            FitnessPlatformWebApplicationFactory.TestDatabaseName,
             databaseName);
     }
 }

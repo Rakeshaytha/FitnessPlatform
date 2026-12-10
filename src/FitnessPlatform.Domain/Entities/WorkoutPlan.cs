@@ -2,6 +2,7 @@ namespace FitnessPlatform.Domain.Entities;
 
 public class WorkoutPlan
 {
+    public string? CoverPhoto { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public string Name { get; set; } = string.Empty;

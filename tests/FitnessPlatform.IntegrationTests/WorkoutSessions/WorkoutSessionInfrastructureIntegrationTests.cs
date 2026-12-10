@@ -1,4 +1,4 @@
-﻿using FitnessPlatform.Infrastructure.Persistence;
+using FitnessPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -122,7 +122,7 @@ public sealed class WorkoutSessionInfrastructureIntegrationTests
             timeProvider.GetUtcNow());
 
         Assert.Equal(
-            "FitnessPlatformIntegrationTestsDb",
+            FitnessPlatformWebApplicationFactory.TestDatabaseName,
             connection.Database);
 
         Assert.True(db.Database.IsSqlServer());
@@ -156,7 +156,7 @@ public sealed class WorkoutSessionInfrastructureIntegrationTests
         Assert.True(db.Database.IsSqlServer());
 
         Assert.Equal(
-            "FitnessPlatformIntegrationTestsDb",
+            FitnessPlatformWebApplicationFactory.TestDatabaseName,
             connection.Database);
 
         Assert.Contains(

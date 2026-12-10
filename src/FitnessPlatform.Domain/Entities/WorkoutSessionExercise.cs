@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -16,6 +16,8 @@ public class WorkoutSessionExercise
 
     // Original workout plan exercise reference
     public Guid? WorkoutPlanExerciseId { get; set; }
+    public Guid? ImportedWorkoutId { get; set; }
+    public string? ImportedHealthSource { get; set; }
 
     // Exercise master reference
     public Guid ExerciseId { get; set; }

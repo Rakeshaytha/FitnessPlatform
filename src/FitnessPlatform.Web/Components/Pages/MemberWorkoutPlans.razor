@@ -2,9 +2,10 @@
 @using System.Net
 @using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments
 @using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutPlans
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout Plans | RepPath Beta 3.0</PageTitle>
+<PageTitle>Workout Plans | RepPath Beta 4.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Workout plans</h1>
     <MemberSectionNav Current="plans" />
@@ -39,6 +40,7 @@
         }
         @if (active is { } plan)
         {
+            <OfflinePlanControls Plan="plan" />
             <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
@@ -73,16 +75,17 @@
                         <summary>Day @day.DayNumber · @day.Name</summary>
                         <p>@day.Description</p>
                         @if (day.IsRestDay) { <p>Rest day</p> }
-                        @if (day.EstimatedDurationMinutes is int minutes) { <p>Estimated time: @minutes min</p> }
+                        @if (day.EstimatedDurationMinutes is int minutes) { <p>Estimated time: @settings.FormatTimer(minutes * 60)</p> }
                         @if (!day.IsRestDay)
                         {
                             <ul>
                                 @foreach (var exercise in day.Exercises)
                                 {
                                     <li @key="exercise.Id">
-                                        <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @exercise.RestSeconds s rest
-                                        @if (exercise.DurationSeconds is int seconds) { <span> · @seconds s</span> }
+                                        <strong>@exercise.ExerciseName</strong> · @exercise.Sets sets · @exercise.Reps reps · @settings.FormatTimer(exercise.RestSeconds) rest
+                                        @if (exercise.DurationSeconds is int seconds) { <span> · @settings.FormatTimer(seconds)</span> }
                                         @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
+                                        <ExpandableExerciseGallery ExerciseId="exercise.ExerciseId" />
                                     </li>
                                 }
                             </ul>
@@ -99,7 +102,7 @@
         @if (trainingPlans.Count == 0) { <p>Choose a template or create a custom plan to get started.</p> }
         @foreach (var saved in trainingPlans)
         {
-            <article class="catalog-card member-panel catalog-row" @key="saved.AssignmentId">
+            <article class="catalog-card member-panel catalog-row" @key="(saved.AssignmentId, false)">
                 <div class="member-saved-plan">
                     @if (ExerciseMediaGuide.MediaUrl(saved.ThumbnailUrl) is { } thumbnail)
                     {
@@ -123,36 +126,49 @@
         @if (!assignments.Assignments.Any(item => item.Status != "Saved")) { <p>No previous assignments.</p> }
         @foreach (var assignment in assignments.Assignments.Where(item => item.Status != "Saved"))
         {
-            <article class="catalog-card member-panel member-plan-history" @key="assignment.Id">
+            <article class="catalog-card member-panel member-plan-history" @key="(assignment.Id, true)">
                 <h3>@assignment.WorkoutPlanName</h3>
                 <p class="catalog-meta">@assignment.Status · Version @assignment.VersionNumber · Starts @assignment.StartDate.ToString("d MMM yyyy")</p>
                 @if (assignment.EndDate is DateOnly end) { <p class="catalog-meta">Ends @end.ToString("d MMM yyyy")</p> }
             </article>
         }
         }
-        else if (Mode is "custom" or "templates" || TemplateSearch is not null)
+        else if (Mode is "custom" or "templates" || TemplateSearch is not null || Venue is not null || WorkoutType is not null)
         {
             <a class="btn btn-outline-primary mb-3" href="workout/plans">← Back to Discover</a>
-            <MemberPlanBuilder @key="(Mode, TemplateSearch, Venue)" StartCustom="@(Mode == "custom")"
-                               InitialSearch="TemplateSearch" InitialLocation="Venue" PlanChanged="LoadAsync" />
+            <MemberPlanBuilder @key="(Mode, TemplateSearch, Venue, WorkoutType)" StartCustom="@(Mode == "custom")"
+                               InitialSearch="@TemplateSearch" InitialLocation="@Venue" InitialWorkoutType="@WorkoutType" PlanChanged="LoadAsync" />
         }
         else
         {
-            <h2>Popular plans</h2>
-            <div class="member-browse-grid">
-                @foreach (var item in PopularPlans)
-                {
-                    <a class="member-browse-tile" href="@item.Url" @key="item.Name">
-                        <img src="@($"https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/{item.Photo}/0.jpg")" alt="" loading="lazy" />
-                        <span>@item.Name</span>
-                    </a>
-                }
-            </div>
+            <h2 id="discover-title">Popular plans</h2>
+            <p class="catalog-meta">Choose your training style</p>
+            @if (categories.Count == 0)
+            {
+                <p role="status">No published plans are available yet.</p>
+            }
+            else
+            {
+                <div class="discover-plans" aria-labelledby="discover-title">
+                    @foreach (var category in categories)
+                    {
+                        var featured = ReferenceEquals(category, categories[0]);
+                        var style = CategoryStyle(category.Name);
+                        <a class="discover-card @(featured ? "discover-featured" : "")" href="@CategoryLink(category)" @key="(category.Name, category.TrainingLocation, category.WorkoutType)">
+                            <img src="@($"discover/discover_{style.Asset}.png")" alt="" loading="@(featured ? "eager" : "lazy")" />
+                            <span class="discover-copy">
+                                <strong>@category.Name</strong>
+                                <span class="discover-count">@category.PlanCount @(category.PlanCount == 1 ? "plan" : "plans")</span>
+                                @if (style.Description is not null) { <small>@style.Description</small> }
+                            </span>
+                            <span class="discover-arrow" aria-hidden="true">›</span>
+                        </a>
+                    }
+                </div>
+            }
             <a class="btn btn-outline-primary mb-4" href="workout/plans?mode=templates">Browse all approved templates</a>
             <h2>Custom workout plan</h2>
             <a class="member-browse-tile member-action-tile" href="workout/plans?mode=custom"><span aria-hidden="true">＋</span> Build your own plan</a>
-            <h2>Professional assistance</h2>
-            <a class="member-browse-tile member-action-tile" href="trainers"><span aria-hidden="true">◎</span> Get professional assistance</a>
         }
     }
     else
@@ -166,15 +182,28 @@
     [SupplyParameterFromQuery(Name = "search")] public string? TemplateSearch { get; set; }
 
     [SupplyParameterFromQuery] public string? Venue { get; set; }
-    private static readonly (string Name, string Photo, string Url)[] PopularPlans =
-    [
-        ("Home training", "Dumbbell_Floor_Press", "workout/plans?mode=templates&venue=Home"),
-        ("Gym training", "Dumbbell_Bench_Press", "workout/plans?mode=templates&venue=Gym"),
-        ("Endurance", "Mountain_Climbers", "workout/plans?mode=templates&search=Endurance"),
-        ("Powerlifting", "Barbell_Squat", "workout/plans?mode=templates&search=Powerlifting")
-    ];
+    [SupplyParameterFromQuery] public string? WorkoutType { get; set; }
+    private List<MemberPlanCategory> categories = [];
 
+    private static string CategoryLink(MemberPlanCategory category) =>
+        "workout/plans?mode=templates" +
+        (category.TrainingLocation is { } venue ? $"&venue={Uri.EscapeDataString(venue)}" : "") +
+        (category.WorkoutType is { } type ? $"&workoutType={Uri.EscapeDataString(type)}" : "");
+
+    private static (int Order, string Asset, string? Description) CategoryStyle(string name) => name.Trim().ToLowerInvariant() switch
+    {
+        "home training" => (0, "home", "Bodyweight & bands"),
+        "gym training" => (1, "gym", "Machines & free weights"),
+        "endurance" or "endurance training" => (2, "endurance", "Conditioning"),
+        "powerlifting" => (3, "powerlifting", "Barbell lifts"),
+        "outdoor training" or "outdoors training" => (4, "outdoor", "Trail & outdoor"),
+        "cardio" => (5, "cardio", "Aerobic training"),
+        "mobility & rehab" => (6, "mobility", "Stretch & recovery"),
+        "strength" or "strength & hypertrophy" => (7, "strength", "Strength training"),
+        _ => (8, "strength", null)
+    };
     private bool ready, signedIn, busy, missingProfile;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
     private string? error;
     private MemberWorkoutPlanHistoryResponse? history;
     private MemberWorkoutPlanDetailResponse? active;
@@ -198,6 +227,7 @@
             signedIn = await Api.RestoreAsync();
             if (!signedIn) return;
 
+            settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
             var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me", allowMissing: true);
             missingProfile = profile is null;
             if (missingProfile) return;
@@ -207,7 +237,10 @@
                 "api/member/workout-plans/active/details", allowMissing: true);
             var saved = Api.SendAsync<List<FitnessPlatform.Contracts.WorkoutPlans.MemberTrainingPlan>>(
                 HttpMethod.Get, "api/member/workout-plans/training");
-            await Task.WhenAll(past, current, saved);
+            var catalog = Api.SendAsync<List<MemberPlanCategory>>(HttpMethod.Get, "api/member/workout-plans/categories");
+            await Task.WhenAll(past, current, saved, catalog);
+            categories = (await catalog ?? []).OrderBy(category => CategoryStyle(category.Name).Order)
+                .ThenBy(category => category.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             trainingPlans = await saved ?? [];
             history = await past;
             active = await current;

@@ -99,6 +99,22 @@ builder.Services
     .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (!Guid.TryParse(context.Principal?.FindFirst("sub")?.Value, out var userId))
+                {
+                    context.Fail("Invalid account.");
+                    return;
+                }
+
+                var database = context.HttpContext.RequestServices.GetRequiredService<FitnessPlatformDbContext>();
+                if (!await database.Users.AsNoTracking().AnyAsync(user => user.Id == userId && user.IsActive,
+                        context.HttpContext.RequestAborted))
+                    context.Fail("Account unavailable.");
+            }
+        };
 
         options.TokenValidationParameters =
             new TokenValidationParameters
@@ -132,14 +148,23 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(WorkoutAiEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(5) }));
     options.AddPolicy(GoogleLoginEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(5) }));
     options.AddPolicy(TrainerPlanRequests.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+    options.AddPolicy("privacy-deletion-status", context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
     options.AddPolicy(PasswordRecoveryEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
+    options.AddPolicy(MemberSupportEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(15) }));
 });
 // Register data protection required by Identity token providers
@@ -255,6 +280,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 
 // Role-based Authorization
+app.UseStaticFiles();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -289,8 +315,12 @@ app.MapExerciseLibraryEndpoints();
 app.MapWorkoutPlanEndpoints();
 app.MapMemberWorkoutPlanAssignmentEndpoints();
 app.MapMemberAppSettings();
+app.MapMemberPrivacy();
+app.MapMemberSupport();
+app.MapAccountDeletion();
 // Register member workout execution endpoints.
 app.MapWorkoutSessionEndpoints();
+app.MapWorkoutAi();
 
 app.Run();
 public partial class Program

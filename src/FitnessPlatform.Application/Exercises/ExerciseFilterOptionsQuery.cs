@@ -16,8 +16,7 @@ internal static class ExerciseFilterOptionsQuery
                 exercise.DifficultyLevel,
                 exercise.TrainingLocation,
                 exercise.ExerciseType
-            })
-            .Distinct(), cancellationToken);
+            }), cancellationToken);
 
         return new(
             DistinctValues(categories.Select(exercise => exercise.MuscleGroup)),

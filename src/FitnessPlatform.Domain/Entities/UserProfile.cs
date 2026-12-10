@@ -18,6 +18,8 @@ public class UserProfile
 
     public string? ImageUrl { get; set; }
 
+    public bool HasActivePlusMembership { get; set; }
+
     public string CountryCode { get; set; } = string.Empty;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

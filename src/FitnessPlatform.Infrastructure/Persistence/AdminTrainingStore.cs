@@ -145,6 +145,7 @@ public sealed class AdminTrainingStore(FitnessPlatformDbContext db) : IAdminTrai
             .Select(p => new WorkoutPlanDetailResponse
             {
                 Id = p.Id,
+                CoverPhoto = p.CoverPhoto,
                 Name = p.Name,
                 Description = p.Description,
                 GoalCode = p.GoalCode,
@@ -174,6 +175,7 @@ public sealed class AdminTrainingStore(FitnessPlatformDbContext db) : IAdminTrai
                         Description = d.Description,
                         IsRestDay = d.IsRestDay,
                         EstimatedDurationMinutes = d.EstimatedDurationMinutes,
+                        AllowFreestyle = d.AllowFreestyle,
 
                         Exercises = db.WorkoutPlanExercises
                             .Where(e => e.WorkoutPlanDayId == d.Id)

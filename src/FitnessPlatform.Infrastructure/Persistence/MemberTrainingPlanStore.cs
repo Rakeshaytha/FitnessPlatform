@@ -29,7 +29,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
         if (!string.IsNullOrWhiteSpace(filter.TrainingLocation))
         {
             var location = filter.TrainingLocation.Trim().ToUpperInvariant();
-            plans = plans.Where(plan => plan.TrainingLocation.ToUpper() == location);
+            plans = plans.Where(plan => plan.TrainingLocation.Trim().ToUpper() == location);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.MuscleGroup))
@@ -44,7 +44,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
             var type = filter.ExerciseType.Trim().ToUpperInvariant();
             plans = plans.Where(plan => db.WorkoutPlanExercises.Any(item =>
                 item.WorkoutPlanDay.WorkoutPlanId == plan.Id && item.Exercise.ExerciseType != null &&
-                item.Exercise.ExerciseType.ToUpper() == type));
+                item.Exercise.ExerciseType.Trim().ToUpper() == type));
         }
 
         if (filter.DaysPerWeek is int daysPerWeek)
@@ -73,16 +73,50 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
         });
         if (filter.MatchesDiet == true) options = options.Where(item => item.Matches);
 
-        var rows = await options.OrderByDescending(item => item.Matches).ThenBy(item => item.Plan.Name)
+        var totalRecords = await options.CountAsync(ct);
+        var totalPages = (int)Math.Ceiling((double)totalRecords / size);
+        var page = await options.OrderByDescending(item => item.Matches).ThenBy(item => item.Plan.Name)
             .ThenBy(item => item.Plan.Id).Skip((number - 1) * size).Take(size + 1)
+            .Select(item => item.Plan.Id).ToListAsync(ct);
+        if (page.Count == 0)
+            return new AdminCatalogPage<MemberPlanOption>(number, false, []) { TotalPages = totalPages, TotalRecords = totalRecords };
+
+        var pageIds = page.Take(size).ToArray();
+        var rows = await options.Where(item => pageIds.Contains(item.Plan.Id))
             .Select(item => new MemberPlanOption(item.Plan.Id, item.Plan.Name, item.Plan.Description,
                 item.Plan.DaysPerWeek, item.Plan.DurationWeeks, item.Plan.OwnerProfileId != null,
                 item.Plan.NutritionGoal, item.Plan.DietType, item.Plan.Cuisine, item.Matches,
                 db.MemberWorkoutPlanAssignments.Any(assignment => assignment.UserProfileId == profileId &&
                     assignment.WorkoutPlanId == item.Plan.Id &&
                     (assignment.Status == "Active" || assignment.Status == "Saved")))
-            { TrainingLocation = item.Plan.TrainingLocation }).ToListAsync(ct);
-        return new AdminCatalogPage<MemberPlanOption>(number, rows.Count > size, rows.Take(size).ToList());
+            { TrainingLocation = item.Plan.TrainingLocation, CoverPhoto = item.Plan.CoverPhoto })
+            .ToDictionaryAsync(item => item.Id, ct);
+        var tags = await ReadTagsAsync(pageIds, ct);
+        return new AdminCatalogPage<MemberPlanOption>(number, page.Count > size,
+            pageIds.Where(rows.ContainsKey).Select(id => rows[id] with { Tags = tags.GetValueOrDefault(id, []) }).ToList()) { TotalPages = totalPages, TotalRecords = totalRecords };
+    }
+
+    public async Task<List<MemberPlanCategory>> GetCategoriesAsync(Guid profileId, CancellationToken ct)
+    {
+        var published = AvailablePlans(db, profileId)
+            .AsNoTracking().Where(plan => plan.OwnerProfileId == null);
+        var locations = await published.OrderBy(plan => plan.Id)
+            .Select(plan => new { plan.TrainingLocation, plan.CoverPhoto }).ToListAsync(ct);
+        var types = await db.WorkoutPlanExercises.AsNoTracking()
+            .Where(row => published.Any(plan => plan.Id == row.WorkoutPlanDay.WorkoutPlanId) &&
+                row.Exercise.ExerciseType != null && row.Exercise.ExerciseType.Trim() != "")
+            .Select(row => new { PlanId = row.WorkoutPlanDay.WorkoutPlanId, Type = row.Exercise.ExerciseType!, Cover = row.Exercise.ImageUrl ?? row.WorkoutPlanDay.WorkoutPlan.CoverPhoto })
+            .Distinct().ToListAsync(ct);
+        return locations.Where(row => !string.IsNullOrWhiteSpace(row.TrainingLocation))
+            .GroupBy(row => row.TrainingLocation.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(group => new MemberPlanCategory($"{group.Key} training",
+                group.Select(row => row.CoverPhoto).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)), TrainingLocation: group.Key) { PlanCount = group.Count() })
+            .OrderBy(category => category.Name)
+            .Concat(types.GroupBy(row => row.Type.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(group => new MemberPlanCategory(group.Key, group.Select(row => row.Cover)
+                    .Where(url => !string.IsNullOrWhiteSpace(url)).OrderBy(url => url).FirstOrDefault(), WorkoutType: group.Key) { PlanCount = group.Select(row => row.PlanId).Distinct().Count() })
+                .OrderBy(category => category.Name))
+            .ToList();
     }
 
     public async Task<List<WorkoutPlanDay>?> GetPreviewDaysAsync(Guid profileId, Guid planId, CancellationToken ct)
@@ -94,18 +128,47 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
             .OrderBy(day => day.DayNumber).ToListAsync(ct);
     }
 
-    public Task<List<MemberTrainingPlan>> ListAsync(Guid profileId, CancellationToken ct) =>
-        TrainingAssignments(db, profileId).AsNoTracking()
+    public async Task<List<MemberTrainingPlan>> ListAsync(Guid profileId, CancellationToken ct)
+    {
+        var plans = await TrainingAssignments(db, profileId).AsNoTracking()
             .OrderByDescending(item => item.Status == "Active").ThenBy(item => item.WorkoutPlan.Name).ThenBy(item => item.Id)
             .Select(item => new MemberTrainingPlan(item.Id, item.WorkoutPlanId, item.WorkoutPlan.Name, item.StartDate, item.Status)
             {
-                ThumbnailUrl = db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
+                DaysPerWeek = item.WorkoutPlan.DaysPerWeek,
+                DurationWeeks = item.WorkoutPlan.DurationWeeks,
+                TrainingLocation = item.WorkoutPlan.TrainingLocation,
+                CompletedTrainingDays = item.Status == "Active"
+                    ? db.WorkoutSessions.Where(session => session.MemberWorkoutPlanAssignmentId == item.Id &&
+                        session.Status == "Completed" && session.WorkoutDate >= item.StartDate &&
+                        session.WorkoutDate < item.StartDate.AddDays(item.WorkoutPlan.DurationWeeks * 7))
+                        .Select(session => session.WorkoutDate).Distinct().Count()
+                    : 0,
+                ThumbnailUrl = item.WorkoutPlan.CoverPhoto ?? db.WorkoutPlanDays.Where(day => day.WorkoutPlanId == item.WorkoutPlanId && !day.IsRestDay)
                     .SelectMany(day => day.Exercises.Where(exercise => exercise.Exercise.ImageUrl != null && exercise.Exercise.ImageUrl != "")
                         .Select(exercise => new { day.DayNumber, exercise.ExerciseOrder, exercise.Exercise.ImageUrl }))
                     .OrderBy(exercise => exercise.DayNumber).ThenBy(exercise => exercise.ExerciseOrder)
                     .Select(exercise => exercise.ImageUrl).FirstOrDefault()
             })
             .ToListAsync(ct);
+
+        if (plans.Count == 0) return plans;
+        var tags = await ReadTagsAsync(plans.Select(plan => plan.WorkoutPlanId).Distinct().ToArray(), ct);
+        return plans.Select(plan => plan with { Tags = tags.GetValueOrDefault(plan.WorkoutPlanId, []) }).ToList();
+    }
+
+    private async Task<Dictionary<Guid, IReadOnlyList<string>>> ReadTagsAsync(Guid[] planIds, CancellationToken ct)
+    {
+        var exercises = await db.WorkoutPlanExercises.AsNoTracking()
+            .Where(row => planIds.Contains(row.WorkoutPlanDay.WorkoutPlanId))
+            .Select(row => new { row.WorkoutPlanDay.WorkoutPlanId, row.Exercise.Equipment, row.Exercise.ExerciseType })
+            .Distinct().ToListAsync(ct);
+        return exercises.GroupBy(row => row.WorkoutPlanId).ToDictionary(group => group.Key, group =>
+            (IReadOnlyList<string>)group.SelectMany(row => row.Equipment.Split(',',
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Concat(group.Select(row => row.ExerciseType).OfType<string>())
+            .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(4).ToArray());
+    }
 
     public Task<MemberWorkoutPlanAssignment?> GetAssignmentAsync(Guid profileId, Guid assignmentId, CancellationToken ct) =>
         TrainingAssignments(db, profileId).AsNoTracking().Include(item => item.WorkoutPlan)

@@ -14,7 +14,8 @@ public static class IdentityRoleSeeder
         {
             "Admin",
             "Trainer",
-            "Member"
+            "Member",
+            "PrivacyOfficer"
         };
 
         foreach (var roleName in roles)

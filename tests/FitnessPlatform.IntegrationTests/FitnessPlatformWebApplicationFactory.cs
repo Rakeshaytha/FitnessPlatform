@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace FitnessPlatform.IntegrationTests;
@@ -13,8 +12,45 @@ namespace FitnessPlatform.IntegrationTests;
 public class FitnessPlatformWebApplicationFactory
     : WebApplicationFactory<Program>
 {
-    private const string TestDatabaseName =
-        "FitnessPlatformIntegrationTestsDb";
+    internal static string TestDatabaseName { get; } = $"FitnessPlatformIntegrationTestsDb_{Guid.NewGuid():N}";
+    private const string TestServer = @"(localdb)\MSSQLLocalDB";
+    internal static string BuildTestConnectionString(string databaseName)
+    {
+        var baseConnection = Environment.GetEnvironmentVariable("FITNESSPLATFORM_TEST_CONNECTION_STRING");
+        if (!string.IsNullOrWhiteSpace(baseConnection))
+        {
+            var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(baseConnection)
+            {
+                InitialCatalog = databaseName
+            };
+            return builder.ConnectionString;
+        }
+        return $"Server={TestServer};Database={databaseName};Trusted_Connection=True;TrustServerCertificate=True;";
+    }
+
+    internal static bool IsSafeTestDataSource(string dataSource)
+    {
+        if (dataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var baseConnection = Environment.GetEnvironmentVariable("FITNESSPLATFORM_TEST_CONNECTION_STRING");
+        if (string.IsNullOrWhiteSpace(baseConnection))
+            return false;
+
+        var configuredSource = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(baseConnection).DataSource;
+        return !string.IsNullOrWhiteSpace(configuredSource) &&
+            string.Equals(dataSource, configuredSource, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly string TestConnectionString = BuildTestConnectionString(TestDatabaseName);
+    private static readonly Lazy<bool> DatabaseReady = new(() =>
+    {
+        var options = new DbContextOptionsBuilder<FitnessPlatformDbContext>()
+            .UseSqlServer(TestConnectionString).Options;
+        using var db = new FitnessPlatformDbContext(options);
+        db.Database.Migrate();
+        return true;
+    });
 
     private readonly IInterceptor? _interceptor;
 
@@ -55,13 +91,9 @@ public class FitnessPlatformWebApplicationFactory
         builder.UseSetting(
       "IntegrationTesting:Enabled",
       "true");
+        builder.UseSetting("Cms:RequireIndependentReviewer", "false");
 
-        builder.UseSetting(
-            "ConnectionStrings:FitnessPlatformDb",
-            "Server=(localdb)\\MSSQLLocalDB;" +
-            "Database=FitnessPlatformIntegrationTestsDb;" +
-            "Trusted_Connection=True;" +
-            "TrustServerCertificate=True;");
+        builder.UseSetting("ConnectionStrings:FitnessPlatformDb", TestConnectionString);
 
         builder.UseSetting(
             "Jwt:Issuer",
@@ -91,42 +123,17 @@ public class FitnessPlatformWebApplicationFactory
 
             services.RemoveAll<DbContextOptions<FitnessPlatformDbContext>>();
             services.RemoveAll<FitnessPlatformDbContext>();
-            var connectionString =
-                "Server=(localdb)\\MSSQLLocalDB;" +
-                $"Database={TestDatabaseName};" +
-                "Trusted_Connection=True;" +
-                "TrustServerCertificate=True;";
-
-            var databaseName =
-                new SqlConnectionStringBuilder(connectionString)
-                    .InitialCatalog;
-
-            if (!string.Equals(
-                    databaseName,
-                    TestDatabaseName,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    "Integration tests must use the isolated test database.");
-            }
+            _ = DatabaseReady.Value;
 
             services.AddDbContext<FitnessPlatformDbContext>(options =>
             {
-                options.UseSqlServer(connectionString);
+                options.UseSqlServer(TestConnectionString);
 
                 if (_interceptor is not null)
                 {
                     options.AddInterceptors(_interceptor);
                 }
             });
-
-            using var serviceProvider = services.BuildServiceProvider();
-            using var scope = serviceProvider.CreateScope();
-
-            var db = scope.ServiceProvider
-                .GetRequiredService<FitnessPlatformDbContext>();
-
-            db.Database.Migrate();
         });
     }
 }

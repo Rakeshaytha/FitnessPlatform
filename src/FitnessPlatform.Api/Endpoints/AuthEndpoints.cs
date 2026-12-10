@@ -217,6 +217,8 @@ public static class AuthEndpoints
                 JwtRegisteredClaimNames.Email,
                 user.Email ?? string.Empty),
 
+            new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(
+                System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
             new Claim(
                 JwtRegisteredClaimNames.Jti,
                 Guid.NewGuid().ToString()),

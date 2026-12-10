@@ -10,7 +10,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
-<PageTitle>@PageHeading | RepPath Beta 3.0</PageTitle>
+<PageTitle>@PageHeading | RepPath Beta 4.0</PageTitle>
 
 <section class="member-workspace analytics">
     @if (ProfileRecords)
@@ -56,7 +56,6 @@
         @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
         @if (report is null)
         {
-            <details class="member-panel analytics-options" open><summary>Filters and grouping</summary>
         @if (!RecordsView)
         {
             <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
@@ -68,21 +67,12 @@
                 }
             </div>
         }
-        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
-            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
-            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
-            <label>Interval
-                <select class="form-select" @bind="interval">
-                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
-                    {
-                        <option value="@choice">@choice</option>
-                    }
-                </select>
-            </label>
-            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
-        </form>
-
-            </details>
+            <AppSelectionDialog Title="Analytics filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyAnalyticsFilters" Reset="ResetAnalyticsFilters" Apply="ApplyAnalyticsFiltersAsync">
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+                <ExerciseCategorySelect Label="Interval" Options="AnalyticsIntervals" AllowEmpty="false" @bind-Value="draftInterval" />
+            </AppSelectionDialog>
         }
         @if (report is { } result)
         {
@@ -109,7 +99,6 @@
                     </ul>
                 }
             </section>
-            <details class="member-panel analytics-options" open="@(report is null)"><summary>Filters and grouping</summary>
         @if (!RecordsView)
         {
             <div class="member-panel analytics-slices" role="group" aria-label="View analytics by">
@@ -121,21 +110,12 @@
                 }
             </div>
         }
-        <form class="member-panel analytics-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
-            <label>From <InputDate class="form-control" @bind-Value="from" /></label>
-            <label>To <InputDate class="form-control" @bind-Value="to" /></label>
-            <label>Interval
-                <select class="form-select" @bind="interval">
-                    @foreach (var choice in Enum.GetValues<WorkoutAnalyticsInterval>())
-                    {
-                        <option value="@choice">@choice</option>
-                    }
-                </select>
-            </label>
-            <button type="submit" class="btn btn-primary" disabled="@busy">Apply filters</button>
-        </form>
-
-            </details>
+            <AppSelectionDialog Title="Analytics filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyAnalyticsFilters" Reset="ResetAnalyticsFilters" Apply="ApplyAnalyticsFiltersAsync">
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+                <ExerciseCategorySelect Label="Interval" Options="AnalyticsIntervals" AllowEmpty="false" @bind-Value="draftInterval" />
+            </AppSelectionDialog>
             @if (result.Series.Count == 0)
             {
                 <p class="member-panel">No completed working sets in this date range.</p>
@@ -143,7 +123,7 @@
             else
             {
                 <section class="analytics-summary" aria-label="Totals for the selected date range">
-                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">✓</span><strong>@result.Totals.ExercisesPerformed</strong><span>Exercises completed</span></div>
+                    <div class="analytics-tile"><strong>@result.Totals.ExercisesPerformed</strong><span>Exercises completed</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">◷</span><strong>@result.Totals.Workouts</strong><span>Workouts</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">▤</span><strong>@result.Totals.Sets</strong><span>Working sets</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">↻</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Reps)</strong><span>Reps</span></div>
@@ -171,6 +151,11 @@
                     </div>
                     @if (ChartSeries(result).FirstOrDefault(item => item.Key == seriesKey) is { } selected)
                     {
+                        @if (Guid.TryParse(selected.Key, out var exerciseId) && (RecordsView || grouping == WorkoutAnalyticsGrouping.Exercise))
+                        {
+                            <ExerciseAnalyticsDisclosure ExerciseId="exerciseId" FromDate="result.FromDate" ToDate="result.ToDate"
+                                AssignmentId="AssignmentId" Interval="result.Interval" InitialMetric="@ExerciseTrendMetric" @key="(exerciseId, metric)" />
+                        }
                         var values = selected.Points.Where(point => point.Totals.Value(metric).HasValue).ToList();
                         if (values.Count == 0)
                         {
@@ -186,7 +171,7 @@
                                 <div><span>Highest period</span><strong>@Format(peak.Totals, metric)</strong></div>
                             </div>
                             <div class="analytics-plot">
-                                <div class="analytics-axis" aria-hidden="true"><span>@settings.DisplayMetric(scale, metric).ToString("0.##")</span><span>@settings.DisplayMetric(scale / 2, metric).ToString("0.##")</span><span>0</span></div>
+                                <div class="analytics-axis" aria-hidden="true"><span>@settings.FormatMetric(scale, metric)</span><span>@settings.FormatMetric(scale / 2, metric)</span><span>@settings.FormatMetric(0, metric)</span></div>
                                 <div class="analytics-scroll">
                                     <ol class="analytics-columns" style="--plot-width: @(values.Count * 44)px" aria-label="@($"{Name(metric)} by {result.Interval.ToString().ToLowerInvariant()}, oldest first")">
                                         @foreach (var point in values)
@@ -280,6 +265,13 @@
     private DateOnly to = DateOnly.FromDateTime(DateTime.Today);
     private WorkoutAnalyticsGrouping grouping;
     private WorkoutAnalyticsInterval interval = WorkoutAnalyticsInterval.Week;
+    private string ExerciseTrendMetric => metric switch
+    {
+        WorkoutAnalyticsMetric.Reps or WorkoutAnalyticsMetric.PeakReps => "reps",
+        WorkoutAnalyticsMetric.ExerciseTime or WorkoutAnalyticsMetric.CardioMinutes => "duration",
+        _ => "weight"
+    };
+
     private WorkoutAnalyticsMetric metric = WorkoutAnalyticsMetric.Volume;
     private WorkoutAnalyticsResponse? report;
     private string? seriesKey;
@@ -349,6 +341,23 @@
         return LoadAsync();
     }
 
+    private static readonly string[] AnalyticsIntervals = Enum.GetNames<WorkoutAnalyticsInterval>();
+    private DateOnly draftFrom, draftTo;
+    private string draftInterval = nameof(WorkoutAnalyticsInterval.Week);
+
+    private void CopyAnalyticsFilters() =>
+        (draftFrom, draftTo, draftInterval) = (from, to, interval.ToString());
+
+    private void ResetAnalyticsFilters() =>
+        (draftFrom, draftTo, draftInterval) = (DateOnly.FromDateTime(DateTime.Today.AddDays(-83)),
+            DateOnly.FromDateTime(DateTime.Today), nameof(WorkoutAnalyticsInterval.Week));
+
+    private Task ApplyAnalyticsFiltersAsync()
+    {
+        (from, to, interval) = (draftFrom, draftTo, Enum.Parse<WorkoutAnalyticsInterval>(draftInterval));
+        return LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         if (busy) return;
@@ -407,7 +416,8 @@
         WorkoutAnalyticsMetric.PeakReps => "Most reps in a set",
         WorkoutAnalyticsMetric.Volume => $"Training volume ({settings.WeightUnit})",
         WorkoutAnalyticsMetric.PeakWeight => $"Heaviest set ({settings.WeightUnit})",
-        WorkoutAnalyticsMetric.ExerciseTime => "Recorded exercise time (sec)",
+        WorkoutAnalyticsMetric.ExerciseTime => "Recorded exercise time",
+        WorkoutAnalyticsMetric.CardioMinutes => "Cardio time",
         _ => choice.ToString()
     };
 
@@ -434,6 +444,6 @@
 
     private string Format(WorkoutAnalyticsTotals totals, WorkoutAnalyticsMetric choice) =>
         totals.Value(choice) is decimal value
-            ? $"{settings.DisplayMetric(value, choice):#,0.##}{(choice is WorkoutAnalyticsMetric.Volume or WorkoutAnalyticsMetric.PeakWeight ? $" {settings.WeightUnit}" : choice == WorkoutAnalyticsMetric.ExerciseTime ? " sec" : "")}"
+            ? settings.FormatMetric(value, choice)
             : "—";
 }

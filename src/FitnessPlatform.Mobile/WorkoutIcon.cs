@@ -4,9 +4,16 @@ internal static class WorkoutIcon
 {
     public static void Apply(Button button, string glyph, string label, bool primary = true)
     {
-        button.Text = null;
+        AppControls.StyleButton(button, label, primary);
         button.ImageSource = Image(glyph, primary);
-        button.HorizontalOptions = LayoutOptions.Start;
+        if (glyph != "→")
+        {
+            button.Text = null;
+            button.HorizontalOptions = LayoutOptions.Start;
+        }
+        if (button.ImageSource is FontImageSource image)
+            image.Color = Color.FromArgb("#0B0D10");
+        button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 8);
         button.MinimumWidthRequest = button.MinimumHeightRequest = 48;
         SemanticProperties.SetDescription(button, label);
         ToolTipProperties.SetText(button, label);
@@ -16,7 +23,7 @@ internal static class WorkoutIcon
     public static string? ForAction(string caption)
     {
         if (caption.StartsWith("Save ", StringComparison.Ordinal) || caption.StartsWith("Finish ", StringComparison.Ordinal))
-            return "✓";
+            return "→";
         if (caption.StartsWith("Reload", StringComparison.Ordinal) || caption.StartsWith("Refresh", StringComparison.Ordinal))
             return "↻";
         if (caption.StartsWith("Find ", StringComparison.Ordinal) || caption.StartsWith("Search ", StringComparison.Ordinal))
@@ -33,7 +40,7 @@ internal static class WorkoutIcon
             "Pause workout" => "Ⅱ",
             "Cancel workout" => "×",
             "Try again" => "↻",
-            "Choose gym" or "Use suggested days" => "✓",
+            "Choose gym" => "→",
             "Move workout" or "Load training days" or "View meal schedule" => "▦",
             "Send email" or "Request review" or "Request professional review" => "✉",
             "Preview plan" or "Open trainer profile" => "↗",
@@ -44,7 +51,7 @@ internal static class WorkoutIcon
 
     public static ImageSource Image(string glyph, bool primary = false) => new FontImageSource
     {
-        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#29231F")
+        Glyph = glyph, Size = 24, Color = primary ? Colors.White : Color.FromArgb("#F8FAFC")
     };
 
     public static ImageButton Create(string glyph, string label, Func<Task> action, bool primary = false)
@@ -53,8 +60,10 @@ internal static class WorkoutIcon
         {
             Source = Image(glyph, primary),
             WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12,
-            BackgroundColor = primary ? Color.FromArgb("#A4402A") : Color.FromArgb("#F8ECE3")
+            BackgroundColor = primary ? Color.FromArgb("#C6F432") : Color.FromArgb("#1F2430")
         };
+        if (primary && button.Source is FontImageSource image)
+            image.Color = Color.FromArgb("#0B0D10");
         Describe(button, label);
         AddMotion(button, button);
         button.Clicked += async (_, _) =>

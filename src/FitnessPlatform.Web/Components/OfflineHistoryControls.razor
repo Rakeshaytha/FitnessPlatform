@@ -1,0 +1,189 @@
+@using System.Net
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<button type="button" class="btn btn-outline-secondary" @onclick="SyncAsync" disabled="@busy">Sync offline workout changes</button>
+@if (Detail is { Session.Status: "Completed" })
+{
+    <button type="button" class="btn btn-outline-secondary" @onclick="CacheAsync" disabled="@busy">Save this workout for offline changes</button>
+}
+<p role="status">@status</p>
+@if (historyIssues.Count > 0 || planIssues.Count > 0)
+{
+    <section aria-label="Offline workout conflicts" class="mt-2">
+        @foreach (var item in historyIssues)
+        {
+            <div class="border rounded p-2 mb-2">
+                <div><strong>@(item.Change.IsDelete ? "Manual workout deletion" : "Duration correction")</strong> — Needs attention (HTTP @item.Issue.StatusCode): @item.Issue.Message</div>
+                <div class="mt-1 d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => RetryHistoryAsync(item.Change)">Retry</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DiscardHistoryAsync(item.Change.SessionId)">Keep server version</button>
+                </div>
+            </div>
+        }
+        @foreach (var item in planIssues)
+        {
+            <div class="border rounded p-2 mb-2">
+                <div><strong>Offline plan workout (@item.Workout.Exercises.Count exercise(s))</strong> — Needs attention (HTTP @item.Issue.StatusCode): @item.Issue.Message</div>
+                <div class="mt-1 d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => RetryPlanAsync(item.Workout)">Retry</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DiscardPlanAsync(item.Workout.SessionId)">Discard local workout</button>
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public WorkoutSessionDetailResponse? Detail { get; set; }
+    private readonly List<(OfflineWorkoutChange Change, OfflineSyncIssue Issue)> historyIssues = [];
+    private readonly List<(FinishOfflineWorkoutRequest Workout, OfflineSyncIssue Issue)> planIssues = [];
+    private string? status;
+    private bool busy;
+
+    private Task CacheAsync() => RunAsync(async (storage, account) =>
+    {
+        if (Detail is not { } detail) return;
+        var saved = await storage.InvokeAsync<bool>("saveHistory", account, new
+        {
+            detail.Session.Id,
+            Name = detail.Session.WorkoutDayName,
+            detail.Session.RowVersion,
+            CanDelete = detail.Session is { WorkoutPlanId: null, HealthSource: null } &&
+                detail.Exercises.All(exercise => exercise.ImportedHealthSource is null),
+            Exercises = detail.Exercises.Where(exercise => exercise.ImportedHealthSource is null && exercise.Status == "Completed")
+                .Select(exercise => new
+                {
+                    exercise.Id,
+                    Name = exercise.ExerciseName,
+                    Sets = exercise.Sets.Where(set => set.Status == "Completed").Select(set => new
+                    {
+                        set.Id,
+                        Number = set.SetNumber,
+                        Duration = set.ActualDurationSeconds
+                    })
+                })
+        });
+        status = saved ? "Workout saved for offline changes." : "Save a plan on this trusted browser first.";
+    });
+
+    private Task SyncAsync() => RunAsync(async (storage, account) =>
+    {
+        historyIssues.Clear();
+        planIssues.Clear();
+        var changes = await storage.InvokeAsync<OfflineWorkoutChange[]>("readHistoryChanges", account);
+        var synced = 0;
+        foreach (var change in changes)
+        {
+            if (await TrySendHistoryAsync(storage, account, change)) synced++;
+        }
+        var workouts = await storage.InvokeAsync<FinishOfflineWorkoutRequest[]>("readFinishedPlanWorkouts", account);
+        foreach (var workout in workouts)
+        {
+            if (await TrySendPlanAsync(storage, account, workout)) synced++;
+        }
+        var total = changes.Length + workouts.Length;
+        var issues = historyIssues.Count + planIssues.Count;
+        status = total == 0
+            ? "No offline workout changes."
+            : issues > 0
+                ? $"Synced {synced} of {total} workout changes. {issues} need attention below."
+                : $"Synced {synced} of {total} workout changes.";
+    });
+
+    private Task RetryHistoryAsync(OfflineWorkoutChange change) => RunAsync(async (storage, account) =>
+    {
+        historyIssues.RemoveAll(item => item.Change.SessionId == change.SessionId);
+        if (await TrySendHistoryAsync(storage, account, change))
+            status = "Queued workout change synced.";
+    });
+
+    private Task DiscardHistoryAsync(Guid sessionId) => RunAsync(async (storage, account) =>
+    {
+        if (!await Js.InvokeAsync<bool>("confirm", "Discard this local workout change and keep the server version?")) return;
+        await storage.InvokeVoidAsync("acknowledgeHistory", account, sessionId);
+        historyIssues.RemoveAll(item => item.Change.SessionId == sessionId);
+        status = "Discarded local change. Server version kept.";
+    });
+
+    private Task RetryPlanAsync(FinishOfflineWorkoutRequest workout) => RunAsync(async (storage, account) =>
+    {
+        planIssues.RemoveAll(item => item.Workout.SessionId == workout.SessionId);
+        if (await TrySendPlanAsync(storage, account, workout))
+            status = "Offline plan workout synced.";
+    });
+
+    private Task DiscardPlanAsync(Guid sessionId) => RunAsync(async (storage, account) =>
+    {
+        if (!await Js.InvokeAsync<bool>("confirm", "Discard this unsynced offline plan workout from this browser?")) return;
+        await storage.InvokeVoidAsync("acknowledgePlanWorkout", account, sessionId);
+        planIssues.RemoveAll(item => item.Workout.SessionId == sessionId);
+        status = "Discarded local offline plan workout.";
+    });
+
+    private async Task<bool> TrySendHistoryAsync(IJSObjectReference storage, string account, OfflineWorkoutChange change)
+    {
+        try
+        {
+            if (change.IsDelete)
+                await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, change.Path, new DeleteManualWorkoutRequest(change.RowVersion));
+            else
+            {
+                try
+                {
+                    await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Patch, change.Path,
+                        new CorrectCompletedSetDurationRequest(change.DurationSeconds!.Value, change.RowVersion));
+                }
+                catch (WorkoutApiException error) when (error.Status == HttpStatusCode.Conflict)
+                {
+                    var current = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Get, change.SessionPath);
+                    if (!change.AlreadyApplied(current)) throw;
+                }
+            }
+            await storage.InvokeVoidAsync("acknowledgeHistory", account, change.SessionId);
+            return true;
+        }
+        catch (WorkoutApiException error) when (OfflineSyncPolicy.RequiresUserResolution(error.Status))
+        {
+            historyIssues.Add((change, new OfflineSyncIssue((int)error.Status,
+                OfflineSyncPolicy.DescribeIssue(error.Status, error.Message), DateTimeOffset.UtcNow)));
+            return false;
+        }
+    }
+
+    private async Task<bool> TrySendPlanAsync(IJSObjectReference storage, string account, FinishOfflineWorkoutRequest workout)
+    {
+        try
+        {
+            await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/offline-finish", workout);
+            await storage.InvokeVoidAsync("acknowledgePlanWorkout", account, workout.SessionId);
+            return true;
+        }
+        catch (WorkoutApiException error) when (OfflineSyncPolicy.RequiresUserResolution(error.Status))
+        {
+            planIssues.Add((workout, new OfflineSyncIssue((int)error.Status,
+                OfflineSyncPolicy.DescribeIssue(error.Status, error.Message), DateTimeOffset.UtcNow)));
+            return false;
+        }
+    }
+
+    private async Task RunAsync(Func<IJSObjectReference, string, Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            await using var storage = await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            await action(storage, profile.Id.ToString("D"));
+        }
+        catch (Exception error) when (error is JSException or HttpRequestException or WorkoutApiException or OperationCanceledException)
+        {
+            status = "Offline workout storage or sync is unavailable. Try again when connected.";
+        }
+        finally { busy = false; }
+    }
+}

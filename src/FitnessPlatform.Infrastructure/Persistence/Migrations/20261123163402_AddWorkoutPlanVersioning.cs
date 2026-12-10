@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -40,11 +40,14 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
             // Initialize versioning for existing workout plans.
             // Each existing plan becomes version 1 of its own version group.
+            // Use EXEC() so EF Core idempotent deployment scripts compile cleanly before VersionGroupId exists.
             migrationBuilder.Sql(
                 """
-    UPDATE [WorkoutPlans]
-    SET [VersionGroupId] = [Id]
-    WHERE [VersionGroupId] = '00000000-0000-0000-0000-000000000000';
+    EXEC(N'
+        UPDATE [WorkoutPlans]
+        SET [VersionGroupId] = [Id]
+        WHERE [VersionGroupId] = ''00000000-0000-0000-0000-000000000000'';
+    ');
     """);
 
             migrationBuilder.CreateIndex(

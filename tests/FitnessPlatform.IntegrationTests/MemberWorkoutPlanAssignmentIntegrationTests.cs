@@ -3020,6 +3020,31 @@ public sealed class MemberWorkoutPlanAssignmentIntegrationTests
         var originalAssignment = await GetMemberActivePlanAsync(
             memberClient);
 
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FitnessPlatformDbContext>();
+        var originalDay = await db.WorkoutPlanDays.AsNoTracking()
+            .SingleAsync(day => day.WorkoutPlanId == data.PlanId && !day.IsRestDay);
+        var completedAt = DateTime.UtcNow;
+        var workout = new WorkoutSession
+        {
+            UserProfileId = data.ProfileId,
+            MemberWorkoutPlanAssignmentId = originalAssignment.Id,
+            WorkoutPlanId = data.PlanId,
+            WorkoutPlanDayId = originalDay.Id,
+            WorkoutPlanName = "Original plan snapshot",
+            WorkoutPlanVersionNumber = 1,
+            WorkoutDayName = originalDay.Name,
+            WorkoutDayNumber = originalDay.DayNumber,
+            WorkoutDate = DateOnly.FromDateTime(completedAt),
+            TimeZoneId = "UTC",
+            Status = FitnessPlatform.Domain.Constants.WorkoutSessionStatuses.Completed,
+            StartedAtUtc = completedAt.AddMinutes(-30),
+            CompletedAtUtc = completedAt,
+            TotalDurationSeconds = 1800
+        };
+        db.WorkoutSessions.Add(workout);
+        await db.SaveChangesAsync();
+
         var newPlanId = await CreateTestWorkoutPlanVersionAsync(
             factory, adminClient, data.PlanId);
 
@@ -3036,6 +3061,17 @@ public sealed class MemberWorkoutPlanAssignmentIntegrationTests
 
         var memberHistory = await GetMemberHistoryAsync(
             memberClient);
+
+        var persistedWorkout = await db.WorkoutSessions.AsNoTracking().SingleAsync(row => row.Id == workout.Id);
+        Assert.Equal(originalAssignment.Id, persistedWorkout.MemberWorkoutPlanAssignmentId);
+        Assert.Equal(data.PlanId, persistedWorkout.WorkoutPlanId);
+        Assert.Equal(originalDay.Id, persistedWorkout.WorkoutPlanDayId);
+        Assert.Equal(1, persistedWorkout.WorkoutPlanVersionNumber);
+        var summary = await memberClient.GetFromJsonAsync<FitnessPlatform.Contracts.WorkoutSessions.WorkoutSessionSummaryResponse>(
+            $"/api/member/workout-sessions/{workout.Id}/summary");
+        Assert.NotNull(summary);
+        Assert.Equal(workout.WorkoutPlanName, summary.WorkoutPlanName);
+        Assert.Equal(originalDay.Name, summary.WorkoutDayName);
 
         Assert.Equal(2, adminHistory.TotalAssignments);
         Assert.Equal(2, memberHistory.TotalAssignments);
@@ -4078,7 +4114,7 @@ public sealed class MemberWorkoutPlanAssignmentIntegrationTests
             var connection = db.Database.GetDbConnection();
 
             Assert.Equal(
-                "FitnessPlatformIntegrationTestsDb",
+                FitnessPlatformWebApplicationFactory.TestDatabaseName,
                 connection.Database);
 
             Assert.Contains(

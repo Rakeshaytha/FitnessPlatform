@@ -17,38 +17,30 @@
             disabled="@Busy" @onclick="() => SelectTypeAsync(string.Empty)">Uncategorized</button>
 </nav>
 
-<form class="admin-card" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-    <fieldset class="admin-fields" disabled="@Busy">
+<div class="admin-card">
+    <form class="admin-actions" @onsubmit="SearchAsync" @onsubmit:preventDefault>
         <label>Search <input class="form-control" type="search" @bind="search" /></label>
-        @if (!PendingOnly)
-        {
-        <label>Review status
-            <select class="form-select" @bind="reviewStatus">
-                <option value="">All</option>
-                @foreach (var status in new[] { "Draft", "In Review", "Approved", "Rejected", "Retired" })
-                { <option value="@status">@status</option> }
-            </select>
-        </label>
-        }
-        <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
-        <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
-        <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
-        <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
-        @if (!PendingOnly)
-        {
-        <label>Availability
-            <select class="form-select" @bind="availability">
-                <option value="">All</option>
-                <option value="active">Active only</option>
-            </select>
-        </label>
-        }
-        <div class="admin-actions wide">
-            <button class="btn btn-outline-primary">Apply filters</button>
-            @if (!PendingOnly) { <button class="btn btn-primary" type="button" @onclick="NewExercise">New exercise</button> }
-        </div>
-    </fieldset>
-</form>
+        <button class="rep-ui-button rep-ui-primary" disabled="@Busy">Search</button>
+    </form>
+    <div class="rep-ui-chips">
+        <AppSelectionDialog Title="Exercise catalog filters" Trigger="Filters" FilterIcon="true" Disabled="@Busy"
+                            Open="CopyFilters" Reset="ResetFilters" Apply="ApplyFiltersAsync">
+            @if (!PendingOnly)
+            {
+                <ExerciseCategorySelect Label="Review status" Options="ReviewStatuses" @bind-Value="draftReviewStatus" />
+            }
+            <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftMuscle" />
+            <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftEquipment" />
+            <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="draftDifficulty" />
+            <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="draftLocation" />
+            @if (!PendingOnly)
+            {
+                <ExerciseCategorySelect Label="Availability" Options="AvailabilityOptions" OptionLabel='value => value == "active" ? "Active only" : value' @bind-Value="draftAvailability" />
+            }
+        </AppSelectionDialog>
+        @if (!PendingOnly) { <button class="btn btn-primary" type="button" disabled="@Busy" @onclick="NewExercise">New exercise</button> }
+    </div>
+</div>
 
 @if (draft is { } edit)
 {
@@ -62,9 +54,12 @@
                 <ExerciseCategorySelect Label="Equipment" Required="true" Options="@filterOptions.Equipment" StandardOptions="@EquipmentOptions" @bind-Value="edit.Equipment" />
                 <ExerciseCategorySelect Label="Difficulty" Required="true" Options="@filterOptions.DifficultyLevels" StandardOptions="@DifficultyLevels" @bind-Value="edit.DifficultyLevel" />
                 <ExerciseCategorySelect Label="Training location" Required="true" Options="@filterOptions.TrainingLocations" StandardOptions="@TrainingLocations" @bind-Value="edit.TrainingLocation" />
-                <label>Image URL<input class="form-control" type="url" maxlength="1000" @bind="edit.ImageUrl" /></label>
+                <PhotoUploadField Label="Start position photo" @bind-Value="edit.ImageUrl" />
+                <PhotoUploadField Label="End position photo" @bind-Value="edit.EndImageUrl" />
+                <label>Primary muscles (comma separated)<input class="form-control" maxlength="250" @bind="edit.PrimaryMuscles" /></label>
+                <label>Supporting muscles (comma separated)<input class="form-control" maxlength="250" @bind="edit.SecondaryMuscles" /></label>
                 <label>Short video URL<input class="form-control" type="url" maxlength="1000" @bind="edit.VideoUrl" /></label>
-                <label>GIF URL<input class="form-control" type="url" maxlength="1000" @bind="edit.GifUrl" /></label>
+                <label>GIF URL or catalog path<input class="form-control" type="text" maxlength="1000" @bind="edit.GifUrl" /></label>
             <label class="wide">Description <textarea class="form-control" required maxlength="2000" @bind="edit.Description"></textarea></label>
             <ExerciseInstructionEditor @bind-Value="edit.Instructions" />
             <div class="admin-actions wide">
@@ -87,6 +82,18 @@
         @if (audit is null)
         {
         <p>@item.Code · @(item.ExerciseType ?? "Uncategorized") · @item.MuscleGroup · @item.Equipment · @item.DifficultyLevel · @item.TrainingLocation</p>
+        <form class="admin-actions" @onsubmit="() => SaveTrackingModeAsync(item)" @onsubmit:preventDefault>
+            <label>Tracking mode
+                <select class="form-select" @bind="item.TrackingMode" disabled="@Busy">
+                    <option value="">Automatic</option>
+                    @foreach (var mode in ExerciseLoggingDefaults.TrackingModes)
+                    {
+                        <option value="@mode.Key">@mode.Value</option>
+                    }
+                </select>
+            </label>
+            <button class="btn btn-outline-primary" disabled="@Busy">Save tracking mode</button>
+        </form>
         <h4>Description</h4>
         <p>@item.Description</p>
         @if (item.IsActive && item.ReviewStatus == "In Review")
@@ -95,6 +102,7 @@
         }
         <h4>Visual guide</h4>
         <ExerciseMediaGuide @key="item.Id" Exercise="item" />
+        <ExerciseMuscleImpact Exercise="item" />
         <h4>Instructions</h4>
         <section class="admin-card admin-instruction-panel"><ExerciseInstructionContent Value="@item.Instructions" /></section>
         <div class="admin-actions">
@@ -219,6 +227,24 @@
         return SearchAsync();
     }
 
+    private static readonly string[] ReviewStatuses = ["Draft", "In Review", "Approved", "Rejected", "Retired"];
+    private static readonly string[] AvailabilityOptions = ["active"];
+    private string draftReviewStatus = "", draftMuscle = "", draftEquipment = "", draftDifficulty = "", draftLocation = "", draftAvailability = "";
+
+    private void CopyFilters() =>
+        (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability) =
+        (reviewStatus, muscle, equipment, difficulty, location, availability);
+
+    private void ResetFilters() =>
+        (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability) = ("", "", "", "", "", "");
+
+    private Task ApplyFiltersAsync()
+    {
+        (reviewStatus, muscle, equipment, difficulty, location, availability) =
+            (draftReviewStatus, draftMuscle, draftEquipment, draftDifficulty, draftLocation, draftAvailability);
+        return SearchAsync();
+    }
+
     private Task SearchAsync() => RunAsync(async () =>
     {
         query = SearchQuery(search) + Filter("reviewStatus", reviewStatus) + Filter("muscleGroup", muscle) +
@@ -233,7 +259,7 @@
 
     private async Task LoadAsync(int page)
     {
-        results = await GetAsync<PagedExerciseResponse>($"{Route}?page={page}&pageSize=20{query}{(PendingOnly ? "&reviewStatus=In%20Review&activeOnly=true" : "")}");
+        results = await GetAsync<PagedExerciseResponse>($"{Route}?page={page}&pageSize=20&summaryOnly=true{query}{(PendingOnly ? "&reviewStatus=In%20Review&activeOnly=true" : "")}");
         checkedIds.Clear();
     }
 
@@ -251,7 +277,8 @@
         {
             Code = item.Code, Name = item.Name, Description = item.Description, ExerciseType = item.ExerciseType, MuscleGroup = item.MuscleGroup,
             Equipment = item.Equipment, DifficultyLevel = item.DifficultyLevel, TrainingLocation = item.TrainingLocation,
-            Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
+            Instructions = item.Instructions, ImageUrl = item.ImageUrl ?? "", EndImageUrl = item.EndImageUrl ?? "",
+            PrimaryMuscles = item.PrimaryMuscles ?? "", SecondaryMuscles = item.SecondaryMuscles ?? "", VideoUrl = item.VideoUrl, GifUrl = item.GifUrl
         };
     }
 
@@ -268,6 +295,14 @@
         filterOptionsLoaded = false;
         await LoadAsync(PendingOnly ? 1 : results?.Page ?? 1);
         await LoadFilterOptionsAsync();
+    });
+
+    private Task SaveTrackingModeAsync(ExerciseResponse item) => RunAsync(async () =>
+    {
+        await SendAsync(HttpMethod.Put, $"{Route}/{item.Id}/tracking-mode",
+            new ExerciseTrackingModeRequest(string.IsNullOrEmpty(item.TrackingMode) ? null : item.TrackingMode));
+        selected = await GetAsync<ExerciseResponse>($"{Route}/{item.Id}");
+        Notice = "Tracking mode saved.";
     });
 
     private Task OpenAsync(Guid id) => RunAsync(async () =>

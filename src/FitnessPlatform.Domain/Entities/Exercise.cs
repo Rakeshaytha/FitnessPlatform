@@ -23,6 +23,7 @@ public class Exercise
     public string TrainingLocation { get; set; } = string.Empty;
 
     public string? ExerciseType { get; set; }
+    public string? TrackingMode { get; set; }
 
     public string? ExerciseSubcategory { get; set; }
 
@@ -49,6 +50,7 @@ public class Exercise
     public string? GifUrl { get; set; }
 
     public string? ImageUrl { get; set; }
+    public string? EndImageUrl { get; set; }
 
     public bool IsActive { get; set; } = true;
 

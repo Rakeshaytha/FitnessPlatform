@@ -5,7 +5,7 @@
 @using System.Text.Json.Nodes
 @inject MemberWorkoutApi Api
 
-<PageTitle>Nutrition | RepPath Beta 3.0</PageTitle>
+<PageTitle>Nutrition | RepPath Beta 4.0</PageTitle>
 <section class="member-workspace nutrition-workspace">
     <h1 class="member-page-title">Nutrition</h1>
     @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
@@ -32,28 +32,15 @@
             <div class="nutrition-main">
             <section class="member-panel nutrition-search">
                 <h2>Find a sample meal plan</h2>
-                <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
-                    <fieldset disabled="@busy">
-                        <div class="nutrition-filters">
-                            <label>Cuisine
-                                <select class="form-select" @bind="cuisine">
-                                    <option value="">All cuisines</option>
-                                    @foreach (var value in Choices("cuisine", cuisine)) { <option>@value</option> }
-                                </select>
-                            </label>
-                            <label>Diet type
-                                <select class="form-select" @bind="diet">
-                                    <option value="">All diet types</option>
-                                    @foreach (var value in Choices("diet-type", diet)) { <option>@value</option> }
-                                </select>
-                            </label>
-                            <label>Minimum kcal per day <input class="form-control" type="number" min="1" max="20000" @bind="minCalories" /></label>
-                            <label>Maximum kcal per day <input class="form-control" type="number" min="1" max="20000" @bind="maxCalories" /></label>
-                        </div>
-                        <p class="catalog-meta mt-2 mb-2">Use a daily calorie range you’ve chosen or discussed with a professional.</p>
-                        <button class="btn btn-primary">Find sample plans</button>
-                    </fieldset>
-                </form>
+                <AppSelectionDialog Title="Meal plan filters" Trigger="Meal plan filters" FilterIcon="true" Disabled="@busy"
+                                    Open="CopyMealFilters" Reset="ResetMealFilters" Apply="ApplyMealFiltersAsync">
+                    <ExerciseCategorySelect Label="Cuisine" EmptyLabel="All cuisines" Options="@(Choices("cuisine", draftCuisine).ToArray())" @bind-Value="draftCuisine" />
+                    <ExerciseCategorySelect Label="Diet type" EmptyLabel="All diet types" Options="@(Choices("diet-type", draftDiet).ToArray())" @bind-Value="draftDiet" />
+                    <label>Minimum kcal per day <input class="form-control" type="number" min="1" max="20000" @bind="draftMinimum" /></label>
+                    <label>Maximum kcal per day <input class="form-control" type="number" min="1" max="20000" @bind="draftMaximum" /></label>
+                    <p class="catalog-meta">Use a daily calorie range you’ve chosen or discussed with a professional.</p>
+                </AppSelectionDialog>
+                <button class="rep-ui-button rep-ui-primary" type="button" disabled="@busy" @onclick="SearchAsync">Find sample plans</button>
             </section>
                 @if (results is { } search)
                 {
@@ -100,7 +87,7 @@
                 <h2 id="nutrition-profile-title">Planning profile</h2>
                 <dl class="nutrition-intake">
                     <div><dt>Height</dt><dd>@(intake.HeightCm is decimal height ? $"{height:0.##} cm" : "Not provided")</dd></div>
-                    <div><dt>Weight</dt><dd>@(intake.WeightKg is decimal weight ? $"{weight:0.##} kg" : "Not provided")</dd></div>
+                    <div><dt>Weight</dt><dd>@(intake.WeightKg is decimal weight ? settings.FormatWeight(weight) : "Not provided")</dd></div>
                     <div><dt>BMI</dt><dd>@(intake.Bmi?.ToString("0.0") ?? "Not available")</dd></div>
                     <div><dt>Food allergies</dt><dd>@(intake.Allergies ?? "Not confirmed")</dd></div>
                 </dl>
@@ -174,6 +161,7 @@
     private List<NutritionProfessionalOption> professionals = [];
     [SupplyParameterFromQuery(Name = "professional")] public Guid? PreferredProfessional { get; set; }
     private Guid? reviewDraft;
+    private FitnessPlatform.Contracts.Profiles.MemberAppSettings settings = new();
     private int? minCalories, maxCalories;
     private int page = 1;
     private bool signedIn, ready, busy, reviewOnly, shareProfile;
@@ -186,6 +174,7 @@
         {
             signedIn = await Api.RestoreAsync();
             if (!signedIn) return;
+            settings = await Api.SendAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new();
             intake = await Api.SendAsync<NutritionIntake>(HttpMethod.Get, Route + "/intake", allowMissing: true);
             if (intake is not { AdultEligible: true }) return;
             options = await Api.SendAsync<List<MasterOptionResponse>>(HttpMethod.Get, "api/v1/master-options") ?? [];
@@ -202,6 +191,21 @@
     private IEnumerable<string> Choices(string category, string selected) =>
         MasterOptionChoices.For(options, category, selected).Where(item => item != "No preference");
     private static string Calories(NutritionSample item) => item.DailyCalories is int kcal ? $"{kcal:N0} kcal/day" : "Daily calories not listed";
+
+    private string draftCuisine = "", draftDiet = "";
+    private int? draftMinimum, draftMaximum;
+
+    private void CopyMealFilters() =>
+        (draftCuisine, draftDiet, draftMinimum, draftMaximum) = (cuisine, diet, minCalories, maxCalories);
+
+    private void ResetMealFilters() =>
+        (draftCuisine, draftDiet, draftMinimum, draftMaximum) = ("", "", null, null);
+
+    private Task ApplyMealFiltersAsync()
+    {
+        (cuisine, diet, minCalories, maxCalories) = (draftCuisine, draftDiet, draftMinimum, draftMaximum);
+        return SearchAsync();
+    }
 
     private Task SearchAsync() => RunAsync(async () =>
     {

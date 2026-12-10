@@ -10,11 +10,13 @@ internal static class MemberPlanBuilderEndpoints
     public static void MapMemberPlanBuilder(this RouteGroupBuilder group)
     {
         group.MapGet("/catalog", ListAsync);
+        group.MapGet("/categories", async (HttpContext http, MemberTrainingPlanService service, CancellationToken ct) =>
+            ToHttpResult(await service.CategoriesAsync(ReadUserId(http), ct)));
         group.MapGet("/training", ListTrainingPlansAsync);
         group.MapGet("/training/{assignmentId:guid}", TrainingPlanDetailsAsync);
         group.MapGet("/{planId:guid}/preview", PreviewAsync);
-        group.MapPost("/custom", CreateAsync).AddEndpointFilter<SerializableTransactionFilter>();
-        group.MapPost("/{planId:guid}/select", SelectAsync).AddEndpointFilter<SerializableTransactionFilter>();
+        group.MapPost("/custom", CreateAsync).AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
+        group.MapPost("/{planId:guid}/select", SelectAsync).AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
     }
 
     private static async Task<IResult> ListAsync(int? page, bool? matchesDiet, bool? templatesOnly, bool? personalOnly,
@@ -45,8 +47,12 @@ internal static class MemberPlanBuilderEndpoints
     };
 
     private static async Task<IResult> CreateAsync(CreateWorkoutPlanRequest request, HttpContext http,
-        MemberTrainingPlanService service, CancellationToken ct) =>
-        ToHttpResult(await service.CreateAsync(ReadUserId(http), request, ct));
+        MemberTrainingPlanService service, CancellationToken ct)
+    {
+        if (!PhotoUpload.TryNormalize(request.CoverPhoto, out var photo)) return Results.BadRequest(new { Error = PhotoUpload.Invalid });
+        request.CoverPhoto = photo;
+        return ToHttpResult(await service.CreateAsync(ReadUserId(http), request, ct));
+    }
 
     private static async Task<IResult> SelectAsync(Guid planId, SelectMemberPlanRequest request, HttpContext http,
         MemberTrainingPlanService service, CancellationToken ct) =>

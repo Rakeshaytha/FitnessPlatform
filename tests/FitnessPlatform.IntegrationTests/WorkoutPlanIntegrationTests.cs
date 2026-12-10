@@ -4561,6 +4561,7 @@ public class WorkoutPlanIntegrationTests
         // Step 3: Update the workout plan
         var updateRequest = new UpdateWorkoutPlanRequest
         {
+            ExpectedRevision = plan.UpdatedAtUtc.Ticks,
             Name = "Updated Strength Training Plan",
             Description = "Updated workout plan description",
             GoalCode = "MUSCLE_GAIN",
@@ -4595,6 +4596,10 @@ public class WorkoutPlanIntegrationTests
         Assert.Null(updatedPlan.RejectionReason);
         Assert.True(updatedPlan.IsActive);
         Assert.True(updatedPlan.UpdatedAtUtc >= plan.UpdatedAtUtc);
+
+        using var staleResponse = await client.PutAsJsonAsync($"/api/admin/workout-plans/{plan.Id}", updateRequest);
+        Assert.Equal(HttpStatusCode.Conflict, staleResponse.StatusCode);
+        Assert.Contains("Reload the plan", await staleResponse.Content.ReadAsStringAsync());
 
         // Step 5: Retrieve the plan and verify persistence
         var savedPlan = await client.GetFromJsonAsync<WorkoutPlanDetailResponse>(

@@ -1,0 +1,4 @@
+.exercise-clock { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; width: 100%; }
+.exercise-clock div { display: grid; gap: .15rem; }
+.exercise-clock div > span { font-size: .8rem; }
+.exercise-clock strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }

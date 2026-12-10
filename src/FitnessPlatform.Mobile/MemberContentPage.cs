@@ -39,14 +39,18 @@ internal abstract class MemberContentPage : ContentPage
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized)
         {
-            SecureStorage.Default.Remove(MainPage.MemberTokenKey);
-            Window.Page = new MainPage();
+            MainPage.ClearMemberSession();
+            var window = Window;
+            if (Navigation.ModalStack.Count > 0)
+                await Navigation.PopModalAsync(animated: false);
+            if (window is not null)
+                window.Page = new MainPage();
         }
         catch (WorkoutRequestException error)
         {
             status.Text = error.Message;
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException or Plugin.Maui.Health.Exceptions.HealthException)
         {
             status.Text = failure;
         }
@@ -68,7 +72,7 @@ internal abstract class MemberContentPage : ContentPage
 
     internal static Button Action(string caption, Func<Task> action)
     {
-        var button = TextAction(caption, action);
+        var button = AppControls.Action(caption, action);
         if (WorkoutIcon.ForAction(caption) is { } glyph)
             WorkoutIcon.Apply(button, glyph, caption);
         return button;

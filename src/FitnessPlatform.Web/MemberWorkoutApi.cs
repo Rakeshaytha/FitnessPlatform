@@ -46,7 +46,12 @@ internal sealed class MemberWorkoutApi(HttpClient http, ProtectedSessionStorage 
             HttpMethod.Post, "api/auth/login", login, authenticate: false);
         if (result is null || !result.Roles.Contains(requiredRole, StringComparer.Ordinal))
         {
-            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, requiredRole == "Admin" ? "Sign in with an administrator account." : "Sign in with a member account.");
+            throw new WorkoutApiException(HttpStatusCode.Forbidden, null, requiredRole switch
+            {
+                "Admin" => "Sign in with an administrator account.",
+                "PrivacyOfficer" => "Sign in with a privacy officer account.",
+                _ => "Sign in with a member account."
+            });
         }
 
         await storage.SetAsync(storageKey, new MemberLogin(result.AccessToken, result.ExpiresAtUtc));

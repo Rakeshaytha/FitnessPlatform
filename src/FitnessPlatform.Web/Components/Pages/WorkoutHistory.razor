@@ -5,7 +5,7 @@
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
 
-<PageTitle>Workout History | RepPath Beta 3.0</PageTitle>
+<PageTitle>Workout History | RepPath Beta 4.0</PageTitle>
 
 <section class="history member-workspace">
     <header class="history-header">
@@ -32,24 +32,19 @@
             <button type="button" class="btn btn-outline-primary" aria-expanded="@showTrends" @onclick="() => showTrends = !showTrends">
                 @(showTrends ? "Hide exercise progress" : "View exercise progress")
             </button>
-            @if (showTrends) { <WorkoutExerciseTrends /> }
+            @if (showTrends) { <WorkoutExerciseTrends FromDate="fromDate" ToDate="toDate" IncludeCompleted="@(status != "Cancelled")" /> }
         </section>
-        <details class="member-panel rep-history-filters">
-        <summary>Filter history</summary>
-        <form class="history-filters" @onsubmit="() => LoadPageAsync(1)" @onsubmit:preventDefault>
-            <label>Status
-                <select class="form-select" @bind="status">
-                    <option value="">All sessions</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Cancelled">Cancelled</option>
-                </select>
-            </label>
-            <label>From <input class="form-control" type="date" @bind="fromDate" /></label>
-            <label>To <input class="form-control" type="date" @bind="toDate" /></label>
-            <button class="btn btn-outline-primary" disabled="@busy">Apply filter</button>
-            <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
-        </form>
-        </details>
+        <div class="rep-ui-chips">
+            <AppSelectionDialog Title="History filters" Trigger="Filter history" FilterIcon="true" Disabled="@busy"
+                                Open="CopyHistoryFilters" Reset="ResetHistoryFilters" Apply="ApplyHistoryFiltersAsync">
+                <ExerciseCategorySelect Label="Status" Options="HistoryStatuses" @bind-Value="draftStatus" />
+                <label>From <input class="form-control" type="date" @bind="draftFrom" /></label>
+                <label>To <input class="form-control" type="date" @bind="draftTo" /></label>
+            </AppSelectionDialog>
+            <button class="rep-ui-button" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
+        </div>
+
+        <OfflineHistoryControls Detail="selectedDetail" />
 
         @if (selected is { } summary)
         {
@@ -67,6 +62,14 @@
                     <div><dt>Completed exercises</dt><dd>@summary.CompletedExercises of @summary.TotalExercises</dd></div>
                     <div><dt><span class="rep-metric-icon" aria-hidden="true">▤</span>Completed sets</dt><dd>@summary.CompletedSets</dd></div>
                     <div><dt><span class="rep-metric-icon" aria-hidden="true">◷</span>Active time</dt><dd>@Duration(summary.TotalDurationSeconds)</dd></div>
+                    @if (selectedDetail?.Session.HealthSource is { } healthSource)
+                    {
+                        <div><dt>Source</dt><dd>@healthSource</dd></div>
+                        @if (selectedDetail.Session.HealthDistanceMeters is decimal distance)
+                        {
+                            <div><dt>Distance</dt><dd>@settings.FormatDistance(distance)</dd></div>
+                        }
+                    }
                     <div><dt>Total volume</dt><dd>@settings.DisplayWeight(summary.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
                 </dl>
                 @if (selectedDetail is { Exercises.Count: > 0 } detail)
@@ -78,8 +81,13 @@
                             <details class="history-exercise" @key="exercise.Id">
                                 <summary>
                                     <strong>@exercise.ExerciseName</strong>
+                                    @if (exercise.ImportedHealthSource is { } source) { <span>Synced from @source</span> }
                                     <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @settings.DisplayWeight(exercise.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</span>
                                 </summary>
+                                @if (exercise.ExerciseId != Guid.Empty)
+                                {
+                                    <ExerciseAnalyticsDisclosure ExerciseId="exercise.ExerciseId" FromDate="fromDate" ToDate="toDate" IncludeCompleted="@(status != "Cancelled")" />
+                                }
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                 @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
                                 @if (exercise.Sets.Count == 0)
@@ -96,14 +104,37 @@
                                                 <span>@set.SetType · @set.Status</span>
                                                 @if (set.ActualReps is int reps) { <span>@reps reps</span> }
                                                 @if (set.ActualWeightKg is decimal weight) { <span>@settings.DisplayWeight(weight).ToString("0.###") @settings.WeightUnit</span> }
-                                                @if (set.ActualDurationSeconds is int duration) { <span>@duration s</span> }
-                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.DisplayDistance(distance).ToString("0.######") @settings.DistanceUnit</span> }
+                                                @if (set.ActualDurationSeconds is int duration) { <span>@settings.FormatTimer(duration)</span> }
+                                                @if (detail.Session.Status == "Completed" && set.Status == "Completed" && exercise.ImportedHealthSource is null)
+                                                {
+                                                    @if (editingDuration == set.Id)
+                                                    {
+                                                        <form class="compact-logger-actions" @onsubmit="() => SaveDurationAsync(detail, exercise.Id, set.Id)" @onsubmit:preventDefault>
+                                                            <label>Duration (@settings.DurationInputUnit) <input class="form-control" maxlength="12" @bind="durationInput" /></label>
+                                                            <button class="btn btn-primary" disabled="@busy">Save time</button>
+                                                            <button class="btn btn-outline-secondary" type="button" @onclick="() => editingDuration = null">Cancel</button>
+                                                        </form>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button class="btn btn-outline-secondary" type="button" @onclick="() => BeginDurationEdit(set)">Edit time</button>
+                                                    }
+                                                }
+                                                @if (set.ActualDistanceMeters is decimal distance) { <span>@settings.FormatDistance(distance)</span> }
                                             </li>
                                         }
                                     </ul>
                                 }
                             </details>
                         }
+                    </section>
+                }
+                @if (selectedDetail is { } completed && WorkoutRecap.From(completed) is { } recap)
+                {
+                    <section class="member-panel" aria-label="AI workout recap">
+                        <h3>AI workout recap</h3>
+                        <p>@recap.ExerciseName · @recap.Evidence(settings.DisplayWeight, settings.WeightUnit)</p>
+                        <WorkoutAiConsentPanel @key="completed.Session.Id" SessionId="completed.Session.Id" />
                     </section>
                 }
                 @if (!string.IsNullOrWhiteSpace(summary.Notes))
@@ -132,6 +163,8 @@
                             <div class="member-history-date"><strong>@workout.WorkoutDate.ToString("dd")</strong><span>@workout.WorkoutDate.ToString("MMM yyyy")</span></div>
                             <div>
                                 <h2>@workout.WorkoutDayName</h2>
+                                @if (workout.HealthSource is { } source) { <span>Imported from @source</span> }
+                                else if (workout.IncludesSyncedWorkout) { <span>Includes synced exercises</span> }
                                 <p class="history-meta">@workout.WorkoutPlanName</p>
                                 <p class="member-history-meta"><span class="member-status" data-status="@workout.Status">@workout.Status</span><span>@workout.TotalExercises @(workout.TotalExercises == 1 ? "exercise" : "exercises") · @workout.CompletedSets completed @(workout.CompletedSets == 1 ? "set" : "sets")</span></p>
                             </div>
@@ -198,6 +231,20 @@
         StateHasChanged();
     }
 
+    private static readonly string[] HistoryStatuses = ["Completed", "Cancelled"];
+    private string draftStatus = "";
+    private DateOnly? draftFrom, draftTo;
+
+    private void CopyHistoryFilters() => (draftStatus, draftFrom, draftTo) = (status, fromDate, toDate);
+
+    private void ResetHistoryFilters() => (draftStatus, draftFrom, draftTo) = ("", null, null);
+
+    private Task ApplyHistoryFiltersAsync()
+    {
+        (status, fromDate, toDate) = (draftStatus, draftFrom, draftTo);
+        return LoadPageAsync(1);
+    }
+
     private Task LoadPageAsync(int page) => RunAsync(() => FetchPageAsync(page, new HistoryFilter(status, fromDate, toDate)));
 
     private Task ChangePageAsync(int page) => RunAsync(() => FetchPageAsync(page, appliedFilter));
@@ -231,6 +278,32 @@
         await Task.WhenAll(summaryTask, detailTask);
         selected = await summaryTask;
         selectedDetail = await detailTask;
+    });
+
+    private Guid? editingDuration;
+    private string? durationInput;
+
+    private void BeginDurationEdit(WorkoutSessionSetResponse set)
+    {
+        editingDuration = set.Id;
+        durationInput = set.ActualDurationSeconds is int savedSeconds ? settings.FormatDurationInput(savedSeconds) : null;
+    }
+
+    private Task SaveDurationAsync(WorkoutSessionDetailResponse detail, Guid exerciseId, Guid setId) => RunAsync(async () =>
+    {
+        if (!FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.TryParseDuration(durationInput, out var value) ||
+            value is not int seconds || seconds < 1)
+        {
+            error = "Enter a positive duration such as 25:00.";
+            return;
+        }
+
+        var id = detail.Session.Id;
+        selectedDetail = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Patch,
+            $"{Sessions}/{id}/exercises/{exerciseId}/sets/{setId}/duration",
+            new CorrectCompletedSetDurationRequest(seconds, detail.Session.RowVersion));
+        selected = await Api.SendAsync<WorkoutSessionSummaryResponse>(HttpMethod.Get, $"{Sessions}/{id}/summary");
+        editingDuration = null;
     });
 
     private void CloseSummary()
@@ -273,6 +346,6 @@
 
     private sealed record HistoryFilter(string Status, DateOnly? From, DateOnly? To);
 
-    private static string Duration(int? seconds) =>
-        seconds is int value ? $"{value / 60}m {value % 60}s" : "—";
+    private string Duration(int? seconds) =>
+        seconds is int value ? settings.FormatTimer(value) : "—";
 }

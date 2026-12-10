@@ -2,31 +2,31 @@
 
     <!-- Note: For Android please see also Platforms\Android\Resources\values\colors.xml -->
 
-    <Color x:Key="Primary">#A4402A</Color>
-    <Color x:Key="PrimaryDark">#F4B7A3</Color>
-    <Color x:Key="PrimaryDarkText">#242424</Color>
-    <Color x:Key="Secondary">#F8ECE3</Color>
-    <Color x:Key="SecondaryDarkText">#E9BCA9</Color>
-    <Color x:Key="Tertiary">#302925</Color>
+    <Color x:Key="Primary">#C6F432</Color>
+    <Color x:Key="PrimaryDark">#C6F432</Color>
+    <Color x:Key="PrimaryDarkText">#0B0D10</Color>
+    <Color x:Key="Secondary">#1F2430</Color>
+    <Color x:Key="SecondaryDarkText">#A3AEC0</Color>
+    <Color x:Key="Tertiary">#151921</Color>
 
-    <Color x:Key="Canvas">#FAF6F2</Color>
-    <Color x:Key="CanvasDark">#261D19</Color>
-    <Color x:Key="Panel">#FFFBF8</Color>
-    <Color x:Key="PanelDark">#352822</Color>
-    <Color x:Key="PanelStroke">#E6D9CE</Color>
-    <Color x:Key="PanelStrokeDark">#705449</Color>
+    <Color x:Key="Canvas">#0B0D10</Color>
+    <Color x:Key="CanvasDark">#0B0D10</Color>
+    <Color x:Key="Panel">#151921</Color>
+    <Color x:Key="PanelDark">#151921</Color>
+    <Color x:Key="PanelStroke">#303848</Color>
+    <Color x:Key="PanelStrokeDark">#303848</Color>
     <Color x:Key="White">White</Color>
     <Color x:Key="Black">Black</Color>
     <Color x:Key="Magenta">#D600AA</Color>
-    <Color x:Key="MidnightBlue">#29231F</Color>
-    <Color x:Key="OffBlack">#1f1f1f</Color>
+    <Color x:Key="MidnightBlue">#F8FAFC</Color>
+    <Color x:Key="OffBlack">#151921</Color>
 
     <Color x:Key="Gray100">#E1E1E1</Color>
     <Color x:Key="Gray200">#C8C8C8</Color>
     <Color x:Key="Gray300">#ACACAC</Color>
     <Color x:Key="Gray400">#919191</Color>
-    <Color x:Key="Gray500">#6E6E6E</Color>
-    <Color x:Key="Gray600">#404040</Color>
+    <Color x:Key="Gray500">#94A3B8</Color>
+    <Color x:Key="Gray600">#515B6C</Color>
     <Color x:Key="Gray900">#212121</Color>
     <Color x:Key="Gray950">#141414</Color>
 

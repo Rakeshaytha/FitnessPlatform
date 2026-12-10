@@ -2,9 +2,11 @@
 @using System.Net
 @using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Exercises
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.Administration
 @inject MemberWorkoutApi Api
 
-<PageTitle>Exercise Library | RepPath Beta 3.0</PageTitle>
+<PageTitle>Exercise Library | RepPath Beta 4.0</PageTitle>
 <section class="member-catalog member-workspace">
     <h1 class="member-page-title">Exercise library</h1>
     @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
@@ -18,76 +20,160 @@
     }
     else
     {
-        <div class="member-training-tabs">
-            @if (browsing || creating)
-            {
-                <button class="btn btn-outline-primary" type="button" @onclick="ShowGroupsAsync">← Muscle groups</button>
-            }
-            @if (!creating)
-            {
-                <button class="btn btn-outline-primary" type="button" @onclick="() => creating = true">＋ Custom exercise</button>
-            }
+        @if (!creating)
+        {
+            <div class="library-browse-controls member-panel">
+        <div class="exercise-finder member-panel rep-library-search">
+            <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
+                <label class="exercise-finder-search">Search exercises
+                    <input class="form-control" type="search" placeholder="Search exercises" value="@search" @oninput="SearchTypedAsync" />
+                </label>
+            </form>
+            <AppSelectionDialog Title="Exercise filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
+                                Open="CopyFilters" Reset="ResetDraftFilters" Apply="ApplyFiltersAsync">
+                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.Where(value => !ExerciseBodyRegion.IsUpperBodyCategory(value)).ToList())" @bind-Value="draftBodyPart" />
+                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="draftType" />
+                <ExerciseCategorySelect Label="Muscle group" Options="@(filterOptions.MuscleGroups.Where(value => !ExerciseBodyRegion.IsUpperBodyCategory(value)).ToList())" @bind-Value="draftMuscle" />
+                <label>Supporting muscle <input class="form-control" maxlength="100" @bind="draftSupporting" /></label>
+                <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftEquipment" />
+                <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="draftDifficulty" />
+                <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="draftLocation" />
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" @bind="draftFavourites" /> My favourites only</label>
+            </AppSelectionDialog>
         </div>
+                <label class="form-check form-switch rep-wearable-filter">
+                    <input type="checkbox" role="switch" class="form-check-input" disabled="@busy"
+                           checked="@wearableOnly" @onchange="ToggleWearableAsync" /> Wearable sync only
+                </label>
+            </div>
+            <div class="library-actions"><button type="button" class="rep-ui-button library-add" @onclick="OpenCreateAsync">＋ Add exercise</button></div>
+            <nav class="library-category-strip" aria-label="Exercise categories">
+                <button type="button" class="rep-ui-button" aria-pressed="@(!browsing)" @onclick="ShowGroupsAsync">All</button>
+                @if (filterOptions.ExerciseTypes.Any(item => string.Equals(item, "Cardio", StringComparison.OrdinalIgnoreCase)))
+                {
+                    <button type="button" class="rep-ui-button" aria-pressed="@(exerciseType == "Cardio")"
+                            @onclick='() => OpenGroupAsync("", "Cardio")'>Cardio</button>
+                }
+                @foreach (var item in groups)
+                {
+                    <button type="button" class="rep-ui-button" aria-pressed="@(browsing && muscle == item.Name)"
+                            @onclick="() => OpenGroupAsync(item.Name)">@CategoryLabel(item.Name)</button>
+                }
+            </nav>
+        }
+        else
+        {
+            <button class="btn btn-outline-primary mb-2" type="button" @onclick="ShowGroupsAsync">← Exercise library</button>
+        }
         @if (creating)
         {
             <form class="member-panel catalog-card member-request-form" @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
                 <h2>Add custom exercise</h2>
                 <p>This exercise is private to your account. You can log it or add it to your plans.</p>
-                <label>Name <input class="form-control" required maxlength="100" @bind="customName" /></label>
-                <label>Muscle group <input class="form-control" required maxlength="50" @bind="customMuscle" /></label>
-                <label>Equipment <input class="form-control" required maxlength="50" @bind="customEquipment" /></label>
-                <label>Training location <select class="form-select" @bind="customLocation"><option>Mixed</option><option>Home</option><option>Gym</option></select></label>
-                <label>Exercise type <select class="form-select" @bind="customType"><option>Strength</option><option>Cardio</option><option>Mobility</option></select></label>
+                <label class="library-exercise-name">Exercise name <input class="form-control" required maxlength="100" @bind="customName" /></label>
                 <label>Instructions (optional) <textarea class="form-control" maxlength="1000" @bind="customInstructions"></textarea></label>
-                <label>Image URL (optional) <input class="form-control" type="url" maxlength="1000" @bind="customImage" /></label>
-                <button class="btn btn-primary" disabled="@busy">Save exercise</button>
+                <fieldset>
+                    <legend class="h6">Muscle group</legend>
+                    <button type="button" class="form-select library-muscle-field" aria-expanded="@choosingMuscle"
+                            @onclick="() => choosingMuscle = !choosingMuscle">
+                        @(string.IsNullOrEmpty(customMuscle) ? "Choose muscle group" : CategoryLabel(customMuscle))
+                    </button>
+                    @if (choosingMuscle)
+                    {
+                        <div class="library-category-grid">
+                            @foreach (var category in groups)
+                            {
+                                <button type="button" class="library-category-card" @key="category.Name"
+                                        aria-pressed="@(customMuscle == category.Name)"
+                                        @onclick="() => SelectCustomMuscle(category.Name)">
+                                    <ExerciseCategoryIcon Category="@category.Name" />
+                                    <strong>@CategoryLabel(category.Name)</strong>
+                                </button>
+                            }
+                        </div>
+                    }
+                    @if (groups.Count == 0)
+                    {
+                        <p>No muscle groups are available. Return to the library and try again.</p>
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Equipment required?</legend>
+                    <div class="library-form-segments">
+                        <button type="button" aria-pressed="@customEquipmentRequired" @onclick="() => SetEquipmentRequired(true)">Yes</button>
+                        <button type="button" aria-pressed="@(!customEquipmentRequired)" @onclick="() => SetEquipmentRequired(false)">No</button>
+                    </div>
+                    @if (customEquipmentRequired)
+                    {
+                        <label class="library-equipment-choice">Equipment
+                            <select class="form-select" required @bind="customEquipment">
+                                <option value="">Choose equipment</option>
+                                @foreach (var item in customEquipmentOptions)
+                                {
+                                    <option value="@item">@item</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Training location</legend>
+                    <div class="library-form-segments">
+                        @foreach (var option in CustomLocations)
+                        {
+                            <button type="button" aria-pressed="@(customLocation == option)" @onclick="() => customLocation = option">@option</button>
+                        }
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Exercise type</legend>
+                    <div class="library-form-cards">
+                        @foreach (var option in CustomExerciseTypes)
+                        {
+                            <button type="button" aria-pressed="@(customType == option)" @onclick="() => customType = option">@option</button>
+                        }
+                    </div>
+                </fieldset>
+                <PhotoUploadField Label="Exercise photo" @bind-Value="customImage" Disabled="busy" />
+                <button class="btn btn-primary" disabled="@(busy || string.IsNullOrEmpty(customMuscle) || (customEquipmentRequired && string.IsNullOrEmpty(customEquipment)))">Save exercise</button>
             </form>
         }
         else if (!browsing)
         {
-            <div class="member-browse-grid" aria-label="Muscle groups">
-                <button class="member-browse-tile" type="button" @onclick='() => OpenGroupAsync("")'><span class="member-tile-icon" aria-hidden="true">⌕</span><span>All exercises</span></button>
+            <div class="library-category-grid" aria-label="Muscle groups">
                 @foreach (var group in groups)
                 {
-                    <button class="member-browse-tile" type="button" @key="group.Name" @onclick="() => OpenGroupAsync(group.Name)">
-                        @if (ExerciseMediaGuide.MediaUrl(group.ImageUrl) is { } photo) { <img src="@photo" alt="" loading="lazy" /> }
-                        else { <span class="member-tile-icon" aria-hidden="true">◇</span> }
-                        <span>@group.Name</span>
+                    <button class="library-category-card" type="button" @key="group.Name" @onclick="() => OpenGroupAsync(group.Name)">
+                        <ExerciseCategoryIcon Category="@group.Name" />
+                        <strong>@CategoryLabel(group.Name)</strong>
+                        @if (group.ExerciseCount is int count)
+                        {
+                            <span class="library-category-count" aria-label="@($"{count} {(count == 1 ? "exercise" : "exercises")}")">@count</span>
+                        }
                     </button>
                 }
             </div>
         }
         else
         {
-        <h2>@(string.IsNullOrEmpty(muscle) ? "All exercises" : muscle)</h2>
-        <form class="exercise-finder member-panel rep-library-search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-            <label class="exercise-finder-search">Search exercises
-                <input class="form-control" type="search" placeholder="Try dumbbell squat" value="@search" @oninput="SearchTypedAsync" />
-            </label>
-            <details class="exercise-finder-filters">
-                <summary>Filters</summary>
-                <fieldset class="catalog-grid" disabled="@busy">
-                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="bodyPart" />
-                <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="exerciseType" />
-                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="muscle" />
-                <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="equipment" />
-                <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="difficulty" />
-                <ExerciseCategorySelect Label="Training location" Options="@filterOptions.TrainingLocations" @bind-Value="location" />
-                <label class="form-check"><input class="form-check-input" type="checkbox" @bind="favouritesOnly" /> My favourites only</label>
-                <div class="catalog-actions"><button class="btn btn-primary" type="submit">Apply filters</button></div>
-                </fieldset>
-            </details>
-        </form>
+        <h2>@(string.IsNullOrEmpty(muscle) ? "All exercises" : CategoryLabel(muscle))</h2>
+        <div class="rep-ui-chips" aria-label="Active exercise filters">
+            @foreach (var (value, clear) in ActiveFilters)
+            {
+                <button type="button" class="rep-ui-button" disabled="@busy" aria-label="@($"Remove {value} filter")"
+                        @onclick="() => ClearFilterAsync(clear)">@value <span aria-hidden="true">×</span></button>
+            }
+        </div>
 
         @if (results is { } exercises)
         {
-            @if (exercises.Count == 0) { <p role="status">No exercises match these filters.</p> }
+            @if (exercises.Count == 0) { <p role="status">@(wearableOnly ? "No exercises with wearable sync match these filters." : "No exercises match these filters.")</p> }
             else
             {
                 <div class="exercise-library-results" aria-label="Exercise results">
                     @foreach (var group in exercises.GroupBy(item => item.MuscleGroup, StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key))
                     {
-                        <h2 class="rep-list-heading">@group.Key</h2>
+                        <h2 class="rep-list-heading">@CategoryLabel(group.Key)</h2>
                         @foreach (var exercise in group)
                         {
                         <article class="member-panel exercise-library-card" @key="exercise.Id">
@@ -104,6 +190,10 @@
                                 <div class="exercise-library-card-title">
                                     <span class="exercise-library-category">@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "Other exercises" : exercise.MuscleGroup)</span>
                                     <h2>@exercise.Name</h2>
+                                    @if (exercise.WearableActivity is not null)
+                                    {
+                                        <span class="rep-wearable-badge">Wearable sync</span>
+                                    }
                                     <p class="catalog-meta">@exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
                                 </div>
                                 <button class="btn exercise-library-favourite @(exercise.IsFavourite ? "btn-primary" : "btn-outline-primary")"
@@ -114,7 +204,7 @@
                                 </button>
                             </header>
                             <div class="exercise-library-actions">
-                                <LibraryExerciseLog @key="exercise.Id" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" OpenOnLoad="@(exercise.Id == newExercise)" />
+                                <LibraryExerciseLog @key="exercise.Id" Guide="exercise" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" />
                                 <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
                                         @onclick="() => ToggleProgress(exercise.Id)">
                                     <span aria-hidden="true">↗</span> Exercise progress
@@ -138,37 +228,16 @@
                                     <p>@exercise.Description</p>
                                 </section>
                             }
-                            @if (exercise.PrimaryMuscles is not null || exercise.SecondaryMuscles is not null || exercise.MovementPattern is not null)
-                            {
-                                <details class="exercise-content-card exercise-content-training">
-                                    <summary>Training details</summary>
-                                    @if (exercise.PrimaryMuscles is not null) { <p><strong>Primary muscles</strong> · @exercise.PrimaryMuscles.Replace('_', ' ')</p> }
-                                    @if (exercise.SecondaryMuscles is not null) { <p><strong>Secondary muscles</strong> · @exercise.SecondaryMuscles.Replace('_', ' ')</p> }
-                                    @if (exercise.MovementPattern is not null) { <p><strong>Movement</strong> · @exercise.MovementPattern.Replace('_', ' ')</p> }
-                                </details>
-                            }
-                            @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is not null ||
-                                ExerciseMediaGuide.MediaUrl(exercise.GifUrl) is not null ||
-                                ExerciseMediaGuide.MediaUrl(exercise.VideoUrl) is not null)
-                            {
-                                <details class="exercise-content-card exercise-content-guide">
-                                    <summary>Visual guide</summary>
-                                    <ExerciseMediaGuide Exercise="exercise" />
-                                </details>
-                            }
-                            @if (!string.IsNullOrWhiteSpace(exercise.Instructions))
-                            {
-                                <details class="exercise-content-card exercise-content-instructions">
-                                    <summary>Exercise instructions</summary>
-                                    <div class="exercise-content-body"><ExerciseInstructionContent Value="@exercise.Instructions" /></div>
-                                </details>
-                            }
+                            <details class="exercise-content-card exercise-content-guide">
+                                <summary>Form guide and muscles</summary>
+                                <ExerciseGuideTabs Exercise="exercise" ShowName="false" />
+                            </details>
                         </article>
                         }
                     }
                 </div>
             }
-            @if (page > 1 || exercises.Count > 0)
+            @if (totalPages > 1)
             {
                 <nav class="catalog-actions" aria-label="Exercise results pages">
                     <button class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => ChangePageAsync(page - 1)">Previous</button>
@@ -185,53 +254,101 @@
     private ExerciseFilterOptions filterOptions = new([], [], [], []);
     private const int PageSize = 20;
     private bool ready, signedIn, busy, favouritesOnly, hasNext;
+    private int totalPages;
     private int page = 1;
     private string? error, search;
+    private string supportingMuscle = "";
     private string muscle = "", exerciseType = "", equipment = "", difficulty = "", location = "";
     private string appliedQuery = "";
     private string bodyPart = "";
     private int searchRevision;
-    private bool browsing, creating;
+    private bool browsing, creating, wearableOnly;
     private Guid? newExercise;
     private List<ExerciseGroupTile> groups = [];
     private string customName = "", customMuscle = "", customEquipment = "", customLocation = "Mixed",
-        customType = "Strength", customInstructions = "", customImage = "";
+        customType = "Strength", customInstructions = "";
+    private string? customImage;
 
-    private async Task LoadGroupsAsync() => groups = await Api.SendAsync<List<ExerciseGroupTile>>(
-        HttpMethod.Get, "api/exercise-library/groups") ?? [];
+    private async Task LoadGroupsAsync() =>
+        groups = (await Api.SendAsync<List<ExerciseGroupTile>>(HttpMethod.Get, "api/exercise-library/groups") ?? [])
+            .Where(group => !ExerciseBodyRegion.IsUpperBodyCategory(group.Name)).ToList();
 
     private Task ShowGroupsAsync() => RunAsync(async () =>
     {
         searchRevision++;
-        browsing = creating = false;
+        browsing = creating = wearableOnly = false;
         newExercise = null;
         results = null;
         await LoadGroupsAsync();
     });
 
-    private Task OpenGroupAsync(string group) => RunAsync(async () =>
+    private Task OpenGroupAsync(string group, string type = "") => RunAsync(async () =>
     {
         browsing = true;
         newExercise = null;
         search = bodyPart = exerciseType = equipment = difficulty = location = "";
         muscle = group;
+        exerciseType = type;
         favouritesOnly = false;
         results = null;
-        await LoadAsync(1, new ExerciseDiscoveryQuery(MuscleGroup: muscle).ToQueryString());
+        await LoadAsync(1, new ExerciseDiscoveryQuery(MuscleGroup: muscle, WorkoutType: type, WearableOnly: wearableOnly).ToQueryString());
     });
+
+    private static readonly string[] CustomLocations = ["Home", "Gym", "Mixed"];
+    private static readonly string[] CustomExerciseTypes = ["Strength", "Cardio", "Mobility"];
+    private bool choosingMuscle, customEquipmentRequired;
+    private string[] customEquipmentOptions = [];
+
+    private async Task OpenCreateAsync()
+    {
+        creating = true;
+        choosingMuscle = false;
+        var options = filterOptions.Equipment.AsEnumerable();
+        try
+        {
+            var gym = await Api.SendAsync<GymEquipmentResponse>(HttpMethod.Get, "api/member/gyms/equipment", allowMissing: true);
+            if (gym is not null) options = gym.AvailableEquipment.Concat(gym.EquipmentOptions);
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            // Continue with the equipment already offered by the Exercise Library.
+        }
+
+        customEquipmentOptions = options.Where(item => item.Length <= 50 &&
+                item is not ("Bodyweight" or "None" or "No equipment"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private void SetEquipmentRequired(bool required)
+    {
+        customEquipmentRequired = required;
+        if (!required) customEquipment = "";
+    }
+
+    private void SelectCustomMuscle(string category)
+    {
+        customMuscle = category;
+        choosingMuscle = false;
+    }
 
     private Task SaveExerciseAsync() => RunAsync(async () =>
     {
+        var category = groups.FirstOrDefault(group => group.Name == customMuscle);
+        if (category is null || (customEquipmentRequired && !customEquipmentOptions.Contains(customEquipment))) return;
         var saved = await Api.SendAsync<MemberExerciseCreated>(HttpMethod.Post, "api/exercise-library/custom",
-            new CreateMemberExercise(customName, customMuscle, customEquipment, customLocation, customType, customInstructions, customImage));
+            new CreateMemberExercise(customName, category.Name, customEquipmentRequired ? customEquipment : null, customLocation, customType, customInstructions, customImage));
         if (saved is null) return;
         creating = false;
         browsing = true;
         newExercise = saved.Id;
-        customName = customMuscle = customEquipment = customInstructions = customImage = "";
-        muscle = "";
+        wearableOnly = false;
+        customName = customMuscle = customInstructions = "";
+        SetEquipmentRequired(false);
+        customImage = null;
+        muscle = category.Name;
         results = [];
         hasNext = false;
+        totalPages = 0;
         page = 1;
         var exercise = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get, $"api/exercise-library/{saved.Id}");
         if (exercise is not null) results.Add(exercise);
@@ -273,23 +390,79 @@
             await SearchAsync();
     }
 
-    private Task SearchAsync() => RunAsync(() => LoadAsync(1, new ExerciseDiscoveryQuery(
-        search, location, bodyPart, muscle, exerciseType, equipment, favouritesOnly, difficulty).ToQueryString()));
+    private Task ToggleWearableAsync(ChangeEventArgs args)
+    {
+        wearableOnly = args.Value is true;
+        if (!browsing)
+        {
+            search = bodyPart = supportingMuscle = muscle = exerciseType = equipment = difficulty = location = "";
+            favouritesOnly = false;
+            browsing = true;
+        }
+        return SearchAsync();
+    }
+
+    private string draftBodyPart = "", draftType = "", draftMuscle = "", draftSupporting = "";
+    private string draftEquipment = "", draftDifficulty = "", draftLocation = "";
+    private bool draftFavourites;
+
+    private IEnumerable<(string Value, Action Clear)> ActiveFilters =>
+        new (string Value, Action Clear)[]
+        {
+            (bodyPart, () => bodyPart = ""), (exerciseType, () => exerciseType = ""),
+            (muscle, () => muscle = ""), (supportingMuscle, () => supportingMuscle = ""),
+            (equipment, () => equipment = ""), (difficulty, () => difficulty = ""),
+            (location, () => location = ""), (favouritesOnly ? "Favourites" : "", () => favouritesOnly = false),
+            (wearableOnly ? "Wearable sync" : "", () => wearableOnly = false)
+        }.Where(filter => !string.IsNullOrWhiteSpace(filter.Value));
+
+    private void CopyFilters() =>
+        (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites) =
+        (bodyPart, exerciseType, muscle, supportingMuscle, equipment, difficulty, location, favouritesOnly);
+
+    private void ResetDraftFilters() =>
+        (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites) =
+        ("", "", "", "", "", "", "", false);
+
+    private Task ApplyFiltersAsync()
+    {
+        (bodyPart, exerciseType, muscle, supportingMuscle, equipment, difficulty, location, favouritesOnly) =
+            (draftBodyPart, draftType, draftMuscle, draftSupporting, draftEquipment, draftDifficulty, draftLocation, draftFavourites);
+        return SearchAsync();
+    }
+
+    private Task ClearFilterAsync(Action clear)
+    {
+        clear();
+        return SearchAsync();
+    }
+
+    private Task SearchAsync() => RunAsync(() =>
+    {
+        browsing = true;
+        return LoadAsync(1, new ExerciseDiscoveryQuery(search, location, bodyPart, muscle, exerciseType,
+            equipment, favouritesOnly, difficulty, wearableOnly, supportingMuscle).ToQueryString());
+    });
+
+    private static string CategoryLabel(string value) => value.Equals("Cardiovascular & Full Body", StringComparison.OrdinalIgnoreCase)
+        ? "Cardio & Full Body" : value;
 
     private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 
     private async Task LoadAsync(int target, string query, bool paging = false)
     {
-        var loaded = await Api.SendAsync<List<ExerciseResponse>>(HttpMethod.Get,
-            $"api/exercise-library?page={target}&pageSize={PageSize}{query}") ?? [];
-        if (paging && target > page && loaded.Count == 0)
+        var loaded = await Api.SendAsync<AdminCatalogPage<ExerciseResponse>>(HttpMethod.Get,
+            $"api/exercise-library?page={target}&pageSize={PageSize}&includePageInfo=true{query}");
+        if (loaded is null) return;
+        if (paging && target > page && loaded.Items.Count == 0)
         {
             hasNext = false;
             return;
         }
 
-        results = loaded;
-        hasNext = loaded.Count == PageSize;
+        results = loaded.Items;
+        totalPages = loaded.TotalPages.GetValueOrDefault();
+        hasNext = loaded.HasNextPage;
         page = target;
         appliedQuery = query;
     }

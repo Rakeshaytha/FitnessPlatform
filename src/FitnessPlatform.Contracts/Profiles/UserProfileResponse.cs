@@ -3,6 +3,9 @@ namespace FitnessPlatform.Contracts.Profiles;
 
 public sealed class UserProfileResponse
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasActivePlusMembership { get; init; }
+
     public Guid Id { get; set; }
 
     public Guid UserId { get; set; }

@@ -7,6 +7,7 @@ namespace FitnessPlatform.Application.WorkoutPlans;
 public interface IMemberTrainingPlanStore
 {
     Task<AdminCatalogPage<MemberPlanOption>> SearchAsync(Guid profileId, MemberPlanSearch filter, int page, int size, CancellationToken cancellationToken);
+    Task<List<MemberPlanCategory>> GetCategoriesAsync(Guid profileId, CancellationToken ct);
     Task<List<WorkoutPlanDay>?> GetPreviewDaysAsync(Guid profileId, Guid planId, CancellationToken cancellationToken);
     Task<List<MemberTrainingPlan>> ListAsync(Guid profileId, CancellationToken cancellationToken);
     Task<MemberWorkoutPlanAssignment?> GetAssignmentAsync(Guid profileId, Guid assignmentId, CancellationToken cancellationToken);
