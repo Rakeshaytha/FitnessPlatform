@@ -13,7 +13,8 @@
     </section>
     <section class="member-panel">
         <h2>Export your data</h2>
-        <p>Download a JSON copy of your account details, profile, workout and dietary preferences, and workout logs. The file may contain sensitive information.</p>
+        <p>Download a JSON copy of your account details, profile, consent history, workout and dietary preferences, and workout logs. The file may contain sensitive information.</p>
+        <p class="text-warning">Sync any queued offline workout logs before exporting so your download includes your latest sessions.</p>
         <button type="button" class="btn btn-primary" disabled="@(!ready || !signedIn || busy)" @onclick="DownloadAsync">Download my data</button>
         @if (message is not null)
         {
@@ -32,6 +33,20 @@
     <section class="member-panel">
         <h2>AI consent</h2><WorkoutAiConsentPanel />
     </section>
+    @if (signedIn && consents.Length > 0)
+    {
+        <section class="member-panel" aria-labelledby="consent-history-title">
+            <h2 id="consent-history-title">Consent history</h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var item in consents)
+                {
+                    <li @key="item.EventId" class="mb-1">
+                        <strong>@item.Purpose</strong> · @(item.Granted ? "Granted" : "Withdrawn") · Notice @item.NoticeVersion (@item.Locale) · @item.RecordedAtUtc.ToLocalTime().ToString("g")
+                    </li>
+                }
+            </ul>
+        </section>
+    }
     <section class="member-panel">
         <h2>Account deletion</h2>
         <p>@MemberPrivacyNotice.Deletion</p>
@@ -52,7 +67,9 @@
 
 @code {
     private const string DeletionPath = "api/member/privacy/deletion";
+    private const string ConsentsPath = "api/member/privacy/consents";
     private AccountDeletionStatus? deletion;
+    private ConsentEventRecord[] consents = [];
     private string? confirmation;
     private MemberPrivacyPreferences? privacyPreferences;
     private bool analyticsAllowed;
@@ -67,6 +84,7 @@
         {
             privacyPreferences = await Api.SendAsync<MemberPrivacyPreferences>(HttpMethod.Put, PreferencesPath,
                 new UpdateMemberPrivacyPreferences(analyticsAllowed));
+            consents = await Api.SendAsync<ConsentEventRecord[]>(HttpMethod.Get, ConsentsPath) ?? consents;
             message = "Privacy preference saved.";
         }
         catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException)
@@ -133,6 +151,7 @@
             {
                 privacyPreferences = await Api.SendAsync<MemberPrivacyPreferences>(HttpMethod.Get, PreferencesPath);
                 analyticsAllowed = privacyPreferences?.ProductAnalyticsAllowed ?? false;
+                consents = await Api.SendAsync<ConsentEventRecord[]>(HttpMethod.Get, ConsentsPath) ?? [];
             }
             catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException)
             { message = "Could not load your privacy preference."; }

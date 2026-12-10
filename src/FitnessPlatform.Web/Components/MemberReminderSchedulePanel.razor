@@ -1,0 +1,137 @@
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<section class="member-panel mt-3" aria-labelledby="reminder-schedule-title">
+    <h2 id="reminder-schedule-title" class="h5">Workout reminders (in-app &amp; schedule)</h2>
+
+    @if (evaluation is { ShouldPromptInApp: true })
+    {
+        <div class="alert alert-info" role="status">
+            <strong>Reminder:</strong> @evaluation.Message
+            <a href="workout" class="ms-2">Open today’s workout</a>
+        </div>
+    }
+    else if (evaluation is not null)
+    {
+        <p class="mb-2" role="status">
+            @evaluation.Message
+            @if (evaluation.NextReminderUtc is { } next)
+            {
+                <span> Next scheduled: @next.ToLocalTime().ToString("g").</span>
+            }
+        </p>
+    }
+
+    @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+
+    <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <fieldset disabled="@busy">
+            <label class="d-block mb-2">
+                <input type="checkbox" @bind="enabled" /> Enable workout reminders
+            </label>
+            <div class="catalog-actions mb-2">
+                <label>Reminder time
+                    <input class="form-control" type="time" value="@reminderTime" @onchange="e => reminderTime = e.Value?.ToString() ?? reminderTime" />
+                </label>
+                <label>Quiet hours start
+                    <input class="form-control" type="time" value="@quietStart" @onchange="e => quietStart = e.Value?.ToString() ?? quietStart" />
+                </label>
+                <label>Quiet hours end
+                    <input class="form-control" type="time" value="@quietEnd" @onchange="e => quietEnd = e.Value?.ToString() ?? quietEnd" />
+                </label>
+                <label>Time zone (IANA)
+                    <input class="form-control" type="text" list="reppath-timezones" maxlength="100" @bind="timeZoneId" />
+                    <datalist id="reppath-timezones">
+                        <option value="Asia/Dubai" />
+                        <option value="Asia/Kolkata" />
+                        <option value="UTC" />
+                    </datalist>
+                </label>
+            </div>
+            <fieldset class="mb-2">
+                <legend class="h6">Weekdays</legend>
+                <div class="catalog-actions">
+                    @foreach (var day in AllDays)
+                    {
+                        var selected = weekdays.Contains(day);
+                        <label>
+                            <input type="checkbox" checked="@selected" @onchange="e => ToggleDay(day, e.Value is true)" /> @day.ToString()[..3]
+                        </label>
+                    }
+                </div>
+            </fieldset>
+            <button type="submit" class="btn btn-outline-primary">Save reminder schedule</button>
+        </fieldset>
+    </form>
+    @if (notice is not null) { <p class="text-success mt-2 mb-0" role="status">@notice</p> }
+</section>
+
+@code {
+    private static readonly DayOfWeek[] AllDays =
+    [
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday,
+        DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+    ];
+
+    private bool enabled, busy;
+    private string reminderTime = "18:00", quietStart = "22:00", quietEnd = "07:00", timeZoneId = "Asia/Dubai";
+    private HashSet<DayOfWeek> weekdays = [DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday];
+    private WorkoutReminderEvaluationResponse? evaluation;
+    private string? error, notice;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var saved = await Api.SendAsync<WorkoutReminderSchedule>(HttpMethod.Get, "api/member/reminders/schedule");
+            if (saved is not null)
+            {
+                enabled = saved.Enabled;
+                reminderTime = FormatMinute(saved.LocalMinuteOfDay);
+                quietStart = FormatMinute(saved.QuietHoursStartMinute);
+                quietEnd = FormatMinute(saved.QuietHoursEndMinute);
+                timeZoneId = string.IsNullOrWhiteSpace(saved.TimeZoneId) ? "UTC" : saved.TimeZoneId;
+                weekdays = saved.Weekdays is { Count: > 0 } days ? [.. days] : [];
+            }
+            evaluation = await Api.SendAsync<WorkoutReminderEvaluationResponse>(HttpMethod.Get, "api/member/reminders/in-app-check");
+        }
+        catch (Exception ex) when (ex is WorkoutApiException or HttpRequestException or TaskCanceledException)
+        { error = "Could not load your reminder schedule."; }
+    }
+
+    private void ToggleDay(DayOfWeek day, bool isChecked)
+    {
+        if (isChecked) weekdays.Add(day);
+        else weekdays.Remove(day);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        notice = null;
+        try
+        {
+            var request = new WorkoutReminderSchedule(
+                enabled,
+                ParseMinute(reminderTime, 18 * 60),
+                weekdays.OrderBy(d => d).ToArray(),
+                ParseMinute(quietStart, 22 * 60),
+                ParseMinute(quietEnd, 7 * 60),
+                timeZoneId);
+            await Api.SendAsync<WorkoutReminderSchedule>(HttpMethod.Put, "api/member/reminders/schedule", request);
+            evaluation = await Api.SendAsync<WorkoutReminderEvaluationResponse>(HttpMethod.Get, "api/member/reminders/in-app-check");
+            notice = "Reminder schedule saved.";
+        }
+        catch (WorkoutApiException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        { error = "Reminder schedule could not be saved. Try again."; }
+        finally { busy = false; }
+    }
+
+    private static string FormatMinute(int minute) => $"{Math.Clamp(minute, 0, 1439) / 60:00}:{Math.Clamp(minute, 0, 1439) % 60:00}";
+
+    private static int ParseMinute(string value, int fallback) =>
+        TimeOnly.TryParse(value, out var time) ? time.Hour * 60 + time.Minute : fallback;
+}

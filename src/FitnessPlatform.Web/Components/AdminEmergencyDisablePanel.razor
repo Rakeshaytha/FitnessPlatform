@@ -1,0 +1,56 @@
+@using FitnessPlatform.Contracts.Administration
+
+<details class="mt-3">
+    <summary class="text-danger">Emergency disable (incident response)</summary>
+    <div class="border border-danger rounded p-3 mt-2">
+        <p class="mb-2">Immediately removes <strong>@TargetName</strong> from member discovery and records an immutable incident audit entry.</p>
+        @if (error is not null) { <p class="alert alert-danger" role="alert">@error</p> }
+        <form @onsubmit="DisableAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@(Disabled || busy)" class="admin-fields">
+                <label>Incident reference (e.g. INC-2026-001)
+                    <input class="form-control" required minlength="3" maxlength="100" @bind="incidentReference" />
+                </label>
+                <label>Reason for emergency disable
+                    <textarea class="form-control" rows="2" required minlength="5" maxlength="1000" @bind="reason"></textarea>
+                </label>
+                <div class="wide">
+                    <button type="submit" class="btn btn-danger">Confirm emergency disable</button>
+                </div>
+            </fieldset>
+        </form>
+        @if (notice is not null) { <p class="text-success mt-2 mb-0" role="status">@notice</p> }
+    </div>
+</details>
+
+@code {
+    [Inject(Key = "admin")] private MemberWorkoutApi Api { get; set; } = default!;
+    [Parameter, EditorRequired] public string Endpoint { get; set; } = "";
+    [Parameter, EditorRequired] public string TargetName { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnDisabled { get; set; }
+
+    private string incidentReference = "";
+    private string reason = "";
+    private string? error, notice;
+    private bool busy;
+
+    private async Task DisableAsync()
+    {
+        if (busy || Disabled) return;
+        busy = true;
+        error = null;
+        notice = null;
+        try
+        {
+            await Api.SendAsync<object>(HttpMethod.Post, Endpoint, new EmergencyDisableRequest(incidentReference, reason));
+            incidentReference = "";
+            reason = "";
+            notice = "Emergency disable recorded.";
+            await OnDisabled.InvokeAsync();
+        }
+        catch (WorkoutApiException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        { error = "Emergency disable could not be completed. Try again."; }
+        finally { busy = false; }
+    }
+}

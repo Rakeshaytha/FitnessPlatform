@@ -1,0 +1,96 @@
+@using FitnessPlatform.Contracts.Nutrition
+@inject MemberWorkoutApi Api
+
+<section class="member-panel mt-3" aria-labelledby="safe-meals-title">
+    <h2 id="safe-meals-title">Allergen-verified meals</h2>
+    <p>Only meals whose ingredients have verified allergen metadata matching your exclusions are shown.</p>
+
+    <div class="catalog-actions mb-2">
+        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="LoadAsync">Check safe meals</button>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-warning" role="alert">@error</div>
+    }
+
+    @if (result is { } data)
+    {
+        <p role="status">
+            @data.EligibleMeals.Count eligible meal(s)
+            @if (data.AppliedExclusions.Count > 0)
+            {
+                <span> · Exclusions: @string.Join(", ", data.AppliedExclusions)</span>
+            }
+            @if (data.ExcludedByAllergenCount > 0 || data.ExcludedByUnknownAllergenCount > 0)
+            {
+                <span> · Filtered out: @data.ExcludedByAllergenCount allergen match(es), @data.ExcludedByUnknownAllergenCount unverified ingredient(s)</span>
+            }
+        </p>
+
+        @if (!string.IsNullOrWhiteSpace(data.FallbackGuidance))
+        {
+            <div class="alert alert-info" role="status">
+                <p class="mb-1">@data.FallbackGuidance</p>
+                @if (!string.IsNullOrWhiteSpace(data.EditPreferencesRoute))
+                {
+                    <a href="@data.EditPreferencesRoute.TrimStart('/')">Edit food and allergy preferences</a>
+                }
+            </div>
+        }
+
+        @foreach (var meal in data.EligibleMeals)
+        {
+            <article class="nutrition-result mb-2" @key="meal.Id">
+                <header class="nutrition-card-header">
+                    <div>
+                        <h3>@meal.Name</h3>
+                        <p class="catalog-meta">@meal.Cuisine · @meal.DietType</p>
+                    </div>
+                    @if (meal.DailyCalories is int kcal)
+                    {
+                        <span class="nutrition-calories">@kcal kcal</span>
+                    }
+                </header>
+                <p class="mb-0">
+                    <strong>Declared allergens:</strong>
+                    @(meal.DeclaredAllergens.Count == 0 ? "None declared (verified)" : string.Join(", ", meal.DeclaredAllergens))
+                </p>
+            </article>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public string? Cuisine { get; set; }
+    [Parameter] public string? Diet { get; set; }
+
+    private SafeMealSearchResponse? result;
+    private string? error;
+    private bool busy;
+
+    private async Task LoadAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Cuisine)) query.Add($"cuisine={Uri.EscapeDataString(Cuisine)}");
+            if (!string.IsNullOrWhiteSpace(Diet)) query.Add($"diet={Uri.EscapeDataString(Diet)}");
+            var path = "api/member/nutrition/safe-meals" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+            result = await Api.SendAsync<SafeMealSearchResponse>(HttpMethod.Get, path);
+        }
+        catch (WorkoutApiException ex)
+        {
+            result = null;
+            error = ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            error = "Could not evaluate allergen-safe meals right now. Try again.";
+        }
+        finally { busy = false; }
+    }
+}

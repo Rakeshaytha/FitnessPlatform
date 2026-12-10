@@ -3,11 +3,21 @@
 <section aria-label="Member support">
     <h2>Member support</h2>
     @if (feedback is not null) { <p role="status">@feedback</p> }
-    <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => LoadAsync(page)">Refresh</button>
+    <div class="catalog-actions mb-2">
+        <label>Priority filter
+            <select class="form-select" @bind="priorityFilter" @bind:after="() => LoadAsync(1)">
+                <option value="">All priorities</option>
+                <option value="SafetyUrgent">SafetyUrgent</option>
+                <option value="AccessibilityEscalation">AccessibilityEscalation</option>
+                <option value="Normal">Normal</option>
+            </select>
+        </label>
+        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => LoadAsync(page)">Refresh</button>
+    </div>
     @foreach (var request in requests)
     {
         <section class="admin-card" @key="request.Reference">
-            <h3>@request.Category</h3>
+            <h3>@request.Category @(request.Priority != "Normal" ? $"· {request.Priority}" : "")</h3>
             <p>@request.Status · @request.Reference</p>
             <p>@request.Message</p>
             @if (!string.IsNullOrWhiteSpace(request.Reply)) { <p>@request.Reply</p> }
@@ -39,6 +49,7 @@
     private MemberSupportRequest[] requests = [];
     private MemberSupportRequest? selected;
     private string status = "Open";
+    private string priorityFilter = "";
     private string? reply, feedback;
     private int page = 1;
     private bool busy;
@@ -54,7 +65,10 @@
 
     private Task LoadAsync(int target) => RunAsync(async () =>
     {
-        requests = await Api.SendAsync<MemberSupportRequest[]>(HttpMethod.Get, $"{Path}?page={target}") ?? [];
+        var query = string.IsNullOrWhiteSpace(priorityFilter)
+            ? $"{Path}?page={target}"
+            : $"{Path}?page={target}&priority={Uri.EscapeDataString(priorityFilter)}";
+        requests = await Api.SendAsync<MemberSupportRequest[]>(HttpMethod.Get, query) ?? [];
         page = target;
         selected = null;
     });
