@@ -202,16 +202,7 @@ export async function enable(panel, account, exerciseId, tracking, callback) {
     field("clear").addEventListener("click", async () => {
         if (!window.confirm("Remove local workout logs? Unsynced sets will be lost.")) return;
         try {
-            await navigator.locks.request(databaseName, async () => {
-                const keys = await transaction("entries", "readonly", store => store.index("account").getAllKeys(account));
-                await transaction("entries", "readwrite", store => keys.forEach(key => store.delete(key)));
-                const changes = await transaction("changes", "readonly", store => store.index("account").getAllKeys(account));
-                await transaction("changes", "readwrite", store => changes.forEach(key => store.delete(key)));
-                await forgetPlan(account);
-                const plans = await transaction("planWorkouts", "readonly", store => store.index("account").getAllKeys(account));
-                await transaction("planWorkouts", "readwrite", store => plans.forEach(key => store.delete(key)));
-                await transaction("keys", "readwrite", store => store.delete(account));
-            });
+            await clearAccount(account);
             controls.hidden = true;
             delete panel.dataset.offlineReady;
             subscription.abort();
@@ -220,6 +211,23 @@ export async function enable(panel, account, exerciseId, tracking, callback) {
             status.textContent = "Local logs could not be removed. Try again.";
         }
     }, { signal: subscription.signal });
+}
+
+export async function clearAccount(account) {
+    if (!account) {
+        await forgetPlan();
+        return;
+    }
+    await navigator.locks.request(databaseName, async () => {
+        const keys = await transaction("entries", "readonly", store => store.index("account").getAllKeys(account));
+        await transaction("entries", "readwrite", store => keys.forEach(key => store.delete(key)));
+        const changes = await transaction("changes", "readonly", store => store.index("account").getAllKeys(account));
+        await transaction("changes", "readwrite", store => changes.forEach(key => store.delete(key)));
+        await forgetPlan(account);
+        const plans = await transaction("planWorkouts", "readonly", store => store.index("account").getAllKeys(account));
+        await transaction("planWorkouts", "readwrite", store => plans.forEach(key => store.delete(key)));
+        await transaction("keys", "readwrite", store => store.delete(account));
+    });
 }
 
 export async function savePlan(account, plan) {

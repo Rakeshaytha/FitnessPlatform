@@ -5,6 +5,7 @@ namespace FitnessPlatform.Mobile;
 internal sealed partial class MemberTrainingApi
 {
     private readonly string offlinePlanKey = MemberStorageKey(accessToken, "offline-plan");
+    private readonly string offlinePlanIndexKey = MemberStorageKey(accessToken, "offline-plan-index");
     private readonly long offlineSessionExpiry = ReadExpiry(accessToken);
 
     internal bool CanOpenOffline => offlineSessionExpiry > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -34,7 +35,12 @@ internal sealed partial class MemberTrainingApi
         try
         {
             var cached = new PlanCacheEntry<T>(DateTimeOffset.UtcNow, snapshot);
-            await SecureStorage.Default.SetAsync($"{offlinePlanKey}-{id}", JsonSerializer.Serialize(cached));
+            var key = $"{offlinePlanKey}-{id}";
+            await SecureStorage.Default.SetAsync(key, JsonSerializer.Serialize(cached));
+            var saved = await SecureStorage.Default.GetAsync(offlinePlanIndexKey);
+            var index = saved is null ? new HashSet<string>() : JsonSerializer.Deserialize<HashSet<string>>(saved) ?? [];
+            if (index.Add(key))
+                await SecureStorage.Default.SetAsync(offlinePlanIndexKey, JsonSerializer.Serialize(index));
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
         {
@@ -54,6 +60,25 @@ internal sealed partial class MemberTrainingApi
         catch (Exception error) when (error is JsonException or IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
         {
             return null;
+        }
+    }
+
+    internal async Task ClearPlanSnapshotsAsync()
+    {
+        try
+        {
+            var saved = await SecureStorage.Default.GetAsync(offlinePlanIndexKey);
+            var index = saved is null ? null : JsonSerializer.Deserialize<HashSet<string>>(saved);
+            if (index is not null)
+            {
+                foreach (var key in index)
+                    SecureStorage.Default.Remove(key);
+            }
+            SecureStorage.Default.Remove(offlinePlanIndexKey);
+        }
+        catch (Exception error) when (error is JsonException or IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+        {
+            SecureStorage.Default.Remove(offlinePlanIndexKey);
         }
     }
 

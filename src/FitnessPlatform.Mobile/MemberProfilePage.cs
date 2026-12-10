@@ -90,6 +90,12 @@ internal sealed class MemberProfilePage : MemberContentPage
                 ("▤", "Nutrition", () => Navigation.PushAsync(new MemberNutritionPage(api))))));
         var signOut = TextAction("Sign out", async () =>
         {
+            if (await api.HasPendingOfflineWorkAsync() &&
+                !await DisplayAlertAsync("Unsynced workout changes",
+                    "You have queued offline workout changes on this device. Signing out will remove local offline data.",
+                    "Sign out and remove", "Cancel"))
+                return;
+            await api.ClearLocalOfflineDataAsync();
             MainPage.ClearMemberSession();
             var window = Window;
             await Navigation.PopModalAsync(animated: false);

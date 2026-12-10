@@ -86,14 +86,14 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
 #endif
         async Task SyncForegroundAsync()
         {
-            await api.SyncPendingWorkoutAsync();
+            await api.SyncPendingWorkoutAsync(includeQuarantined: false);
             await api.HealthWorkoutSync.CheckOnForegroundAsync();
         }
         async void SyncOnActivated(object? sender, EventArgs args) => await SyncForegroundAsync();
         async void SyncOnReconnect(object? sender, ConnectivityChangedEventArgs args)
         {
             if (args.NetworkAccess == NetworkAccess.Internet && activeWindow is not null)
-                await api.SyncPendingWorkoutAsync();
+                await api.SyncPendingWorkoutAsync(includeQuarantined: false);
         }
 
         Loaded += async (_, _) =>
@@ -109,7 +109,7 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
             offlinePlanRetry?.Cancel();
             offlinePlanRetry?.Dispose();
             offlinePlanRetry = new CancellationTokenSource();
-            _ = RetryOfflinePlansAsync(api, offlinePlanRetry.Token);
+            _ = RetryOfflineWorkoutsAsync(api, offlinePlanRetry.Token);
 #endif
             await Task.WhenAll(RefreshAvatarsAsync(api), SyncForegroundAsync());
         };
@@ -137,17 +137,23 @@ internal sealed class MemberTabsPage : Microsoft.Maui.Controls.TabbedPage
     }
 
 #if ANDROID
-    private static async Task RetryOfflinePlansAsync(MemberTrainingApi api, CancellationToken cancellationToken)
+    private static async Task RetryOfflineWorkoutsAsync(MemberTrainingApi api, CancellationToken cancellationToken)
     {
         // Android may report limited access or signal a connection before the API is reachable.
-        // Keep retrying finished drafts while the member screen is loaded.
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        // Retry all non-quarantined offline workout queues with capped exponential backoff while loaded.
+        var consecutiveFailures = 0;
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
+            while (!cancellationToken.IsCancellationRequested)
             {
-                if (Connectivity.Current.NetworkAccess != NetworkAccess.None)
-                    await api.SyncOfflinePlanWorkoutsAsync(cancellationToken);
+                await Task.Delay(FitnessPlatform.Contracts.WorkoutSessions.OfflineSyncPolicy.RetryDelay(consecutiveFailures), cancellationToken);
+                if (Connectivity.Current.NetworkAccess == NetworkAccess.None)
+                {
+                    consecutiveFailures = 0;
+                    continue;
+                }
+                var hadTransientFailure = await api.SyncPendingWorkoutAsync(includeQuarantined: false, cancellationToken);
+                consecutiveFailures = hadTransientFailure ? Math.Min(consecutiveFailures + 1, 4) : 0;
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

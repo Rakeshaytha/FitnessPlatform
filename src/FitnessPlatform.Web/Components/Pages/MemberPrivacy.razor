@@ -87,9 +87,21 @@
         message = null;
         try
         {
+            string? accountId = null;
+            if (action == "confirm")
+            {
+                try { accountId = (await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me"))?.Id.ToString("D"); }
+                catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or JsonException) { }
+            }
             deletion = await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post, $"{DeletionPath}/{action}", input);
             if (deletion?.ConfirmedAtUtc is not null)
             {
+                try
+                {
+                    await using var offline = await JS.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+                    await offline.InvokeVoidAsync("clearAccount", accountId);
+                }
+                catch (JSException) { }
                 await Api.SignOutAsync();
                 signedIn = false;
                 message = "Account access was disabled. Save your reference to track the request.";
