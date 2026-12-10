@@ -17,8 +17,9 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
         foreach (var set in request.Sets)
         {
             if (set is null) return WorkoutSessionChangeResult.BadRequest(new { Error = "Enter values for every set." });
-            var error = WorkoutSessionSetValidator.ValidateMeasurements(set.Reps, set.WeightKg, set.DurationSeconds, set.DistanceMeters, null, null)
-                ?? WorkoutSessionSetValidator.ValidateCompletedPerformance(set.Reps, set.DurationSeconds, set.DistanceMeters);
+            var error = WorkoutSessionSetValidator.ValidateMeasurements(set.Reps, set.WeightKg, set.DurationSeconds, set.DistanceMeters, null, set.Rpe)
+                ?? WorkoutSessionSetValidator.ValidateCompletedPerformance(set.Reps, set.DurationSeconds, set.DistanceMeters)
+                ?? WorkoutSessionRequestValidator.ValidateNotes(set.Notes);
             if (error is not null) return WorkoutSessionChangeResult.BadRequest(new { Error = error });
         }
 
@@ -34,7 +35,8 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
         {
             var recorded = existing.WorkoutPlanId is null ? existing.Exercises.SingleOrDefault() : null;
             if (recorded?.ExerciseId != request.ExerciseId || existing.TimeZoneId != request.TimeZoneId ||
-                !recorded.Sets.OrderBy(set => set.SetNumber).Select(set => new LoggedExerciseSet(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, set.ActualDistanceMeters))
+                !recorded.Sets.OrderBy(set => set.SetNumber).Select(set => new LoggedExerciseSet(set.ActualReps, set.ActualWeightKg, set.ActualDurationSeconds, set.ActualDistanceMeters)
+                    { Rpe = set.Rpe, Notes = set.Notes })
                     .SequenceEqual(request.Sets))
                 return WorkoutSessionChangeResult.Conflict(new { Error = "This entry ID was already used for a different workout log." });
             return WorkoutSessionChangeResult.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(existing));
@@ -75,6 +77,8 @@ public sealed class DirectExerciseLogging(IWorkoutSessionChangeStore store, Time
                 ActualWeightKg = set.WeightKg,
                 ActualDurationSeconds = set.DurationSeconds,
                 ActualDistanceMeters = set.DistanceMeters,
+                Rpe = set.Rpe,
+                Notes = set.Notes,
                 Status = WorkoutSessionSetStatuses.Completed,
                 CompletedAtUtc = now,
                 CreatedAtUtc = now,

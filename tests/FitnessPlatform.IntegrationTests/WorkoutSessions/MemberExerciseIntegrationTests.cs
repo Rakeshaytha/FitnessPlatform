@@ -20,19 +20,28 @@ public sealed class MemberExerciseIntegrationTests
         await WorkoutSessionTestData.AuthenticateAsync(other, nonOwner.Email);
 
         using var created = await owner.PostAsJsonAsync("/api/exercise-library/custom",
-            new CreateMemberExercise("My plank variation", "Abdominals", "Bodyweight", "Home", "Mobility", null, "https://example.com/plank.png"));
+            new CreateMemberExercise("My plank variation", "Abdominals", null, "Home", "Mobility", null, "https://example.com/plank.png"));
         created.EnsureSuccessStatusCode();
         var item = await created.Content.ReadFromJsonAsync<MemberExerciseCreated>();
         Assert.NotNull(item);
         var path = $"/api/exercise-library/{item.Id}";
         using var owned = await owner.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, owned.StatusCode);
+        Assert.Equal("Bodyweight", (await owned.Content.ReadFromJsonAsync<ExerciseResponse>())?.Equipment);
         using var hidden = await other.GetAsync(path);
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
 
         var groups = await owner.GetFromJsonAsync<List<ExerciseGroupTile>>("/api/exercise-library/groups");
         Assert.NotNull(groups);
         Assert.Contains(groups, group => group.Name == "Abdominals" && group.ImageUrl != null);
+
+        const string category = "/api/exercise-library?muscleGroup=Abdominals";
+        var ownerCategory = await owner.GetFromJsonAsync<List<ExerciseResponse>>(category);
+        var otherCategory = await other.GetFromJsonAsync<List<ExerciseResponse>>(category);
+        Assert.NotNull(ownerCategory);
+        Assert.NotNull(otherCategory);
+        Assert.Contains(ownerCategory, exercise => exercise.Id == item.Id && exercise.MuscleGroup == "Abdominals");
+        Assert.DoesNotContain(otherCategory, exercise => exercise.Id == item.Id);
 
         const string plans = "/api/member/workout-plans";
         var plan = new CreateWorkoutPlanRequest

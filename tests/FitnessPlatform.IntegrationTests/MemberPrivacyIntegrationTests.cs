@@ -50,6 +50,13 @@ public sealed class MemberPrivacyIntegrationTests
         await WorkoutSessionTestData.AuthenticateAsync(member, first.Email);
         await WorkoutSessionTestData.AuthenticateAsync(other, second.Email);
         const string path = "/api/member/privacy/preferences";
+        const string events = "/api/member/privacy/product-milestones";
+        const string exportPath = "/api/member/privacy/export";
+        var planStarted = new RecordProductMilestone("plan-started", "ios");
+        using var optedOutEvent = await member.PostAsJsonAsync(events, planStarted);
+        Assert.Equal(HttpStatusCode.NoContent, optedOutEvent.StatusCode);
+        using var optedOutExport = await member.GetFromJsonAsync<JsonDocument>(exportPath);
+        Assert.Empty(optedOutExport!.RootElement.GetProperty("productMilestones").EnumerateArray());
 
         var initial = await member.GetFromJsonAsync<MemberPrivacyPreferences>(path);
         Assert.NotNull(initial);
@@ -64,11 +71,25 @@ public sealed class MemberPrivacyIntegrationTests
         Assert.True(current?.ProductAnalyticsAllowed);
         Assert.NotNull(current?.UpdatedAtUtc);
         Assert.False((await other.GetFromJsonAsync<MemberPrivacyPreferences>(path))!.ProductAnalyticsAllowed);
-        using var export = await member.GetFromJsonAsync<JsonDocument>("/api/member/privacy/export");
+        using var invalid = await member.PostAsJsonAsync(events, planStarted with { Platform = "web" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var recorded = await member.PostAsJsonAsync(events, planStarted);
+        Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
+        using var repeated = await member.PostAsJsonAsync(events, planStarted with { Platform = "android" });
+        Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
+        using var export = await member.GetFromJsonAsync<JsonDocument>(exportPath);
+        var milestone = Assert.Single(export!.RootElement.GetProperty("productMilestones").EnumerateArray());
+        Assert.Equal("ios", milestone.GetProperty("platform").GetString());
+        using var otherExport = await other.GetFromJsonAsync<JsonDocument>(exportPath);
+        Assert.Empty(otherExport!.RootElement.GetProperty("productMilestones").EnumerateArray());
         Assert.True(export!.RootElement.GetProperty("privacyPreferences").GetProperty("productAnalyticsAllowed").GetBoolean());
 
         using var withdrawal = await member.PutAsJsonAsync(path, new UpdateMemberPrivacyPreferences(false));
         withdrawal.EnsureSuccessStatusCode();
+        using var blockedEvent = await member.PostAsJsonAsync(events, new RecordProductMilestone("first-workout-logged", "android"));
+        Assert.Equal(HttpStatusCode.NoContent, blockedEvent.StatusCode);
+        using var afterWithdrawal = await member.GetFromJsonAsync<JsonDocument>(exportPath);
+        Assert.Single(afterWithdrawal!.RootElement.GetProperty("productMilestones").EnumerateArray());
         Assert.False((await member.GetFromJsonAsync<MemberPrivacyPreferences>(path))!.ProductAnalyticsAllowed);
     }
 }

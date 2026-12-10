@@ -5,6 +5,7 @@
 @inject IJSRuntime Js
 
 <div class="library-exercise-log">
+    <ExerciseAnalyticsDisclosure ExerciseId="ExerciseId" @key="(ExerciseId, saved)" />
     @if (sets.Count == 0)
     {
         <button type="button" class="btn btn-outline-primary" @onclick="Open">Log exercise</button>
@@ -12,15 +13,16 @@
     else
     {
         <form class="member-panel mt-2" @onsubmit="AddSet" @onsubmit:preventDefault>
-            <fieldset disabled="@busy">
+            <fieldset disabled="@(busy || saved)">
                 <legend class="h5">Log @ExerciseName</legend>
+                <ExerciseCard Name="@ExerciseName">
                 @if (Guide is { } guide)
                 {
-                    <ExerciseGuideTabs Exercise="guide" ShowName="false" />
+                    <details class="exercise-log-guide"><summary>Guide &amp; Muscles</summary><ExerciseGuideTabs Exercise="guide" ShowName="false" /></details>
                 }
                 <PreviousExerciseSet ExerciseId="ExerciseId" Settings="settings" />
                 <p>@Mode.ValidateSet(null, null, null)</p>
-                @if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
+                @if (!saved && settings.ShowsTimer(WorkoutTimerLevels.Exercise))
                 {
                     <WorkoutElapsedTimer Label="Exercise time" Settings="settings"
                         ExerciseClock="exerciseClock" OnExerciseToggle="StateHasChanged" />
@@ -31,10 +33,26 @@
                 }
                 @if (copyMessage is not null) { <p role="status">@copyMessage</p> }
                 @if (error is not null) { <p class="alert alert-warning" role="alert">@error</p> }
+                @if (saved || sets.Count > 1)
+                {
+                    <h4 class="h6 mt-3">Completed sets</h4>
+                }
                 @foreach (var row in sets)
                 {
+                    @if (!saved && sets.Count > 1 && ReferenceEquals(row, sets[^1]))
+                    {
+                        <h4 class="h6 mt-3">Current set</h4>
+                    }
                     <div class="exercise-log-set" @key="row">
                         <strong>Set @(sets.IndexOf(row) + 1)</strong>
+                        @if (!saved && ReferenceEquals(row, sets[^1]) &&
+                            (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
+                        {
+                            <SetTimingControls Timing="row.Timing" Settings="settings" RestUntil="restDeadline"
+                                RestSeconds="@restTotal" Confirmation="@RestConfirmation" OnUndo="@(!CanUndoDraft ? default : EventCallback.Factory.Create(this, UndoLastDraft))" ReadyLabel="@($"Ready for set {sets.IndexOf(row) + 1}")" OnExtend="ExtendRest" OnSkip="() => restDeadline = null"
+                                DurationChanged="StateHasChanged" OnUseTime="@(Mode.UsesDuration() ? seconds => row.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
+                                ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exerciseClock?.IsPaused == true)" />
+                        }
                         <div class="compact-set-fields">
                             @if (Mode.UsesDuration())
                             {
@@ -62,20 +80,12 @@
 </div>
                             }
                         </div>
-                        @if (ReferenceEquals(row, sets[^1]) &&
-                            (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
-                        {
-                            <SetTimingControls Timing="row.Timing" Settings="settings" RestUntil="restDeadline"
-                                RestSeconds="@restTotal" Confirmation="@RestConfirmation" OnUndo="@(!CanUndoDraft ? default : EventCallback.Factory.Create(this, UndoLastDraft))" ReadyLabel="@($"Ready for set {sets.IndexOf(row) + 1}")" OnExtend="ExtendRest" OnSkip="() => restDeadline = null"
-                                DurationChanged="StateHasChanged" OnUseTime="@(Mode.UsesDuration() ? seconds => row.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
-                                ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) && exerciseClock?.IsPaused == true)" />
-                        }
                         <div class="compact-logger-actions">
-                            @if (ReferenceEquals(row, sets[^1]) && sets.Count < 50)
+                            @if (!saved && ReferenceEquals(row, sets[^1]) && sets.Count < 50)
                             {
                                 <button type="submit" class="btn btn-primary set-primary-action" disabled="@(SetError(row) is not null)">@(row.Reps is int count ? $"Log {count} reps" + (row.WeightKg is decimal weight ? $" · {weight:0.###} {settings.WeightUnit}" : "") : "Log set")</button>
                             }
-                            <button type="button" class="btn btn-outline-secondary workout-icon" popovertarget="@($"library-set-{row.Id}")" aria-label="Set details" title="Set details">ⓘ</button>
+                            <button type="button" class="btn btn-outline-secondary set-detail-trigger" popovertarget="@($"library-set-{row.Id}")" aria-label="RPE and notes" title="Set details">＋ RPE / Notes</button>
                             <details class="compact-logger-menu">
                                 <summary class="btn btn-outline-secondary workout-icon" aria-label="More set actions">⋯</summary>
                                 <div>
@@ -92,6 +102,8 @@
                                 <strong>Set details</strong>
                                 <button type="button" class="btn btn-sm btn-outline-secondary workout-icon" popovertarget="@($"library-set-{row.Id}")" popovertargetaction="hide" aria-label="Close set details">×</button>
                             </div>
+                            <label>RPE (optional) <input class="form-control" type="number" min="1" max="10" step="0.5" @bind="row.Rpe" /></label>
+                            <label>Notes (optional) <input class="form-control" maxlength="1000" @bind="row.Notes" /></label>
                             <p>@Mode.ValidateSet(null, null, null)</p>
                             @if (!Mode.UsesDuration())
                             {
@@ -100,16 +112,30 @@
                         </div>
                     </div>
                 }
-                <div class="catalog-actions mt-3">
-                    <button type="button" class="btn btn-primary" @onclick="SaveAsync">Complete</button>
-                    <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Cancel logging" title="Cancel logging" @onclick="Close">×</button>
-                </div>
+                @if (!saved)
+                {
+                    <div class="catalog-actions mt-3">
+                        <button type="button" class="btn btn-primary" @onclick="SaveAsync">Complete</button>
+                        <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Cancel logging" title="Cancel logging" @onclick="Close">×</button>
+                    </div>
+                }
+                </ExerciseCard>
             </fieldset>
         </form>
     }
     @if (saved)
     {
-        <p class="mt-2" role="status">Exercise saved. <a href="workout/history">View workout history</a></p>
+        <p class="mt-2" role="status">Exercise saved to workout history.</p>
+        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="Open">Log another session</button>
+        <a href="workout/history">View workout history</a>
+        @if (savedWorkout is { } completed && WorkoutRecap.From(completed) is { } recap)
+        {
+            <section class="member-panel" aria-label="AI workout recap">
+                <h3>AI workout recap</h3>
+                <p>@recap.Evidence(settings.DisplayWeight, settings.WeightUnit)</p>
+                <WorkoutAiConsentPanel @key="completed.Session.Id" SessionId="completed.Session.Id" />
+            </section>
+        }
         <WorkoutHighlight Summary="summary" Settings="settings" />
     }
 </div>
@@ -129,6 +155,7 @@
     private Guid entryId;
     private ExerciseElapsedClock? exerciseClock;
     private WorkoutSessionSummaryResponse? summary;
+    private WorkoutSessionDetailResponse? savedWorkout;
     private bool busy, saved;
     private string? error, copyMessage;
 
@@ -171,7 +198,7 @@
 
     private async Task AddSet()
     {
-        if (busy || sets.Count is 0 or >= 50) return;
+        if (busy || saved || sets.Count is 0 or >= 50) return;
         var previous = sets[^1];
         if (SetError(previous) is not null) return;
         error = null;
@@ -194,7 +221,9 @@
         autoRest = settings.AutoRestTimer;
         entryId = Guid.NewGuid();
         exerciseClock = new ExerciseElapsedClock(DateTime.UtcNow);
+        Close();
         saved = false;
+        savedWorkout = null;
         sets.Add(new());
     }
 
@@ -231,7 +260,7 @@
 
     private async Task SaveAsync()
     {
-        if (busy) return;
+        if (busy || saved || sets.Count == 0) return;
         error = null;
         var pending = sets[^1];
         var included = sets.Count > 1 && pending.Reps is null && pending.WeightKg is null && pending.Distance is null && string.IsNullOrWhiteSpace(pending.DurationText)
@@ -247,10 +276,14 @@
             var request = new LogExerciseRequest(entryId, ExerciseId, zone,
                 included.Select(set => new LoggedExerciseSet(set.Reps,
                     set.WeightKg is decimal weight ? settings.WeightInKg(weight) : null, DurationFor(set),
-                    set.Distance is decimal distance ? settings.DistanceInMetres(distance) : null)).ToList());
+                    set.Distance is decimal distance ? settings.DistanceInMetres(distance) : null)
+                    { Rpe = set.Rpe, Notes = set.Notes }).ToList());
             var result = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", request);
-            Close();
+            if (included.Count < sets.Count) sets.RemoveAt(sets.Count - 1);
+            restDeadline = null;
+            exerciseClock = null;
             saved = true;
+            savedWorkout = result;
             summary = null;
             if (result is not null)
             {
@@ -282,5 +315,7 @@
         public decimal? WeightKg { get; set; }
         public decimal? Distance { get; set; }
         public string? DurationText { get; set; }
+        public decimal? Rpe { get; set; }
+        public string? Notes { get; set; }
     }
 }

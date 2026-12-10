@@ -42,6 +42,10 @@ public static class WorkoutSessionResponseMapper
             ExportActivity = exportActivity,
             ExportDistanceMeters = exportActivity is not null && sets.Any(set => set.Status == WorkoutSessionSetStatuses.Completed && set.ActualDistanceMeters.HasValue)
                 ? sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed).Sum(set => set.ActualDistanceMeters) : null,
+            RecordedVolumeKg = sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed)
+                .Sum(set => set.ActualWeightKg * set.ActualReps),
+            PeakSetWeightKg = sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed)
+                .Max(set => set.ActualWeightKg),
             Id = session.Id,
             ThumbnailUrl = exercises.OrderBy(item => item.ExerciseOrder).Select(item => item.Exercise?.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)),
             UserProfileId = session.UserProfileId,
@@ -51,6 +55,7 @@ public static class WorkoutSessionResponseMapper
 
             WorkoutPlanId = session.WorkoutPlanId,
             WorkoutPlanDayId = session.WorkoutPlanDayId,
+            AllowFreestyle = session.AllowFreestyle,
 
             WorkoutPlanName = session.WorkoutPlanName,
 

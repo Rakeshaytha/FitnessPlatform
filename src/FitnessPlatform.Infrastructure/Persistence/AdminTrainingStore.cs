@@ -175,6 +175,7 @@ public sealed class AdminTrainingStore(FitnessPlatformDbContext db) : IAdminTrai
                         Description = d.Description,
                         IsRestDay = d.IsRestDay,
                         EstimatedDurationMinutes = d.EstimatedDurationMinutes,
+                        AllowFreestyle = d.AllowFreestyle,
 
                         Exercises = db.WorkoutPlanExercises
                             .Where(e => e.WorkoutPlanDayId == d.Id)

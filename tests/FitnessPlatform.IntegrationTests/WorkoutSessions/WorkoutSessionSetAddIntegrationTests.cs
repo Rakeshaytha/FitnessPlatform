@@ -212,7 +212,7 @@ public sealed class WorkoutSessionSetAddIntegrationTests
     {
         using var factory = WorkoutSessionTestData.CreateFactory();
         using var client = WorkoutSessionTestData.CreateClient(factory);
-        var active = await StartExerciseAsync(factory, client);
+        var active = await StartExerciseAsync(factory, client, allowIndependentExercises: differentExercises);
         var first = active.Exercises.First().Id;
         var second = differentExercises ? active.Exercises.Last().Id : first;
         if (differentExercises)
@@ -290,10 +290,10 @@ public sealed class WorkoutSessionSetAddIntegrationTests
     }
 
     private static async Task<WorkoutSessionDetailResponse> StartExerciseAsync(
-        FitnessPlatformWebApplicationFactory factory, HttpClient client)
+        FitnessPlatformWebApplicationFactory factory, HttpClient client, bool allowIndependentExercises = false)
     {
         var fixture = await WorkoutSessionTestData.PrepareAssignedMemberAsync(factory, client);
-        var session = await WorkoutSessionExecutionTestData.StartAsync(client, fixture);
+        var session = await WorkoutSessionExecutionTestData.StartAsync(client, fixture, allowIndependentExercises: allowIndependentExercises);
         return await WorkoutSessionExecutionTestData.StartExerciseAsync(
             client, session.Session.Id, session.Exercises.First().Id, session.Session.RowVersion);
     }

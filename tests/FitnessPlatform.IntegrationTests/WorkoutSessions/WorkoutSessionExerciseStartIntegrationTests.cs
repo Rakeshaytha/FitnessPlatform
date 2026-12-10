@@ -139,7 +139,7 @@ public sealed class WorkoutSessionExerciseStartIntegrationTests
             .PrepareAssignedMemberAsync(factory, client);
 
         var initial = await WorkoutSessionExecutionTestData
-            .StartAsync(client, fixture);
+            .StartAsync(client, fixture, allowIndependentExercises: true);
 
         var exercises = initial.Exercises
             .OrderBy(x => x.ExerciseOrder)

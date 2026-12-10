@@ -30,6 +30,9 @@
         }
     </section>
     <section class="member-panel">
+        <h2>AI consent</h2><WorkoutAiConsentPanel />
+    </section>
+    <section class="member-panel">
         <h2>Account deletion</h2>
         <p>@MemberPrivacyNotice.Deletion</p>
         <button type="button" class="btn btn-outline-danger" disabled="@(!ready || !signedIn || busy)" @onclick="RequestDeletionAsync">Request account deletion</button>

@@ -15,6 +15,9 @@ public sealed class WorkoutSessionResponse
     public decimal? ExportDistanceMeters { get; set; }
     public bool CanExportToHealth => Status == "Completed" && HealthSource is null && !IncludesSyncedWorkout;
 
+    public decimal? RecordedVolumeKg { get; set; }
+    public decimal? PeakSetWeightKg { get; set; }
+
     public string? ThumbnailUrl { get; set; }
 
     public Guid UserProfileId { get; set; }
@@ -24,6 +27,7 @@ public sealed class WorkoutSessionResponse
     public Guid? WorkoutPlanId { get; set; }
 
     public Guid? WorkoutPlanDayId { get; set; }
+    public bool AllowFreestyle { get; set; }
 
     public string WorkoutPlanName { get; set; } = string.Empty;
 

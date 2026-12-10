@@ -1,0 +1,9 @@
+@using FitnessPlatform.Contracts.Exercises
+
+<span class="library-category-icon" aria-hidden="true">
+    <img width="62" height="62" src="@($"exercise-icons/{ExerciseCategoryAnatomy.IconName(Category)}.svg")" alt="" />
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Category { get; set; } = "";
+}

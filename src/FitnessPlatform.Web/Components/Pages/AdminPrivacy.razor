@@ -46,8 +46,10 @@
             <section class="member-panel">
                 <h2>Record deletion completion</h2>
                 <p>Confirm only after verifying processor and backup removal for request <code>@followUp</code>.</p>
+                <label class="d-block"><input type="checkbox" @bind="processorsVerified" disabled="@busy" /> Processor removal verified</label>
+                <label class="d-block"><input type="checkbox" @bind="backupsVerified" disabled="@busy" /> Backup removal verified</label>
                 <label>Type COMPLETE <input class="form-control" autocomplete="off" @bind="completionConfirmation" @bind:event="oninput" /></label>
-                <button type="button" class="btn btn-primary" disabled="@(busy || completionConfirmation != "COMPLETE")" @onclick="CompleteAsync">Record completion</button>
+                <button type="button" class="btn btn-primary" disabled="@(busy || !CanComplete)" @onclick="CompleteAsync">Record completion</button>
                 <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => completionReference = null">Cancel</button>
             </section>
         }
@@ -130,18 +132,23 @@
     });
     private Guid? completionReference;
     private string completionConfirmation = "";
+    private bool processorsVerified;
+    private bool backupsVerified;
+    private bool CanComplete => processorsVerified && backupsVerified && completionConfirmation == "COMPLETE";
 
     private void SelectCompletion(Guid reference)
     {
         completionReference = reference;
+        processorsVerified = false;
+        backupsVerified = false;
         completionConfirmation = "";
     }
 
     private Task CompleteAsync() => RunAsync(async () =>
     {
-        if (completionReference is not Guid reference || completionConfirmation != "COMPLETE") return;
+        if (completionReference is not Guid reference || !CanComplete) return;
         await Api.SendAsync<AccountDeletionStatus>(HttpMethod.Post,
-            $"api/admin/privacy/deletion-requests/{reference}/complete", new AccountDeletionConfirmation(reference, completionConfirmation));
+            $"api/admin/privacy/deletion-requests/{reference}/complete", new AccountDeletionCompletion(reference, completionConfirmation, processorsVerified, backupsVerified));
         completionReference = null;
         completionConfirmation = "";
         await FetchAsync(1);

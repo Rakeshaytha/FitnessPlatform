@@ -24,7 +24,8 @@ public interface IWorkoutSessionChangeStore
     Task<WorkoutExercisePersonalRecordsResponse?> ReadPersonalRecordsAsync(Guid profileId, Guid exerciseId, CancellationToken cancellationToken);
     Task<WorkoutSessionExercise?> ReadProgressionExerciseAsync(Guid profileId, Guid exerciseId, CancellationToken cancellationToken);
     Task<List<WorkoutRepBenchmark>> ReadRepBenchmarksAsync(Guid profileId, Guid[] exerciseIds, DateTime before, CancellationToken ct);
-    Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct);
+    Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct,
+        DateOnly? from = null, DateOnly? to = null, Guid? assignmentId = null);
     Task<List<WorkoutAnalyticsSet>> ReadAnalyticsAsync(Guid profileId, DateOnly from, DateOnly to, Guid? assignmentId, CancellationToken ct);
     Task<List<AnalyticsAssignment>> ReadAnalyticsAssignmentsAsync(Guid profileId, DateOnly to, CancellationToken ct);
     Task<List<AnalyticsPlanSession>> ReadAnalyticsPlanSessionsAsync(Guid profileId, DateOnly from, DateOnly to, CancellationToken ct);

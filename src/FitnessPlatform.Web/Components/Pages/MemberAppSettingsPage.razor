@@ -2,38 +2,74 @@
 @rendermode InteractiveServer
 @using FitnessPlatform.Contracts.Profiles
 @inject MemberWorkoutApi Api
+@inject IJSRuntime Js
 
 <PageTitle>Settings | RepPath Beta 4.0</PageTitle>
 <section class="member-workspace">
-    <h1 class="member-page-title">Settings</h1>
+    <h1 class="member-page-title" lang="@locale.Code" dir="@Direction">@locale.Settings</h1>
     <a href="profile">Back to my profile</a>
     @if (settings is not null)
     {
-        <form class="member-panel mt-3" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <form lang="@locale.Code" dir="@Direction" class="member-panel mt-3" @onsubmit="SaveAsync" @onsubmit:preventDefault>
             <div class="catalog-actions">
-                <label>Weight unit<select class="form-select" @bind="weightChoice"><option value="false">Kilograms (kg)</option><option value="true">Pounds (lb)</option></select></label>
-                <label>Distance unit<select class="form-select" @bind="distanceChoice"><option value="false">Kilometres (km)</option><option value="true">Miles (mi)</option></select></label>
-                <label>Timer display<select class="form-select" @bind="timerChoice" @bind:after="UpdateRestFormat"><option value="false">Seconds</option><option value="true">Minutes and seconds</option></select></label>
-                <label>Default rest (@TimerFormat.DurationInputUnit)<input class="form-control" type="text" required maxlength="12" @bind="rest" /></label>
+                <label>@Ui("Weight unit")<select class="form-select" @bind="weightChoice"><option value="false">Kilograms (kg)</option><option value="true">Pounds (lb)</option></select></label>
+                <label>@Ui("Distance unit")<select class="form-select" @bind="distanceChoice"><option value="false">Kilometres (km)</option><option value="true">Miles (mi)</option></select></label>
+                <label>@Ui("Timer display")<select class="form-select" @bind="timerChoice" @bind:after="UpdateRestFormat"><option value="false">@Ui("Seconds")</option><option value="true">@Ui("Minutes and seconds")</option></select></label>
+                <label>@Ui("Default rest") (@TimerFormat.DurationInputUnit)<input class="form-control" type="text" required maxlength="12" @bind="rest" /></label>
             </div>
             <fieldset class="my-3">
-                <legend class="h5">Show timers for</legend>
+                <legend class="h5">@Ui("Show timers for")</legend>
                 <div class="catalog-actions">
-                    <label><input type="checkbox" @bind="showWorkout" /> Workout</label>
-                    <label><input type="checkbox" @bind="showExercise" /> Exercise</label>
-                    <label><input type="checkbox" @bind="showSet" /> Set</label>
-                    <label><input type="checkbox" @bind="showRep" /> Rep</label>
-                    <label><input type="checkbox" @bind="showRest" /> Rest</label>
+                    <label><input type="checkbox" @bind="showWorkout" /> @Ui("Workout timer")</label>
+                    <label><input type="checkbox" @bind="showExercise" /> @Ui("Exercise timer")</label>
+                    <label><input type="checkbox" @bind="showSet" /> @Ui("Set timer")</label>
+                    <label><input type="checkbox" @bind="showRep" /> @Ui("Rep timer")</label>
+                    <label><input type="checkbox" @bind="showRest" /> @Ui("Rest timer")</label>
                 </div>
-                <label class="d-block mt-2"><input type="checkbox" @bind="automatic" disabled="@(!showRest)" /> Start the rest timer automatically after a set</label>
+                <label class="d-block mt-2"><input type="checkbox" @bind="automatic" disabled="@(!showRest)" /> @Ui("Start rest after each set")</label>
             </fieldset>
-            <button class="btn btn-primary" disabled="@busy">Save settings</button>
+            <button class="btn btn-primary" disabled="@busy">@Ui("Save settings")</button>
         </form>
     }
+    <section class="member-panel mt-3">
+        <h2 class="h5" lang="@locale.Code" dir="@Direction">@locale.PreviewLabel</h2>
+        <label for="member-language" lang="@locale.Code">@locale.Language</label>
+        <select class="form-select" id="member-language" value="@locale.Code" @onchange="ChangeLanguageAsync">
+            @foreach (var language in MemberLanguage.Options.Where(item => !item.Indian))
+            {
+                <option value="@language.Code" lang="@language.Code">@language.Name</option>
+            }
+            <optgroup label="India">
+                @foreach (var language in MemberLanguage.Options.Where(item => item.Indian))
+                {
+                    <option value="@language.Code" lang="@language.Code">@language.Name</option>
+                }
+            </optgroup>
+        </select>
+        <p class="mt-2">Key settings and information headings are translated. Workout logging, progress screens, and policy text may still appear in English.</p>
+        <nav class="catalog-actions" aria-label="RepPath information" lang="@locale.Code" dir="@Direction">
+            <a href="@InformationLink("terms")">@locale.Terms</a>
+            <a href="@InformationLink("privacy")">@locale.Privacy</a>
+            <a href="@InformationLink("subscriptions")">@locale.Subscriptions</a>
+        </nav>
+    </section>
     <p role="status">@notice</p>
 </section>
 
 @code {
+    private const string LanguageKey = "reppath.language";
+    private MemberLanguage locale = MemberLanguage.Find(null);
+    private string Ui(string label) => MemberUiText.Get(locale.Code, label);
+    private string Direction => locale.RightToLeft ? "rtl" : "ltr";
+    private string InformationLink(string document) => $"legal/{document}?lang={locale.Code}";
+
+    private async Task ChangeLanguageAsync(ChangeEventArgs input)
+    {
+        locale = MemberLanguage.Find(input.Value?.ToString());
+        try { await Js.InvokeVoidAsync("localStorage.setItem", LanguageKey, locale.Code); }
+        catch (JSException) { notice = "The browser could not save your language preference."; }
+    }
+
     private MemberAppSettings? settings;
     private string weightChoice = "false", distanceChoice = "false", timerChoice = "false";
     private bool automatic, busy, showWorkout, showExercise, showSet, showRep, showRest;
@@ -50,6 +86,8 @@
     protected override async Task OnAfterRenderAsync(bool first)
     {
         if (!first) return;
+        try { locale = MemberLanguage.Find(await Js.InvokeAsync<string?>("localStorage.getItem", LanguageKey)); }
+        catch (JSException) { }
         try
         {
             if (!await Api.RestoreAsync()) { notice = "Sign in to manage your settings."; return; }
@@ -92,7 +130,7 @@
                 TimerLevels = levels
             };
             await Api.SendAsync<object>(HttpMethod.Put, Route, request);
-            notice = "Settings saved.";
+            notice = Ui("Settings saved.");
         }
         catch (WorkoutApiException issue) { notice = issue.Message; }
         catch (Exception issue) when (issue is HttpRequestException or TaskCanceledException) { notice = "Settings could not be saved."; }

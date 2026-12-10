@@ -107,13 +107,29 @@ public sealed class MemberPlanBuilderIntegrationTests
         var locationMatches = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
             $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&trainingLocation={trainingLocation}");
         Assert.Contains(locationMatches!.Items, option => option.Id == template.Id);
+        Assert.Equal(1, locationMatches.TotalPages);
         var muscleMismatch = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
             $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&trainingLocation={trainingLocation}&muscleGroup=no-match");
         Assert.Empty(muscleMismatch!.Items);
+        Assert.Equal(0, muscleMismatch.TotalPages);
         var matchingType = Uri.EscapeDataString("Strength & Hypertrophy");
         var typeMatches = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
             $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&exerciseType={matchingType}");
         Assert.Contains(typeMatches!.Items, option => option.Id == template.Id);
+
+        var categories = await member.GetFromJsonAsync<List<MemberPlanCategory>>($"{root}/categories");
+        Assert.Contains(categories!, category => category.WorkoutType == "Strength & Hypertrophy");
+        Assert.Contains(categories!, category => category.TrainingLocation == active.Assignment.TrainingLocation);
+        foreach (var category in categories!)
+        {
+            var filter = category.TrainingLocation is { } venue
+                ? $"trainingLocation={Uri.EscapeDataString(venue)}"
+                : $"exerciseType={Uri.EscapeDataString(category.WorkoutType!)}";
+            var matchingCatalog = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
+                $"{root}/catalog?templatesOnly=true&{filter}");
+            Assert.True(category.PlanCount > 0);
+            Assert.Equal(matchingCatalog!.TotalRecords, category.PlanCount);
+        }
         var typeMismatch = await member.GetFromJsonAsync<AdminCatalogPage<MemberPlanOption>>(
             $"{root}/catalog?templatesOnly=true&search={Uri.EscapeDataString(template.Name)}&exerciseType=Cardio");
         Assert.Empty(typeMismatch!.Items);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FitnessPlatform.Contracts.Exercises;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
@@ -6,78 +7,90 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class ExerciseFormGuide : VerticalStackLayout
 {
-    public ExerciseFormGuide(ExerciseResponse exercise, Page page, ImageSource?[]? offlineMedia = null)
+    public ExerciseFormGuide(ExerciseResponse exercise, ImageSource?[]? offlineMedia = null, bool showName = true)
     {
         Spacing = 10;
-        var positions = new List<View>();
-        AddPosition(exercise.ImageUrl, "Start position", 0);
-        AddPosition(exercise.EndImageUrl, "End position", 1);
-        if (positions.Count > 0)
-        {
-            Add(MemberContentPage.Heading("How to perform"));
-            Add(FilledControl.Columns(positions.ToArray()));
-        }
+        if (showName)
+            Add(MemberContentPage.Heading(exercise.Name, 16));
 
-        var gif = offlineMedia is null ? MemberPhotoPicker.PhotoSource(exercise.GifUrl) : offlineMedia.ElementAtOrDefault(2);
-        if (gif is not null)
-        {
-            var animation = new Image { HeightRequest = 190, Aspect = Aspect.AspectFit, IsVisible = false };
-            var play = new Button { Text = "Play demonstration" };
-            play.Clicked += (_, _) =>
-            {
-                animation.IsVisible = !animation.IsVisible;
-                animation.Source = animation.IsVisible ? gif : null;
-                animation.IsAnimationPlaying = animation.IsVisible;
-                play.Text = animation.IsVisible ? "Stop demonstration" : "Play demonstration";
-            };
-            Add(play);
-            Add(animation);
-            page.Disappearing += (_, _) =>
-            {
-                animation.IsAnimationPlaying = false;
-                animation.IsVisible = false;
-                animation.Source = null;
-                play.Text = "Play demonstration";
-            };
-        }
-        if (offlineMedia is null && Uri.TryCreate(exercise.VideoUrl, UriKind.Absolute, out var video) && video.Scheme == Uri.UriSchemeHttps)
-            Add(MemberContentPage.TextAction("Open demonstration video", () => Browser.Default.OpenAsync(video)));
+        var instructions = System.Text.RegularExpressions.Regex.Replace(exercise.Instructions ?? "",
+            @"</(?:li|p)>|<br\s*/?>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        instructions = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(instructions, "<[^>]*>", "")).Trim();
+        if (string.IsNullOrWhiteSpace(instructions))
+            instructions = exercise.Description;
+        var instructionText = MemberContentPage.Text(string.IsNullOrWhiteSpace(instructions) ? "No instructions have been added." : instructions);
 
+        var impact = new VerticalStackLayout { Spacing = 8 };
+        var tagsColumn = new VerticalStackLayout { Spacing = 4 };
+        var drawings = new List<(GraphicsView View, MuscleDrawing Drawing)>();
         var primary = ExerciseMuscleMap.Tags(string.IsNullOrWhiteSpace(exercise.PrimaryMuscles) ? exercise.MuscleGroup : exercise.PrimaryMuscles);
         var supporting = ExerciseMuscleMap.Tags(exercise.SecondaryMuscles);
         if (primary.Length > 0 || supporting.Length > 0)
         {
-            Add(MemberContentPage.Heading("Muscles worked"));
-            Add(FilledControl.Columns(Diagram("Front", ExerciseMuscleMap.Front), Diagram("Back", ExerciseMuscleMap.Back)));
+            var mapRow = new Grid
+            {
+                ColumnSpacing = 8,
+                ColumnDefinitions = { new(new GridLength(3, GridUnitType.Star)), new(new GridLength(2, GridUnitType.Star)) }
+            };
+            mapRow.Add(FilledControl.Columns(Diagram("Front", ExerciseMuscleMap.Front), Diagram("Back", ExerciseMuscleMap.Back)), 0);
+            mapRow.Add(tagsColumn, 1);
+            impact.Add(mapRow);
             AddTags("Primary", primary, ExerciseMuscleMap.PrimaryColor);
             AddTags("Supporting", supporting, ExerciseMuscleMap.SupportingColor);
         }
-        if (!string.IsNullOrWhiteSpace(exercise.Description))
+        else
+            impact.Add(MemberContentPage.Text("Muscle impact data is unavailable for this exercise."));
+
+        var scroller = new ExerciseMediaGallery(exercise, offlineMedia);
+        var guide = new ContentView { Content = scroller.IsVisible ? scroller : MemberContentPage.Text("No visual guide has been added.") };
+        SegmentedPills? tabs = null;
+        tabs = new SegmentedPills(["Muscle Impact", "Exercise Guide"], index =>
         {
-            Add(MemberContentPage.Heading("Description"));
-            Add(MemberContentPage.Text(exercise.Description));
-        }
-        if (!string.IsNullOrWhiteSpace(exercise.Instructions))
+            Select(index);
+            return Task.CompletedTask;
+        });
+        Add(tabs);
+        Add(impact);
+        Add(guide);
+        Add(MemberContentPage.Heading("Instructions", 15));
+        Add(instructionText);
+        Select(0);
+        Loaded += (_, _) =>
         {
-            Add(MemberContentPage.Heading("Instructions"));
-            var instructions = System.Text.RegularExpressions.Regex.Replace(exercise.Instructions,
-                @"</(?:li|p)>|<br\s*/?>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            instructions = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(instructions, "<[^>]*>", "")).Trim();
-            Add(MemberContentPage.Text(instructions));
+            if (impact.IsVisible) AnimateImpact();
+        };
+        Unloaded += (_, _) => StopImpact();
+
+        void Select(int index)
+        {
+            tabs?.Select(index);
+            impact.IsVisible = index == 0;
+            guide.IsVisible = index == 1;
+            if (index == 0 && Handler is not null) AnimateImpact();
+            else StopImpact();
         }
 
-        void AddPosition(string? photo, string caption, int index)
+        void StopImpact() => this.AbortAnimation("MuscleImpact");
+
+        void AnimateImpact()
         {
-            var source = offlineMedia is null ? MemberPhotoPicker.PhotoSource(photo) : offlineMedia.ElementAtOrDefault(index);
-            if (source is null) return;
-            var picture = new Image { Source = source, HeightRequest = 150, Aspect = Aspect.AspectFit };
-            SemanticProperties.SetDescription(picture, $"{exercise.Name}, {caption.ToLowerInvariant()}");
-            positions.Add(new VerticalStackLayout { Children = { picture, MemberContentPage.Text(caption) } });
+            if (drawings.Count == 0) return;
+            StopImpact();
+            new Animation(amount =>
+            {
+                foreach (var (view, drawing) in drawings)
+                {
+                    drawing.Intensity = (float)amount;
+                    view.Invalidate();
+                }
+            }, 0.35, 1, Easing.CubicOut).Commit(this, "MuscleImpact", length: 650);
         }
 
         View Diagram(string caption, IReadOnlyList<ExerciseMuscleMap.Region> regions)
         {
-            var drawing = new GraphicsView { Drawable = new MuscleDrawing(regions, primary, supporting), HeightRequest = 140 };
+            var model = new MuscleDrawing(regions, primary, supporting);
+            var drawing = new GraphicsView { Drawable = model, HeightRequest = 110 };
+            drawings.Add((drawing, model));
             AutomationProperties.SetIsInAccessibleTree(drawing, false);
             return new VerticalStackLayout { Children = { drawing, new Label { Text = caption, HorizontalTextAlignment = TextAlignment.Center } } };
         }
@@ -85,7 +98,7 @@ internal sealed class ExerciseFormGuide : VerticalStackLayout
         void AddTags(string caption, string[] tags, string accent)
         {
             if (tags.Length == 0) return;
-            Add(new Label { Text = caption, TextColor = Color.FromArgb(accent), FontAttributes = FontAttributes.Bold });
+            tagsColumn.Add(new Label { Text = caption, TextColor = Color.FromArgb(accent), FontAttributes = FontAttributes.Bold });
             var chips = new FlexLayout { Wrap = FlexWrap.Wrap, Direction = FlexDirection.Row };
             foreach (var tag in tags)
                 chips.Children.Add(new Border
@@ -93,14 +106,58 @@ internal sealed class ExerciseFormGuide : VerticalStackLayout
                     Padding = new Thickness(9, 4), Margin = new Thickness(0, 0, 5, 5),
                     BackgroundColor = KineticLogPage.Raised,
                     StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
-                    Content = new Label { Text = tag, FontSize = 13 }
+                    Content = new Label { Text = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(tag.ToLowerInvariant()), FontSize = 12 }
                 });
-            Add(chips);
+            tagsColumn.Add(chips);
         }
     }
 
-    private sealed class MuscleDrawing(IReadOnlyList<ExerciseMuscleMap.Region> regions, string[] primary, string[] supporting) : IDrawable
+    internal static Button GuideButton(Page owner, ExerciseResponse exercise) =>
+        GuideButton(owner, exercise.Name, () => Task.FromResult(exercise));
+
+    internal static Button GuideButton(Page owner, MemberTrainingApi api, Guid exerciseId, string name,
+        string? fallbackPhoto = null, string? fallbackInstructions = null, string? fallbackMuscles = null)
     {
+        ExerciseResponse? media = null;
+        return GuideButton(owner, name, async () =>
+        {
+            media ??= await api.GetOptionalAsync<ExerciseResponse>($"api/exercise-library/{exerciseId}")
+                ?? new ExerciseResponse
+                {
+                    Name = name, ImageUrl = fallbackPhoto, Instructions = fallbackInstructions ?? "",
+                    MuscleGroup = fallbackMuscles ?? ""
+                };
+            return media;
+        });
+    }
+
+    private static Button GuideButton(Page owner, string name, Func<Task<ExerciseResponse>> load)
+    {
+        var button = AppControls.Action("Guide & Muscles", async () =>
+        {
+            try
+            {
+                var guide = new ExerciseFormGuide(await load(), showName: false);
+                await AppControls.ShowExerciseGuideAsync(owner, name, guide);
+            }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or WorkoutRequestException)
+            {
+                await AppControls.ShowNoticeAsync(owner, "Exercise guide unavailable", "Try opening the guide again.");
+            }
+        }, primary: false);
+        button.BackgroundColor = Color.FromArgb("#132831");
+        button.BorderColor = Color.FromArgb("#387C99");
+        button.TextColor = Color.FromArgb("#7DD3FC");
+        button.CornerRadius = 20;
+        button.MinimumHeightRequest = 44;
+        button.FontSize = 13;
+        button.HorizontalOptions = LayoutOptions.Start;
+        return button;
+    }
+    internal sealed class MuscleDrawing(IReadOnlyList<ExerciseMuscleMap.Region> regions, string[] primary, string[] supporting) : IDrawable
+    {
+        public float Intensity { get; set; } = 1;
+
         public void Draw(ICanvas canvas, RectF dirtyRect)
         {
             var scale = Math.Min(dirtyRect.Width / 100, dirtyRect.Height / 145);
@@ -113,12 +170,15 @@ internal sealed class ExerciseFormGuide : VerticalStackLayout
             canvas.StrokeSize = 2;
             foreach (var part in regions)
             {
-                canvas.FillColor = Color.FromArgb(ExerciseMuscleMap.ColorFor(part.Group, primary, supporting));
+                var highlight = ExerciseMuscleMap.ColorFor(part.Group, primary, supporting);
                 var path = new PathF();
                 path.MoveTo(part.Points[0].X, part.Points[0].Y);
                 foreach (var point in part.Points.Skip(1))
                     path.LineTo(point.X, point.Y);
                 path.Close();
+                canvas.FillColor = Color.FromArgb(ExerciseMuscleMap.NeutralColor);
+                canvas.FillPath(path);
+                canvas.FillColor = Color.FromArgb(highlight).WithAlpha(Intensity);
                 canvas.FillPath(path);
                 canvas.DrawPath(path);
             }

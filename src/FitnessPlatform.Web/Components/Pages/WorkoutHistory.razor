@@ -32,7 +32,7 @@
             <button type="button" class="btn btn-outline-primary" aria-expanded="@showTrends" @onclick="() => showTrends = !showTrends">
                 @(showTrends ? "Hide exercise progress" : "View exercise progress")
             </button>
-            @if (showTrends) { <WorkoutExerciseTrends /> }
+            @if (showTrends) { <WorkoutExerciseTrends FromDate="fromDate" ToDate="toDate" IncludeCompleted="@(status != "Cancelled")" /> }
         </section>
         <div class="rep-ui-chips">
             <AppSelectionDialog Title="History filters" Trigger="Filter history" FilterIcon="true" Disabled="@busy"
@@ -82,6 +82,10 @@
                                     @if (exercise.ImportedHealthSource is { } source) { <span>Synced from @source</span> }
                                     <span>@exercise.Status · @exercise.CompletedSets completed @(exercise.CompletedSets == 1 ? "set" : "sets") · @settings.DisplayWeight(exercise.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</span>
                                 </summary>
+                                @if (exercise.ExerciseId != Guid.Empty)
+                                {
+                                    <ExerciseAnalyticsDisclosure ExerciseId="exercise.ExerciseId" FromDate="fromDate" ToDate="toDate" IncludeCompleted="@(status != "Cancelled")" />
+                                }
                                 @if (!string.IsNullOrWhiteSpace(exercise.Notes)) { <p>@exercise.Notes</p> }
                                 @if (!string.IsNullOrWhiteSpace(exercise.SkipReason)) { <p>Skip reason: @exercise.SkipReason</p> }
                                 @if (exercise.Sets.Count == 0)
@@ -121,6 +125,14 @@
                                 }
                             </details>
                         }
+                    </section>
+                }
+                @if (selectedDetail is { } completed && WorkoutRecap.From(completed) is { } recap)
+                {
+                    <section class="member-panel" aria-label="AI workout recap">
+                        <h3>AI workout recap</h3>
+                        <p>@recap.ExerciseName · @recap.Evidence(settings.DisplayWeight, settings.WeightUnit)</p>
+                        <WorkoutAiConsentPanel @key="completed.Session.Id" SessionId="completed.Session.Id" />
                     </section>
                 }
                 @if (!string.IsNullOrWhiteSpace(summary.Notes))

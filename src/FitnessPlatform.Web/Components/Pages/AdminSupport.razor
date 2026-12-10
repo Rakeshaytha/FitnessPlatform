@@ -1,0 +1,82 @@
+@using FitnessPlatform.Contracts.Profiles
+
+<section aria-label="Member support">
+    <h2>Member support</h2>
+    @if (feedback is not null) { <p role="status">@feedback</p> }
+    <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => LoadAsync(page)">Refresh</button>
+    @foreach (var request in requests)
+    {
+        <section class="admin-card" @key="request.Reference">
+            <h3>@request.Category</h3>
+            <p>@request.Status · @request.Reference</p>
+            <p>@request.Message</p>
+            @if (!string.IsNullOrWhiteSpace(request.Reply)) { <p>@request.Reply</p> }
+            @if (selected?.Reference == request.Reference)
+            {
+                <label>Status
+                    <select class="form-select" @bind="status">
+                        <option>Open</option><option>In review</option><option>Resolved</option>
+                    </select>
+                </label>
+                <label>Reply <textarea class="form-control" maxlength="2000" @bind="reply" @bind:event="oninput"></textarea></label>
+                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="SaveAsync">Save update</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => selected = null">Cancel</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => Select(request)">Update request</button>
+            }
+        </section>
+    }
+    @if (requests.Length == 0 && !busy) { <p>No requests on this page.</p> }
+    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => LoadAsync(page - 1)">Previous page</button>
+    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || requests.Length < 50)" @onclick="() => LoadAsync(page + 1)">Next page</button>
+</section>
+
+@code {
+    [Inject(Key = "admin")] private MemberWorkoutApi Api { get; set; } = default!;
+    private const string Path = "api/admin/support";
+    private MemberSupportRequest[] requests = [];
+    private MemberSupportRequest? selected;
+    private string status = "Open";
+    private string? reply, feedback;
+    private int page = 1;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private void Select(MemberSupportRequest request)
+    {
+        selected = request;
+        status = request.Status;
+        reply = request.Reply;
+    }
+
+    private Task LoadAsync(int target) => RunAsync(async () =>
+    {
+        requests = await Api.SendAsync<MemberSupportRequest[]>(HttpMethod.Get, $"{Path}?page={target}") ?? [];
+        page = target;
+        selected = null;
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (selected is not { } request) return;
+        var saved = await Api.SendAsync<MemberSupportRequest>(HttpMethod.Put, $"{Path}/{request.Reference}", new UpdateSupportRequest(status, reply));
+        if (saved is null) { feedback = "RepPath did not return the updated request."; return; }
+        requests = requests.Select(item => item.Reference == saved.Reference ? saved : item).ToArray();
+        selected = null;
+        feedback = "Request updated.";
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        feedback = null;
+        try { await action(); }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        { feedback = error is WorkoutApiException response ? response.Message : "Could not update support requests."; }
+        finally { busy = false; }
+    }
+}

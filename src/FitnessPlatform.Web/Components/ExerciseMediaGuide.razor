@@ -1,4 +1,6 @@
 @using FitnessPlatform.Contracts.Exercises
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 
 @if (ImageSource is not null || EndImageSource is not null || GifSource is not null || VideoSource is not null)
 {
@@ -8,26 +10,28 @@
             {
                 <figure>
                     <figcaption>Start position</figcaption>
-                    <img src="@image" alt="@($"{Exercise.Name} start position")" loading="lazy" />
+                    <button type="button" class="media-preview" aria-label="Open start position full screen"
+                            aria-haspopup="dialog" @onclick='() => Open(image, "Start position")'>
+                        <img src="@image" alt="@($"{Exercise.Name} start position")" loading="lazy" />
+                    </button>
                 </figure>
             }
             @if (EndImageSource is { } end)
             {
                 <figure>
                     <figcaption>End position</figcaption>
-                    <img src="@end" alt="@($"{Exercise.Name} end position")" loading="lazy" />
+                    <button type="button" class="media-preview" aria-label="Open end position full screen"
+                            aria-haspopup="dialog" @onclick='() => Open(end, "End position")'>
+                        <img src="@end" alt="@($"{Exercise.Name} end position")" loading="lazy" />
+                    </button>
                 </figure>
             }
             @if (GifSource is { } gif)
             {
                 <figure>
                     <figcaption>Animation</figcaption>
-                    @if (playingAnimation)
-                    {
-                        <img src="@gif" alt="@($"{Exercise.Name} animated demonstration")" referrerpolicy="no-referrer" />
-                    }
-                    <button type="button" class="btn btn-outline-primary btn-sm" aria-pressed="@playingAnimation"
-                            @onclick="() => playingAnimation = !playingAnimation">@(playingAnimation ? "Stop animation" : "Play animation")</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" aria-haspopup="dialog"
+                            @onclick='() => Open(gif, "Animation")'>Play full screen</button>
                 </figure>
             }
             @if (VideoSource is { } video)
@@ -53,23 +57,57 @@ else
     <p class="catalog-meta">No visual guide has been added.</p>
 }
 
+<dialog @ref="dialog" class="media-viewer" aria-label="@($"{Exercise.Name} full-screen media")">
+    @if (activeMedia is { } media)
+    {
+        <div class="viewer-layout">
+            <header>
+                <div><strong>@Exercise.Name</strong><span>@media.Caption</span></div>
+                <button type="button" class="btn btn-outline-light" data-media-close autofocus @onclick="CloseAsync">Close <span aria-hidden="true">×</span></button>
+            </header>
+            <img src="@media.Source" alt="@($"{Exercise.Name}, {media.Caption}")" referrerpolicy="no-referrer" />
+        </div>
+    }
+</dialog>
+
 @code {
     [Parameter, EditorRequired] public ExerciseResponse Exercise { get; set; } = null!;
     [Parameter] public bool ShowPlaceholders { get; set; }
-    private bool playingAnimation;
-    private string? lastGif;
+    private ElementReference dialog;
+    private IJSObjectReference? viewer;
+    private (string Source, string Caption)? activeMedia;
+    private bool opening;
     private string? ImageSource => MediaUrl(Exercise.ImageUrl);
     private string? EndImageSource => MediaUrl(Exercise.EndImageUrl);
     private string? GifSource => MediaUrl(Exercise.GifUrl);
     private string? VideoSource => MediaUrl(Exercise.VideoUrl);
 
-    protected override void OnParametersSet()
+    private void Open(string source, string caption)
     {
-        if (lastGif != GifSource)
-            playingAnimation = false;
-        lastGif = GifSource;
+        activeMedia = (source, caption);
+        opening = true;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!opening) return;
+        opening = false;
+        viewer ??= await Js.InvokeAsync<IJSObjectReference>("import", "./exercise-media-viewer.js");
+        await viewer.InvokeVoidAsync("show", dialog);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (viewer is not null) await viewer.InvokeVoidAsync("close", dialog);
+        activeMedia = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (viewer is null) return;
+        try { await viewer.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
     private static bool IsVideoFile(string video) =>
         Uri.TryCreate(video, UriKind.Absolute, out var uri) &&
         new[] { ".mp4", ".webm", ".ogv" }.Contains(Path.GetExtension(uri.AbsolutePath), StringComparer.OrdinalIgnoreCase);

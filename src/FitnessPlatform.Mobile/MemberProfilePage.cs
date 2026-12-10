@@ -16,6 +16,13 @@ internal sealed class MemberProfilePage : MemberContentPage
     private readonly Button save;
     private readonly Border memberEditor;
     private readonly Label memberName = Heading("Member information", 22);
+    private readonly Label membershipLabel = new() { FontSize = 12, FontAttributes = FontAttributes.Bold };
+    private readonly Border membershipBadge = new()
+    {
+        HorizontalOptions = LayoutOptions.Start,
+        Padding = new Thickness(9, 4),
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 }
+    };
     private readonly Label initials = Heading("◎", 22);
     private readonly Image avatar = new() { WidthRequest = 56, HeightRequest = 56, Aspect = Aspect.AspectFill, IsVisible = false };
     private MemberAppSettings memberSettings = new();
@@ -34,9 +41,6 @@ internal sealed class MemberProfilePage : MemberContentPage
         var title = Heading("My profile", 19);
         title.VerticalOptions = LayoutOptions.Center;
         NavigationPage.SetTitleView(this, new HorizontalStackLayout { Spacing = 8, Children = { back, title } });
-        var settings = new ToolbarItem { Text = "Settings", IconImageSource = WorkoutIcon.Image("⚙", primary: true) };
-        settings.Clicked += async (_, _) => await Navigation.PushAsync(new MemberAppSettingsPage(api));
-        ToolbarItems.Add(settings);
         save = Action("Save profile", SaveAsync);
         save.IsEnabled = false;
         memberEditor = Card(Heading("Member information"), first, last, Text("Date of birth"), birth, country, height, weight, image, save);
@@ -57,7 +61,12 @@ internal sealed class MemberProfilePage : MemberContentPage
         var identity = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
         memberName.VerticalOptions = LayoutOptions.Center;
         identity.Add(avatarRing, 0);
-        identity.Add(memberName, 1);
+        membershipBadge.Content = membershipLabel;
+        ShowMembership(hasActivePlusMembership: false);
+        identity.Add(new VerticalStackLayout
+        {
+            Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { memberName, membershipBadge }
+        }, 1);
         Body.Add(Card(WorkoutIcon.Header(identity, WorkoutIcon.Create("✎", "Edit member information", () =>
         {
             memberEditor.IsVisible = !memberEditor.IsVisible;
@@ -66,8 +75,9 @@ internal sealed class MemberProfilePage : MemberContentPage
             WorkoutIcon.Create("↻", "Reload profile", LoadAsync))));
         Body.Add(memberEditor);
         Body.Add(Card(ExerciseSection.Band("Training progress", "↗", progress: true),
-            IconRow(
-                ("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api))))));
+            api.HasActivePlusMembership
+                ? MemberNavigationTile.Create("★", "Personal records", () => Navigation.PushAsync(new PersonalRecordsPage(api)))
+                : RepPathPlusPage.LockedButton(Navigation, "personal records", "Personal records · Plus")));
         Body.Add(Card(Heading("Member preferences"),
             IconRow(
                 ("☷", "Fitness and diet", OpenPreferencesAsync),
@@ -114,6 +124,15 @@ internal sealed class MemberProfilePage : MemberContentPage
         return row;
     }
 
+    private void ShowMembership(bool hasActivePlusMembership)
+    {
+        membershipLabel.Text = hasActivePlusMembership ? "Plus" : "Free";
+        membershipLabel.TextColor = hasActivePlusMembership ? KineticLogPage.Lime : KineticLogPage.Ink;
+        membershipBadge.BackgroundColor = Color.FromArgb(hasActivePlusMembership ? "#273720" : "#242D3A");
+        membershipBadge.Stroke = new SolidColorBrush(Color.FromArgb(hasActivePlusMembership ? "#607E32" : "#465367"));
+        SemanticProperties.SetDescription(membershipLabel, hasActivePlusMembership ? "RepPath Plus membership" : "Free membership");
+    }
+
     private void ShowAvatar(string? imageUrl)
     {
         var photo = MemberPhotoPicker.PhotoSource(imageUrl);
@@ -158,6 +177,8 @@ internal sealed class MemberProfilePage : MemberContentPage
             weight.Text = profile.WeightKg is decimal kg ? memberSettings.DisplayWeight(kg).ToString() : null;
             image.Value = profile.ImageUrl;
             ShowAvatar(profile.ImageUrl);
+            api.HasActivePlusMembership = profile.HasActivePlusMembership;
+            ShowMembership(profile.HasActivePlusMembership);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {

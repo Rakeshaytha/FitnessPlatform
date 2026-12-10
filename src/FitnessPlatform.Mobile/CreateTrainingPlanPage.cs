@@ -108,6 +108,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
     private sealed class DayEditor
     {
         private readonly Entry name;
+        private readonly AppSelectionField loggingMode = new() { Title = "Logging mode", ItemsSource = new[] { "In order", "Freestyle" } };
         private readonly VerticalStackLayout exercisesView = new() { Spacing = 8 };
         private readonly List<ExerciseEditor> exercises = [];
         private readonly int number;
@@ -155,7 +156,8 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
             add.BackgroundColor = Colors.Transparent;
             add.TextColor = KineticLogPage.Muted;
             add.HorizontalOptions = LayoutOptions.Start;
-            View = Card(Heading($"Day {number}"), name, exercisesView, notice, add);
+            loggingMode.SelectedIndex = source?.AllowFreestyle == true ? 1 : 0;
+            View = Card(Heading($"Day {number}"), name, Text("Logging mode"), loggingMode, exercisesView, notice, add);
 
             void AddExercise(WorkoutPlanExerciseDetailResponse? item = null)
             {
@@ -195,7 +197,7 @@ internal sealed class CreateTrainingPlanPage : MemberContentPage
                     return null;
                 targets.Add(target);
             }
-            return new CreateWorkoutPlanDayRequest { DayNumber = number, Name = name.Text.Trim(), Exercises = targets,
+            return new CreateWorkoutPlanDayRequest { DayNumber = number, Name = name.Text.Trim(), Exercises = targets, AllowFreestyle = loggingMode.SelectedIndex == 1,
                 Description = source?.Description ?? "", EstimatedDurationMinutes = source?.EstimatedDurationMinutes };
         }
     }

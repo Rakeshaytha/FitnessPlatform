@@ -68,9 +68,9 @@ public static partial class WorkoutSessionEndpoints
             });
         });
 
-        memberGroup.MapGet("/exercises/{exerciseId:guid}/trend", async (Guid exerciseId, HttpContext http,
+        memberGroup.MapGet("/exercises/{exerciseId:guid}/trend", async (Guid exerciseId, DateOnly? fromDate, DateOnly? toDate, Guid? assignmentId, HttpContext http,
             FitnessPlatform.Application.WorkoutSessions.WorkoutSessionReports reports, CancellationToken ct) =>
-            (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct)).ToHttpResult())
+            (await reports.GetExerciseTrendAsync(exerciseId, GetAuthenticatedUserId(http), ct, fromDate, toDate, assignmentId)).ToHttpResult())
             .WithName("GetWorkoutExerciseTrend");
 
         memberGroup.MapGet("/analytics", async (DateOnly? fromDate, DateOnly? toDate,

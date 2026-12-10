@@ -24,6 +24,13 @@ public sealed class MemberTrainingPlanService(
         return new(MemberPlanReadStatus.Found, await store.SearchAsync(profile.Id, filter, page, size, ct));
     }
 
+    public async Task<MemberPlanReadResult<List<MemberPlanCategory>>> CategoriesAsync(Guid? userId, CancellationToken ct)
+    {
+        var profile = await FindProfileAsync(userId, ct);
+        return profile is null ? MissingProfile<List<MemberPlanCategory>>()
+            : new(MemberPlanReadStatus.Found, await store.GetCategoriesAsync(profile.Id, ct));
+    }
+
     public async Task<MemberPlanReadResult<List<WorkoutPlanDayDetailResponse>>> PreviewAsync(Guid? userId, Guid planId, CancellationToken ct)
     {
         var profile = await FindProfileAsync(userId, ct);
@@ -126,7 +133,7 @@ public sealed class MemberTrainingPlanService(
             {
                 WorkoutPlanId = plan.Id, DayNumber = source.DayNumber,
                 Name = source.Name.Trim(), Description = source.Description?.Trim() ?? "",
-                IsRestDay = source.IsRestDay, EstimatedDurationMinutes = source.EstimatedDurationMinutes
+                IsRestDay = source.IsRestDay, AllowFreestyle = !source.IsRestDay && source.AllowFreestyle, EstimatedDurationMinutes = source.EstimatedDurationMinutes
             };
             day.Exercises = WorkoutPlanDraft.BuildExercises(day.Id, source.Exercises).ToList();
             return day;

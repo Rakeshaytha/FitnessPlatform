@@ -1,14 +1,18 @@
+using FitnessPlatform.Contracts.Profiles;
+
 namespace FitnessPlatform.Mobile;
 
 internal sealed class WorkoutReminderPage : MemberContentPage
 {
+    private readonly MemberTrainingApi api;
     private readonly Switch enabled = new();
     private readonly TimePicker time = new();
     private readonly TimePicker quietStart = new();
     private readonly TimePicker quietEnd = new();
 
-    internal WorkoutReminderPage() : base("Workout reminders")
+    internal WorkoutReminderPage(MemberTrainingApi api) : base("Workout reminders")
     {
+        this.api = api;
         enabled.IsToggled = Preferences.Default.Get(WorkoutReminderReceiver.EnabledKey, false);
         time.Time = TimeSpan.FromMinutes(Preferences.Default.Get(WorkoutReminderReceiver.TimeKey, 18 * 60));
         quietStart.Time = TimeSpan.FromMinutes(Preferences.Default.Get(WorkoutReminderReceiver.QuietStartKey, 22 * 60));
@@ -20,7 +24,8 @@ internal sealed class WorkoutReminderPage : MemberContentPage
         Body.Add(Card(Text("Enable a daily reminder on this device"), enabled,
             Text("Reminder time"), time, Text("Quiet hours start"), quietStart, Text("Quiet hours end"), quietEnd,
             Text("Equal quiet-hours times disable quiet hours.")));
-        Body.Add(TextAction("Save reminder", SaveAsync));
+        Body.Add(TextAction("Save reminder", () => RunAsync(SaveAsync, "Could not save the reminder. Try again.")));
+        AddResults();
     }
 
     private async Task SaveAsync()
@@ -29,6 +34,16 @@ internal sealed class WorkoutReminderPage : MemberContentPage
         {
             WorkoutReminderReceiver.Disable();
             await DisplayAlertAsync("Reminders disabled", "Workout reminders have been turned off on this device.", "OK");
+            return;
+        }
+
+        var profile = await api.GetAsync<UserProfileResponse>("api/profiles/me");
+        api.HasActivePlusMembership = profile.HasActivePlusMembership;
+        if (!profile.HasActivePlusMembership)
+        {
+            WorkoutReminderReceiver.Disable();
+            enabled.IsToggled = false;
+            await DisplayAlertAsync("RepPath Plus required", "Workout reminders are available with RepPath Plus.", "OK");
             return;
         }
 

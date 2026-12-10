@@ -25,6 +25,7 @@ public class WorkoutSession
 
     // References the selected workout day
     public Guid? WorkoutPlanDayId { get; set; }
+    public bool AllowFreestyle { get; set; }
 
     // Historical workout plan snapshot
     public string WorkoutPlanName { get; set; } = string.Empty;

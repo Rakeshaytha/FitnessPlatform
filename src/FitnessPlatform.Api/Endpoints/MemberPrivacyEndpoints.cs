@@ -9,12 +9,34 @@ namespace FitnessPlatform.Api.Endpoints;
 
 internal static class MemberPrivacyEndpoints
 {
+    private const string AnalyticsKey = "member-product-milestones";
     private const string PreferenceKey = "member-privacy-preferences";
 
     internal static void MapMemberPrivacy(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/member/privacy").RequireAuthorization(policy => policy.RequireRole("Member"));
         group.MapGet("/export", ExportAsync);
+        group.MapPost("/product-milestones", async (RecordProductMilestone input, HttpContext http,
+            IAppPreferenceStore store, TimeProvider clock, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var userId)) return Results.Unauthorized();
+            if (input.Platform is not ("android" or "ios") ||
+                input.Event is not ("plan-started" or "first-workout-logged" or "first-workout-completed"))
+                return Results.BadRequest();
+
+            var consent = await store.ReadAsync<MemberPrivacyPreferences>(PreferenceKey, userId, ct);
+            if (consent?.ProductAnalyticsAllowed != true) return Results.NoContent();
+
+            var milestones = await store.ReadAsync<List<ProductMilestone>>(AnalyticsKey, userId, ct) ?? [];
+            if (milestones.All(item => item.Event != input.Event))
+            {
+                milestones.Add(new(input.Event, input.Platform, clock.GetUtcNow()));
+                await store.SaveAsync(AnalyticsKey, userId, milestones, ct);
+            }
+
+            return Results.NoContent();
+        }).AddEndpointFilter<SerializableTransactionFilter>();
         group.MapGet("/preferences", async (HttpContext http, IAppPreferenceStore store, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -89,6 +111,8 @@ internal static class MemberPrivacyEndpoints
             ExportedAtUtc = clock.GetUtcNow(),
             Account = account,
             PrivacyPreferences = await store.ReadAsync<MemberPrivacyPreferences>(PreferenceKey, userId, ct) ?? new(),
+            ProductMilestones = await store.ReadAsync<List<ProductMilestone>>(AnalyticsKey, userId, ct) ?? [],
+            SupportRequests = await MemberSupportEndpoints.ReadMemberAsync(db, userId, ct),
             Profile = profile,
             WorkoutPreferences = workoutPreferences,
             DietaryPreferences = dietaryPreferences,

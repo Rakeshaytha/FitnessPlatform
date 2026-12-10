@@ -9,7 +9,9 @@
 {
     @if (exercise is { } guide)
     {
-        <ExerciseGuideTabs Exercise="guide" ShowName="false" />
+        <ExerciseCard Name="@guide.Name">
+            <ExerciseGuideTabs Exercise="guide" ShowName="false" />
+        </ExerciseCard>
     }
     else
     {

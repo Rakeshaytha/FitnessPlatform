@@ -310,6 +310,7 @@ public static class ProfileEndpoints
             WeightKg = profile.WeightKg,
             ImageUrl = profile.ImageUrl,
             CountryCode = profile.CountryCode,
+            HasActivePlusMembership = profile.HasActivePlusMembership,
             CreatedAtUtc = profile.CreatedAtUtc
         };
     }

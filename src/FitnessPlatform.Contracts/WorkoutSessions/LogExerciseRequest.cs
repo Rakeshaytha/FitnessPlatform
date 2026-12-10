@@ -2,4 +2,8 @@ namespace FitnessPlatform.Contracts.WorkoutSessions;
 
 public sealed record LogExerciseRequest(Guid EntryId, Guid ExerciseId, string TimeZoneId, IReadOnlyList<LoggedExerciseSet> Sets);
 
-public sealed record LoggedExerciseSet(int? Reps = null, decimal? WeightKg = null, int? DurationSeconds = null, decimal? DistanceMeters = null);
+public sealed record LoggedExerciseSet(int? Reps = null, decimal? WeightKg = null, int? DurationSeconds = null, decimal? DistanceMeters = null)
+{
+    public decimal? Rpe { get; init; }
+    public string? Notes { get; init; }
+}

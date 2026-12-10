@@ -4,6 +4,8 @@ public sealed record AdminCatalogPage<T>(int Page, bool HasNextPage, List<T> Ite
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? TotalPages { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? TotalRecords { get; init; }
 }
 
 public sealed record AdminWorkoutPlanListItem(

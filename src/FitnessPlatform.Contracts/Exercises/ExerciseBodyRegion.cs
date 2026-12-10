@@ -18,6 +18,15 @@ public static class ExerciseBodyRegion
     public static string[] MuscleGroups(string? region) =>
         region is not null && Groups.TryGetValue(region.Trim(), out var values) ? values.ToArray() : [];
 
+    public static bool IsUpperBodyCategory(string category)
+    {
+        var label = category.Trim().Replace('-', ' ').Replace('–', ' ').Replace('—', ' ').Replace(':', ' ');
+        return label.Equals("Upper Body", StringComparison.OrdinalIgnoreCase) ||
+            label.StartsWith("Upper Body ", StringComparison.OrdinalIgnoreCase) ||
+            label.Equals("Core & Back", StringComparison.OrdinalIgnoreCase) ||
+            FromMuscleGroup(category) is "Chest" or "Back" or "Shoulders" or "Arms";
+    }
+
     public static string FromMuscleGroup(string? muscleGroup)
     {
         foreach (var region in Groups)

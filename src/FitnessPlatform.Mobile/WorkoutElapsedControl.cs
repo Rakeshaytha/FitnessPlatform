@@ -17,6 +17,8 @@ internal sealed class WorkoutElapsedControl : VerticalStackLayout
         var timer = Dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(showTenths ? 100 : 1000);
         var toggle = new ImageButton { WidthRequest = 48, HeightRequest = 48, Padding = 11, CornerRadius = 12 };
+        var exerciseToggle = new Button();
+        AppControls.StyleButton(exerciseToggle, "Pause", primary: false);
         var reset = new Button { Text = "Reset" };
         var apply = new Button { Text = "Use time" };
         SemanticProperties.SetDescription(toggle, $"Start or pause {title}");
@@ -31,7 +33,9 @@ internal sealed class WorkoutElapsedControl : VerticalStackLayout
                     : stopwatch.Elapsed.TotalSeconds);
             var seconds = (int)Math.Clamp(elapsed, 0, startedAtUtc.HasValue || exerciseClock is not null ? int.MaxValue : 86400);
             var display = showTenths ? settings.FormatTimerWithTenths(elapsed) : settings.FormatTimer(seconds);
-            readout.Text = $"{title} · {display}";
+            readout.Text = exerciseClock is null ? $"{title} · {display}" : display;
+            exerciseToggle.Text = IsRunning() ? "Ⅱ  Pause" : elapsed > 0 ? "▶  Resume" : "▶  Start";
+            SemanticProperties.SetDescription(exerciseToggle, $"{(IsRunning() ? "Pause" : elapsed > 0 ? "Resume" : "Start")} exercise timer");
             toggle.Source = WorkoutIcon.Image(IsRunning() ? "Ⅱ" : "▶", primary: true);
             toggle.BackgroundColor = KineticLogPage.Raised;
             WorkoutIcon.Describe(toggle, IsRunning() ? $"Pause {title.ToLowerInvariant()}" : $"Start or resume {title.ToLowerInvariant()}");
@@ -49,15 +53,20 @@ internal sealed class WorkoutElapsedControl : VerticalStackLayout
 
         if (exerciseClock is { } clock && !endedAtUtc.HasValue)
         {
-            SemanticProperties.SetDescription(toggle, "Pause or resume exercise timer");
-            toggle.Clicked += (_, _) =>
+            exerciseToggle.Clicked += (_, _) =>
             {
                 clock.Toggle(DateTime.UtcNow);
                 if (IsRunning()) timer.Start();
                 else timer.Stop();
                 Refresh();
             };
-            Add(new HorizontalStackLayout { Spacing = 8, Children = { readout, toggle } });
+            readout.FontSize = 24;
+            readout.TextColor = KineticLogPage.Lime;
+            var elapsed = new VerticalStackLayout
+            {
+                Spacing = 2, Children = { new Label { Text = title, FontSize = 12, TextColor = KineticLogPage.Muted }, readout }
+            };
+            Add(MemberContentPage.Card(WorkoutIcon.Header(elapsed, exerciseToggle)));
         }
         else if (!startedAtUtc.HasValue)
         {

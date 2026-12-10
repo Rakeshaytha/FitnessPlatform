@@ -25,16 +25,24 @@ internal abstract class KineticLogPage(string title) : MemberContentPage(title)
         Shell.SetTitleColor(this, Ink);
         Body.Padding = new Thickness(16, 16, 16, 20);
 
-        var dock = rest.CreateDock();
+        var scroll = (ScrollView)Content;
         var layout = new Grid
         {
-            RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) },
-            BackgroundColor = Canvas
+            BackgroundColor = Canvas,
+            RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
         };
-        var scroll = (ScrollView)Content;
         Content = null;
         layout.Add(scroll, 0, 0);
-        layout.Add(dock, 0, 1);
+        var (countdown, readyPopup) = rest.CreateRestViews();
+        layout.Add(countdown, 0, 1);
+        layout.Add(readyPopup, 0, 0);
+        Grid.SetRowSpan(readyPopup, 2);
+        readyPopup.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(VisualElement.IsVisible)) return;
+            scroll.InputTransparent = readyPopup.IsVisible;
+            AutomationProperties.SetExcludedWithChildren(scroll, readyPopup.IsVisible);
+        };
         Content = layout;
         StyleLog(Body);
     }
@@ -44,15 +52,34 @@ internal abstract class KineticLogPage(string title) : MemberContentPage(title)
         switch (view)
         {
             case Border border:
-                border.BackgroundColor = Surface;
-                border.Stroke = new SolidColorBrush(border.StrokeThickness >= 2 ? Lime : Line);
+                if (!ExerciseCardView.ApplyDayPalette(border))
+                {
+                    border.BackgroundColor = border.StyleId switch
+                    {
+                        "SetTimerPanel" or "SavedSetRow" => Raised,
+                        "ExerciseLogStatusChip" => Color.FromArgb("#163224"),
+                        _ => Surface
+                    };
+                    border.Stroke = new SolidColorBrush(border.StrokeThickness >= 2 ? Lime : Line);
+                }
                 if (border.Content is View content) StyleLog(content);
                 break;
             case Layout layout:
                 foreach (var child in layout.Children.OfType<View>()) StyleLog(child);
                 break;
+            case Label { StyleId: "ExerciseLogProgress" } progress:
+                progress.TextColor = Muted;
+                break;
+            case Label { StyleId: "ActiveExerciseStatus" } active:
+                active.TextColor = Color.FromArgb("#86EFAC");
+                break;
+            case Label { StyleId: "PreviousExerciseSet" } previous:
+                previous.TextColor = Cyan;
+                break;
+            case Label { StyleId: ExerciseCardView.DayStatusStyle }:
+                break;
             case Label label:
-                label.TextColor = label.StyleId == "CompletedSet" ? Green : label.FontSize <= 13 ? Muted : Ink;
+                label.TextColor = label.FontSize <= 13 ? Muted : Ink;
                 break;
             case Entry entry:
                 entry.TextColor = Ink;
@@ -88,9 +115,22 @@ internal abstract class KineticLogPage(string title) : MemberContentPage(title)
             values.DistanceMeters is decimal distance ? settings.FormatDistance(distance) : null
         }.OfType<string>());
 
-    protected static Label CompletedMark() => new()
+    protected static Border SavedSetRow(Label summary, View? action = null)
     {
-        Text = "✓", StyleId = "CompletedSet", TextColor = Green, FontSize = 19,
-        FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center
-    };
+        summary.VerticalOptions = LayoutOptions.Center;
+        var row = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }
+        };
+        row.Add(summary, 0);
+        if (action is not null) row.Add(action, 1);
+        return new Border
+        {
+            Content = row, HorizontalOptions = LayoutOptions.Fill, MinimumHeightRequest = 48,
+            BackgroundColor = Raised, Stroke = Line, StyleId = "SavedSetRow",
+            StrokeShape = new RoundRectangle { CornerRadius = 12 }, Padding = new Thickness(8, 2)
+        };
+    }
+
 }

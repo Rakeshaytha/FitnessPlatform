@@ -23,7 +23,6 @@
     {
         <nav class="workout-quick-actions" aria-label="Training shortcuts">
             @if (session is { Session.Status: "InProgress" }) { <a class="btn btn-primary" href="/workout#session-exercises">Continue workout</a> }
-            else if (session is { Session.Status: "Paused" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume workout</button> }
             else if (session is null && plan is not null) { <a class="btn btn-primary" href="/workout#planned-workout">Start planned workout</a> }
             else if (session is { Session.Status: "Completed" or "Cancelled" }) { <button type="button" class="btn btn-primary" disabled="@busy" @onclick="LoadWorkoutAsync">Back to training</button> }
             <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => GoogleAsync(true)">Link Google account</button>
@@ -61,7 +60,24 @@
                     <p class="workout-plan-label"><span>Workout plan</span> @current.Session.WorkoutPlanName</p>
                     <h2>@current.Session.WorkoutDayName</h2>
                 </div>
-                <span class="workout-state member-status" data-status="@current.Session.Status">@StatusLabel(current.Session.Status)</span>
+                <div class="workout-actions">
+                    <span class="workout-state member-status" data-status="@current.Session.Status">@StatusLabel(current.Session.Status)</span>
+                    @if (current.Session.Status == "InProgress")
+                    {
+                        <button type="button" class="btn btn-outline-secondary" aria-label="Pause workout" title="Pause workout"
+                                disabled="@busy" @onclick='() => MoveSessionAsync("pause")'>Pause</button>
+                        @if (WorkoutDayLogging.CanFinish(current))
+                        {
+                            <button type="button" class="btn btn-primary" aria-label="Finish workout" title="Finish workout"
+                                    disabled="@busy" @onclick="FinishWorkoutAsync">Finish workout</button>
+                        }
+                    }
+                    else if (current.Session.Status == "Paused")
+                    {
+                        <button type="button" class="btn btn-outline-secondary" aria-label="Resume workout" title="Resume workout"
+                                disabled="@busy" @onclick='() => MoveSessionAsync("resume")'>Resume</button>
+                    }
+                </div>
             </div>
             @if (settings.ShowsTimer(WorkoutTimerLevels.Workout))
             {
@@ -104,37 +120,36 @@
             {
                 <p class="workout-note-text"><strong>Workout notes</strong><br />@current.Session.Notes</p>
             }
-            <div class="workout-actions workout-session-actions">
-                @if (current.Session.Status == "InProgress")
-                {
-                    <button class="btn btn-outline-secondary" disabled="@busy" @onclick='() => MoveSessionAsync("pause")'>Pause</button>
-                    <button class="btn btn-primary" disabled="@(busy || !CanFinish(current))" @onclick='() => MoveSessionAsync("complete")'>Finish workout</button>
-                }
-                @if (current.Session.Status is "InProgress" or "Paused")
-                {
-                    @if (confirmCancel)
-                    {
-                        <p role="status">Discarded workouts cannot be resumed.</p>
-                        <button class="btn btn-outline-danger" disabled="@busy" @onclick='() => MoveSessionAsync("cancel", exitAfter: true)'>Confirm discard</button>
-                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => confirmCancel = false">Keep workout</button>
-                    }
-                    else
-                    {
-                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick="SaveDraftAndExitAsync">Save draft and exit</button>
-                        <button class="btn btn-outline-danger" disabled="@busy" @onclick="() => confirmCancel = true">Discard workout</button>
-                    }
-                }
-            </div>
+            @if (current.Session.Status is "InProgress" or "Paused")
+            {
+                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="SaveDraftAndExitAsync">Save draft and exit</button>
+            }
         </section>
 
         @if (current.Session.Status is "Completed" or "Cancelled")
         {
             <section class="workout-card member-panel">
+                @if (WorkoutRecap.From(current) is { } recap)
+                {
+                    <section class="workout-recap" aria-label="Workout recap">
+                        <h2>Workout recap</h2>
+                        <h3>@recap.ExerciseName</h3>
+                        <p>@recap.Evidence(settings.DisplayWeight, settings.WeightUnit)</p>
+                        @if (recap.Target(settings.DisplayWeight, settings.WeightUnit) is { } target)
+                        {
+                            <p class="workout-recap-target">@target</p>
+                            <button class="btn btn-outline-primary" type="button"
+                                    @onclick="() => SaveRecapTargetAsync(current.Session, recap.ExerciseId, target)">Use next time</button>
+                            <p class="workout-recap-message" role="status">@recapTargetMessage</p>
+                        }
+                        <WorkoutAiConsentPanel SessionId="current.Session.Id" />
+                    </section>
+                }
                 <h2>Workout summary</h2>
                 @if (summary is { } result)
                 {
                     <dl class="workout-stats">
-                        <div><dt><span class="rep-metric-icon" aria-hidden="true">✓</span>Completed exercises</dt><dd>@result.CompletedExercises</dd></div>
+                        <div><dt>Completed exercises</dt><dd>@result.CompletedExercises</dd></div>
                         <div><dt><span class="rep-metric-icon" aria-hidden="true">▤</span>Completed sets</dt><dd>@result.CompletedSets</dd></div>
                         <div><dt><span class="rep-metric-icon" aria-hidden="true">◷</span>Active time</dt><dd>@FormatDuration(result.TotalDurationSeconds)</dd></div>
                         <div><dt>Volume</dt><dd>@settings.DisplayWeight(result.TotalVolumeKg).ToString("0.##") @settings.WeightUnit</dd></div>
@@ -150,7 +165,11 @@
         }
         else
         {
-            <h2 id="session-exercises" class="member-content-title">Exercises</h2>
+            <h2 id="session-exercises" class="member-content-title">@(openExercise.HasValue ? "Exercise log" : "Training day exercises")</h2>
+            @if (openExercise.HasValue)
+            {
+                <button type="button" class="btn btn-outline-secondary" @onclick="CloseExercise">← Back to training day</button>
+            }
             @if (current.Session.Status == "InProgress" && settings.ShowsTimer(WorkoutTimerLevels.Rest))
             {
                 <div class="workout-rest-tools" data-countdown="@(restDeadline.HasValue ? "visible" : null)">
@@ -158,12 +177,51 @@
 
                 </div>
             }
+            @if (current.Session.AllowFreestyle)
+            {
+                <p class="catalog-meta">Freestyle · Switch exercises whenever you need to.</p>
+                @if (current.Session.Status == "InProgress" && restDeadline.HasValue && restExercise != FocusedExercise(current))
+                {
+                    <SetTimingControls Timing="restOnlyClock" Settings="settings" RestUntil="restDeadline"
+                        RestOnly="true" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="Rest complete"
+                        OnExtend="ExtendRest" OnSkip="() => restDeadline = null" />
+                }
+            }
             <ol class="workout-exercises workout-exercise-list">
                 @foreach (var exercise in current.Exercises)
                 {
+                    @if (openExercise != exercise.Id)
+                    {
+                        @if (openExercise is null)
+                        {
+                            <li class="workout-exercise-row" data-status="@exercise.Status" @key="exercise.Id">
+                                <section class="workout-day-row member-panel">
+                                    <div>
+                                        <h3>@exercise.ExerciseName</h3>
+                                        <p>@exercise.PlannedSets @(exercise.PlannedSets == 1 ? "set" : "sets") · @(exercise.PlannedDurationSeconds is > 0 ? settings.FormatTimer(exercise.PlannedDurationSeconds.Value) : $"{exercise.PlannedReps} reps")</p>
+                                        <span class="member-status" data-status="@exercise.Status">@WorkoutDayLogging.Status(exercise)</span>
+                                    </div>
+                                    <button type="button" class="btn btn-outline-primary" disabled="@(busy || (current.Session.Status != "InProgress" && exercise.Status is "Pending" or "InProgress"))"
+                                            @onclick="() => OpenExerciseAsync(exercise)">
+                                        @(exercise.Status is "Completed" or "Skipped" ? "View exercise" : "Log exercise")
+                                    </button>
+                                </section>
+                            </li>
+                        }
+                        continue;
+                    }
+
+                    var canStartExercise = current.Session.AllowFreestyle || current.Exercises.All(item => item.Status != "InProgress");
+                    var isFocused = !current.Session.AllowFreestyle || exercise.Id == FocusedExercise(current);
+                    var exerciseRest = !current.Session.AllowFreestyle || restExercise == exercise.Id ? restDeadline : null;
                     var exerciseNotes = current.Session.Status == "InProgress" && exercise.Status is "Pending" or "InProgress"
                         ? NotesFor(exercise.Id, exercise.Notes) : null;
                     <li class="workout-exercise-row" data-status="@exercise.Status" @key="exercise.Id">
+                        <ExerciseCard Name="@exercise.ExerciseName">
+                        @if (exercise.ExerciseId != Guid.Empty)
+                        {
+                            <ExerciseAnalyticsDisclosure ExerciseId="exercise.ExerciseId" AssignmentId="current.Session.MemberWorkoutPlanAssignmentId" />
+                        }
                         <div class="workout-header">
                             <div>
                                 <div class="workout-exercise-title">
@@ -179,23 +237,30 @@
                                     }
                                     <button type="button" class="btn btn-outline-primary workout-icon"
                                             aria-label="Exercise guide" title="Exercise guide"
-                                            aria-expanded="@(guideExerciseId == exercise.ExerciseId)" aria-controls="@(guideExerciseId == exercise.ExerciseId ? "workout-exercise-guide" : null)" disabled="@busy"
-                                            @onclick="() => ToggleGuideAsync(exercise.ExerciseId)">
+                                            aria-expanded="@(guideSessionExerciseId == exercise.Id)" aria-controls="@(guideSessionExerciseId == exercise.Id ? "workout-exercise-guide" : null)" disabled="@busy"
+                                            @onclick="() => ToggleGuideAsync(exercise)">
                                         <span aria-hidden="true">📖︎</span>
                                     </button>
                                 </div>
                                 <p class="workout-target"><span>Target</span> <strong>@exercise.PlannedSets</strong> @(exercise.PlannedSets == 1 ? "set" : "sets") × <strong>@(exercise.PlannedDurationSeconds is > 0 ? settings.FormatTimer(exercise.PlannedDurationSeconds.Value) : $"{exercise.PlannedReps} reps")</strong></p>
+                                @if ((exercise.Status is "Pending" or "InProgress") &&
+                                     recapTargets.TryGetValue(exercise.ExerciseId, out var savedTarget))
+                                {
+                                    <p class="workout-recap-target">@savedTarget</p>
+                                    <button class="btn btn-outline-secondary btn-sm" type="button"
+                                            @onclick="() => ClearRecapTargetAsync(current.Session, exercise.ExerciseId)">Clear saved target</button>
+                                }
                             </div>
                             <span class="workout-state member-status" data-status="@exercise.Status">@StatusLabel(exercise.Status)</span>
                         </div>
-                        @if (current.Exercises.FirstOrDefault(item => item.ExerciseId == guideExerciseId) is { } selectedExercise && selectedExercise.Id == exercise.Id)
+                        @if (guideSessionExerciseId == exercise.Id)
                         {
                             <section id="workout-exercise-guide" class="workout-card member-panel workout-guide-panel"
                                      aria-labelledby="workout-guide-title" tabindex="-1" @ref="guidePanel">
                                 <div class="workout-header">
                                     <div>
                                         <h2 id="workout-guide-title">Exercise Guide</h2>
-                                        <p class="workout-meta">@selectedExercise.ExerciseName</p>
+                                        <p class="workout-meta">@exercise.ExerciseName</p>
                                     </div>
                                     <button type="button" class="btn btn-outline-secondary" @onclick="CloseGuide">Close guide</button>
                                 </div>
@@ -205,14 +270,14 @@
                                 }
                                 else
                                 {
-                                    @if (!string.IsNullOrWhiteSpace(selectedExercise.ExerciseInstructions))
+                                    @if (!string.IsNullOrWhiteSpace(exercise.ExerciseInstructions))
                                     {
-                                        <ExerciseInstructionContent Value="@selectedExercise.ExerciseInstructions" />
+                                        <ExerciseInstructionContent Value="@exercise.ExerciseInstructions" />
                                     }
                                     else { <p class="workout-meta">The exercise guide is unavailable.</p> }
                                 }
                                 <button type="button" class="btn btn-outline-primary mt-2" disabled="@busy"
-                                        @onclick="() => LoadGuideAlternativesAsync(selectedExercise.ExerciseId)">Find gym alternatives</button>
+                                        @onclick="() => LoadGuideAlternativesAsync(exercise.ExerciseId)">Find gym alternatives</button>
                                 @if (guideAlternatives is { } alternatives)
                                 {
                                     @if (alternatives.Notice is { } note) { <p>@note <a href="profile/gyms">My gyms</a></p> }
@@ -296,15 +361,23 @@
                             </div>
                         }
                         @if (exercise.Status == "InProgress" && current.Session.Status == "InProgress" &&
-                            exercise.PendingSets == 0 && restDeadline.HasValue)
+                            isFocused && exercise.PendingSets == 0 && exerciseRest.HasValue)
                         {
-                            <SetTimingControls Timing="restOnlyClock" Settings="settings" RestUntil="restDeadline"
+                            <SetTimingControls Timing="restOnlyClock" Settings="settings" RestUntil="exerciseRest"
                                 RestOnly="true" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="Ready to continue"
                                 OnExtend="ExtendRest" OnSkip="() => restDeadline = null" />
                         }
-                        @foreach (var set in exercise.Sets)
+                        @if (isFocused && exercise.Sets.Any(set => set.Status == "Completed"))
                         {
-                            <div class="workout-set" @key="set.Id">
+                            <h4 class="h6 mt-3">Completed sets</h4>
+                        }
+                        @foreach (var set in exercise.Sets.Where(_ => isFocused).OrderBy(set => set.Status != "Completed").ThenBy(set => set.SetNumber))
+                        {
+                            @if (set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id && exercise.CompletedSets > 0)
+                            {
+                                <h4 class="h6 mt-3">Current set</h4>
+                            }
+                            <div class="workout-set" data-saved="@(set.Status == "Completed" && !editingSets.Contains(set.Id) ? "true" : null)" @key="set.Id">
                                 <strong>Set @set.SetNumber</strong>
                                 <span class="workout-set-type">@set.SetType</span>
                                 @if (exercise.Status == "InProgress" && (set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id || (set.Status == "Completed" && editingSets.Contains(set.Id))))
@@ -316,6 +389,16 @@
                                     @if (lastSetMessages.TryGetValue(set.Id, out var message)) { <span role="status">@message</span> }
                                     <form class="workout-set-inputs workout-set-entry" @onsubmit="() => SubmitSetAsync(exercise.Id, set.Id, draft, editing)" @onsubmit:preventDefault>
                                         <fieldset disabled="@(busy || current.Session.Status != "InProgress")">
+                                            @if (isPending && set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id &&
+                                                current.Session.Status == "InProgress" &&
+                                                (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
+                                            {
+                                                <SetTimingControls Timing="draft.Timing" Settings="settings" RestUntil="exerciseRest"
+                                                    OnExtend="ExtendRest" OnSkip="() => restDeadline = null" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="@($"Ready for set {set.SetNumber}")"
+                                                    DurationChanged="StateHasChanged" OnUseTime="@(mode.UsesDuration() ? seconds => draft.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
+                                                    ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) &&
+                                                        exerciseClocks.TryGetValue(exercise.Id, out var clock) && clock.IsPaused)" />
+                                            }
                                             <div class="compact-set-fields">
                                                 @if (mode.UsesDuration())
                                                 {
@@ -343,21 +426,11 @@
 </div>
                                                 }
                                             </div>
-                                            @if (isPending && set.Id == exercise.Sets.FirstOrDefault(item => item.Status == "Pending")?.Id &&
-                                                current.Session.Status == "InProgress" &&
-                                                (settings.ShowsTimer(WorkoutTimerLevels.Set) || settings.ShowsTimer(WorkoutTimerLevels.Rep) || settings.ShowsTimer(WorkoutTimerLevels.Rest)))
-                                            {
-                                                <SetTimingControls Timing="draft.Timing" Settings="settings" RestUntil="restDeadline"
-                                                    OnExtend="ExtendRest" OnSkip="() => restDeadline = null" RestSeconds="@restTotal" Confirmation="@restConfirmation" ReadyLabel="@($"Ready for set {set.SetNumber}")"
-                                                    DurationChanged="StateHasChanged" OnUseTime="@(mode.UsesDuration() ? seconds => draft.DurationText = settings.FormatDurationInput(seconds) : (Action<int>?)null)"
-                                                    ExercisePaused="@(settings.ShowsTimer(WorkoutTimerLevels.Exercise) &&
-                                                        exerciseClocks.TryGetValue(exercise.Id, out var clock) && clock.IsPaused)" />
-                                            }
                                             <div class="workout-set-tools">
                                                 <button type="submit" class="btn btn-primary set-primary-action" disabled="@(!editing && SetError(mode, draft) is not null)">
                                                     @(editing ? "Save set" : draft.Reps is int count ? $"Log {count} reps" + (draft.Weight is decimal weight ? $" · {weight:0.###} {settings.WeightUnit}" : "") : "Log set")
                                                 </button>
-                                                <button type="button" class="btn btn-outline-secondary workout-icon" popovertarget="@($"set-details-{set.Id}")" aria-label="Set details" title="Set details">ⓘ</button>
+                                                <button type="button" class="btn btn-outline-secondary set-detail-trigger" popovertarget="@($"set-details-{set.Id}")" aria-label="RPE and notes" title="Set details">＋ RPE / Notes</button>
                                                 @if (isPending)
                                                 {
                                                     <details class="compact-logger-menu">
@@ -426,7 +499,10 @@
                             <div class="compact-logger-actions">
                                 @if (exercise.Status == "Pending")
                                 {
-                                    <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'><span aria-hidden="true">▶</span> Start exercise</button>
+                                    @if (canStartExercise)
+                                    {
+                                        <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "start")'><span aria-hidden="true">▶</span> Start exercise</button>
+                                    }
                                     <button type="button" class="btn btn-outline-secondary workout-icon" aria-label="Find exercise substitute" title="Find exercise substitute" disabled="@busy" @onclick="() => OpenSubstitutionAsync(current.Session.Id, exercise.Id)">⇄</button>
                                     @if (substitutionTarget == exercise.Id)
                                     {
@@ -462,14 +538,15 @@
                                 else
                                 {
                                     var target = Math.Max(1, exercise.PlannedSets);
+                                    @if (!isFocused)
+                                    {
+                                        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => focusedExercise = exercise.Id">Log set</button>
+                                    }
                                     <div class="compact-exercise-progress">
                                         <span>@exercise.CompletedSets of @exercise.PlannedSets sets logged</span>
                                         <progress max="@target" value="@Math.Min(target, exercise.CompletedSets)" aria-label="Planned sets logged"></progress>
                                     </div>
-                                    @if (exercise.CompletedSets > 0 && exercise.PendingSets == 0)
-                                    {
-                                        <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => MoveExerciseAsync(exercise.Id, "complete")'>Complete</button>
-                                    }
+
                                 }
                                 <details class="compact-logger-menu">
                                     <summary class="btn btn-outline-secondary workout-icon" aria-label="More exercise actions">⋯</summary>
@@ -484,6 +561,13 @@
                                     </div>
                                 </details>
                             </div>
+                        }
+                        </ExerciseCard>
+                        @if (current.Session.Status == "InProgress" && exercise.Status == "InProgress" &&
+                             exercise.CompletedSets > 0 && exercise.PendingSets == 0)
+                        {
+                            <button type="button" class="btn btn-primary w-100 mt-2" disabled="@busy"
+                                    @onclick='() => MoveExerciseAsync(exercise.Id, "complete")'>Finish exercise</button>
                         }
                     </li>
                 }
@@ -570,7 +654,7 @@
         else BeginNotesEdit(notes, savedNotes);
     }
 
-    private Guid? guideExerciseId;
+    private Guid? guideSessionExerciseId;
     private ExerciseResponse? guide;
     private GymExerciseAlternatives? guideAlternatives;
     private ElementReference guidePanel;
@@ -578,15 +662,15 @@
 
     private void CloseGuide()
     {
-        guideExerciseId = null;
+        guideSessionExerciseId = null;
         guide = null;
         guideAlternatives = null;
         focusGuide = false;
     }
 
-    private Task ToggleGuideAsync(Guid exerciseId) => RunAsync(async () =>
+    private Task ToggleGuideAsync(WorkoutSessionExerciseResponse exercise) => RunAsync(async () =>
     {
-        if (guideExerciseId == exerciseId)
+        if (guideSessionExerciseId == exercise.Id)
         {
             CloseGuide();
             return;
@@ -594,8 +678,8 @@
 
         guideAlternatives = null;
         guide = await Api.SendAsync<ExerciseResponse>(HttpMethod.Get,
-            $"api/exercise-library/{exerciseId}", allowMissing: true);
-        guideExerciseId = exerciseId;
+            $"api/exercise-library/{exercise.ExerciseId}", allowMissing: true);
+        guideSessionExerciseId = exercise.Id;
         focusGuide = true;
     });
     private Task LoadGuideAlternativesAsync(Guid exerciseId) => RunAsync(async () =>
@@ -611,10 +695,11 @@
     private bool ready;
     private bool busy;
     private bool signedIn;
-    private bool confirmCancel, autoRest;
+    private bool autoRest;
     private MemberAppSettings settings = new();
     private readonly SetTiming restOnlyClock = new();
     private DateTimeOffset? restDeadline;
+    private Guid? focusedExercise, restExercise, openExercise;
     private readonly Dictionary<Guid, string> lastSetMessages = new();
     private Guid selectedDay;
     private Guid selectedAssignmentId;
@@ -642,6 +727,14 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (restoreDayScroll || focusExerciseLog)
+        {
+            var destination = restoreDayScroll ? dayScroll : 0;
+            restoreDayScroll = focusExerciseLog = false;
+            await using var scroll = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+            await scroll.InvokeVoidAsync("setWorkoutScroll", destination);
+        }
+
         if (focusGuide)
         {
             focusGuide = false;
@@ -698,12 +791,61 @@
         session = null;
         plan = null;
         summary = null;
-        confirmCancel = false;
         drafts.Clear();
         notesDrafts.Clear();
         skipReasons.Clear();
         editingSets.Clear();
         await Api.SignOutAsync();
+    }
+
+    private readonly Dictionary<Guid, string> recapTargets = [];
+    private string? recapTargetMessage;
+
+    private async Task LoadRecapTargetsAsync(WorkoutSessionDetailResponse? current)
+    {
+        recapTargets.Clear();
+        recapTargetMessage = null;
+        if (current is null) return;
+        try
+        {
+            foreach (var exerciseId in current.Exercises.Select(exercise => exercise.ExerciseId).Distinct())
+            {
+                var key = WorkoutRecap.TargetKey(current.Session.UserProfileId, exerciseId);
+                if (await Js.InvokeAsync<string?>("localStorage.getItem", key) is { } target)
+                    recapTargets[exerciseId] = target;
+            }
+        }
+        catch (JSException)
+        {
+            // Local storage may be disabled by the browser.
+        }
+    }
+
+    private async Task SaveRecapTargetAsync(WorkoutSessionResponse current, Guid exerciseId, string target)
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("localStorage.setItem", WorkoutRecap.TargetKey(current.UserProfileId, exerciseId), target);
+            recapTargets[exerciseId] = target;
+            recapTargetMessage = "Target saved in this browser.";
+        }
+        catch (JSException)
+        {
+            recapTargetMessage = "Could not save the target in this browser.";
+        }
+    }
+
+    private async Task ClearRecapTargetAsync(WorkoutSessionResponse current, Guid exerciseId)
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("localStorage.removeItem", WorkoutRecap.TargetKey(current.UserProfileId, exerciseId));
+            recapTargets.Remove(exerciseId);
+        }
+        catch (JSException)
+        {
+            error = "Could not clear the saved target in this browser.";
+        }
     }
 
     private Task LoadWorkoutAsync() => RunAsync(LoadAsync);
@@ -712,8 +854,9 @@
     {
         var active = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Get, Sessions + "/active");
         session = active;
+        openExercise = null;
         summary = null;
-        confirmCancel = false;
+        await LoadRecapTargetsAsync(active);
         if (active is not null) return;
 
         drafts.Clear();
@@ -751,8 +894,10 @@
             {
                 MemberWorkoutPlanAssignmentId = plan.Assignment.Id,
                 WorkoutPlanDayId = selectedDay,
+                AllowIndependentExercises = true,
                 TimeZoneId = zone
             });
+        await LoadRecapTargetsAsync(session);
     }, refreshOnConflict: true);
 
     private Task SaveDraftAndExitAsync()
@@ -767,12 +912,53 @@
 
     private void ExitWorkout() => Navigation.NavigateTo("workout/plans");
 
+    private async Task OpenExerciseAsync(WorkoutSessionExerciseResponse exercise)
+    {
+        await using var scroll = await Js.InvokeAsync<IJSObjectReference>("import", "./workout.js");
+        dayScroll = await scroll.InvokeAsync<double>("getWorkoutScroll");
+        if (exercise.Status == "Pending") await MoveExerciseAsync(exercise.Id, "start");
+        else openExercise = focusedExercise = exercise.Id;
+        focusExerciseLog = openExercise.HasValue;
+    }
+
+    private double dayScroll;
+    private bool restoreDayScroll, focusExerciseLog;
+
+    private void CloseExercise()
+    {
+        restoreDayScroll = openExercise.HasValue;
+        openExercise = null;
+    }
+
+    private async Task FinishWorkoutAsync()
+    {
+        if (session is not { } current || busy) return;
+        var count = WorkoutDayLogging.UnfinishedCount(current);
+        if (count > 0 && !await Js.InvokeAsync<bool>("confirm", $"Finish workout? {WorkoutDayLogging.FinishMessage(count)}"))
+            return;
+        await MutateAsync("complete", latest => new WorkoutSessionConcurrencyRequest
+        {
+            RowVersion = latest.Session.RowVersion,
+            FinishUnfinishedExercises = count > 0
+        }, afterSave: CloseExercise);
+    }
+
     private Task MoveSessionAsync(string action, bool exitAfter = false) => MutateAsync(action,
         current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion },
         afterSave: exitAfter ? ExitWorkout : null);
 
+    private Guid? FocusedExercise(WorkoutSessionDetailResponse current) =>
+        current.Exercises.Any(item => item.Id == focusedExercise && item.Status == "InProgress")
+            ? focusedExercise
+            : current.Exercises.FirstOrDefault(item => item.Status == "InProgress")?.Id;
+
     private Task MoveExerciseAsync(Guid id, string action) => MutateAsync($"exercises/{id}/{action}",
-        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion });
+        current => new WorkoutSessionConcurrencyRequest { RowVersion = current.Session.RowVersion, AllowIndependentExercises = action == "start" },
+        afterSave: () =>
+        {
+            if (action == "start") focusedExercise = openExercise = id;
+            if (action == "complete") CloseExercise();
+        });
 
     private static void BeginNotesEdit(NotesDraft draft, string? savedText)
     {
@@ -960,7 +1146,9 @@
         }, setId, afterSave: () =>
         {
             var completed = session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.Sets.FirstOrDefault(item => item.Id == setId);
-            restConfirmation = completed is null ? null : $"Set {completed.SetNumber} logged" +
+            restExercise = exerciseId;
+            var title = session?.Session.AllowFreestyle == true ? session.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.ExerciseName : null;
+            restConfirmation = completed is null ? null : (title is null ? $"Set {completed.SetNumber} logged" : $"{title} · Set {completed.SetNumber} logged") +
                 (completed.ActualDurationSeconds is int elapsed ? $" · {settings.FormatTimer(elapsed)}" : "");
             var seconds = rest ?? session?.Exercises.FirstOrDefault(item => item.Id == exerciseId)?.PlannedRestSeconds ?? 0;
             if (autoRest && settings.ShowsTimer(WorkoutTimerLevels.Rest))
@@ -989,7 +1177,6 @@
             }
             afterSave?.Invoke();
             if (confirmSet) await WorkoutHaptics.PulseAsync(Js);
-            confirmCancel = false;
             if (updated.Session.Status != "InProgress") restDeadline = null;
             if (updated.Session.Status is "Completed" or "Cancelled") await LoadSummaryAsync();
         }, refreshOnConflict: true);
@@ -1067,9 +1254,6 @@
 
         return draft;
     }
-
-    private static bool CanFinish(WorkoutSessionDetailResponse current) =>
-        current.Session.CompletedExercises > 0 && current.Exercises.All(x => x.Status is "Completed" or "Skipped");
 
     private static string StatusLabel(string status) => status == "InProgress" ? "In progress" : status;
 

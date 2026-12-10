@@ -27,10 +27,17 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Reference")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTimeOffset?>("ApplicationErasedAtUtc").HasColumnType("datetimeoffset");
-                    b.Property<Guid?>("ApplicationErasedBy").HasColumnType("uniqueidentifier");
-                    b.Property<DateTimeOffset?>("CompletedAtUtc").HasColumnType("datetimeoffset");
-                    b.Property<Guid?>("CompletedBy").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset?>("ApplicationErasedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ApplicationErasedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CompletedBy")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset?>("ConfirmedAtUtc")
                         .HasColumnType("datetimeoffset");
@@ -51,10 +58,19 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.AppPreference", b =>
                 {
-                    b.Property<string>("Category").HasMaxLength(48).HasColumnType("nvarchar(48)");
-                    b.Property<Guid>("OwnerId").HasColumnType("uniqueidentifier");
-                    b.Property<string>("Value").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("Category")
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Category", "OwnerId");
+
                     b.ToTable("AppPreferences", (string)null);
                 });
 
@@ -128,6 +144,9 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("EndImageUrl")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Equipment")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -137,21 +156,16 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("TrackingMode")
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
                     b.Property<string>("ExerciseType")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("EndImageUrl").HasColumnType("nvarchar(max)");
 
                     b.Property<string>("GifUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
-                    b.Property<string>("ImageUrl").HasColumnType("nvarchar(max)");
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Instructions")
                         .IsRequired()
@@ -181,6 +195,9 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("PrimaryMuscles")
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
@@ -196,6 +213,10 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
 
+                    b.Property<string>("TrackingMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("TrainingLocation")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -207,8 +228,6 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.Property<string>("VideoUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
-
-                    b.Property<Guid?>("OwnerUserId").HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
@@ -1009,11 +1028,15 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<bool>("HasActivePlusMembership")
+                        .HasColumnType("bit");
+
                     b.Property<decimal?>("HeightCm")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
-                    b.Property<string>("ImageUrl").HasColumnType("nvarchar(max)");
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("LastName")
                         .IsRequired()
@@ -1079,7 +1102,8 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("CoverPhoto").HasColumnType("nvarchar(max)");
+                    b.Property<string>("CoverPhoto")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
@@ -1197,6 +1221,9 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AllowFreestyle")
+                        .HasColumnType("bit");
+
                     b.Property<int>("DayNumber")
                         .HasColumnType("int");
 
@@ -1304,16 +1331,12 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.WorkoutSession", b =>
                 {
-                    b.Property<decimal?>("HealthDistanceMeters")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("decimal(12,2)");
-
-                    b.Property<string>("HealthSource")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("AllowFreestyle")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime?>("CancelledAtUtc")
                         .HasColumnType("datetime2");
@@ -1323,6 +1346,13 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("HealthDistanceMeters")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("HealthSource")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid?>("MemberWorkoutPlanAssignmentId")
                         .HasColumnType("uniqueidentifier");
@@ -1433,13 +1463,6 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.WorkoutSessionExercise", b =>
                 {
-                    b.Property<string>("ImportedHealthSource")
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.Property<Guid?>("ImportedWorkoutId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -1475,6 +1498,13 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("ExerciseOrder")
                         .HasColumnType("int");
+
+                    b.Property<string>("ImportedHealthSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("ImportedWorkoutId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("MuscleGroup")
                         .IsRequired()
@@ -1529,11 +1559,11 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExerciseId");
+
                     b.HasIndex("ImportedWorkoutId")
                         .IsUnique()
                         .HasFilter("[ImportedWorkoutId] IS NOT NULL");
-
-                    b.HasIndex("ExerciseId");
 
                     b.HasIndex("WorkoutPlanExerciseId");
 
@@ -1861,15 +1891,6 @@ namespace FitnessPlatform.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
-                });
-
-            modelBuilder.Entity("FitnessPlatform.Domain.Entities.AppPreference", b =>
-                {
-                    b.Property<string>("Category").HasMaxLength(48).HasColumnType("nvarchar(48)");
-                    b.Property<Guid>("OwnerId").HasColumnType("uniqueidentifier");
-                    b.Property<string>("Value").IsRequired().HasColumnType("nvarchar(max)");
-                    b.HasKey("Category", "OwnerId");
-                    b.ToTable("AppPreferences", (string)null);
                 });
 
             modelBuilder.Entity("FitnessPlatform.Domain.Entities.DietaryPreference", b =>

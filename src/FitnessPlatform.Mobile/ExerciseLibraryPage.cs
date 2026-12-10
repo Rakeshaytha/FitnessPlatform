@@ -1,7 +1,9 @@
+using FitnessPlatform.Contracts.Administration;
 using System.Net;
 using System.Text.Json;
 using FitnessPlatform.Contracts.Exercises;
 using FitnessPlatform.Contracts.Profiles;
+using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
 
@@ -12,9 +14,9 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     private readonly Action<ExerciseResponse>? choose;
     private readonly string? initialMuscle;
     private readonly string? initialType;
+    private readonly Dictionary<string, int> muscleCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HorizontalStackLayout chipRow = new() { Spacing = 7 };
     private readonly List<(Button Button, string? Type, string? Muscle, string? Body)> chips = [];
-    private readonly Dictionary<string, int> muscleCounts = new(StringComparer.OrdinalIgnoreCase);
     private bool applyingChip;
     private readonly SearchBar search = new() { Placeholder = "Search exercises" };
     private readonly AppSelectionField location = new() { Title = "Location" };
@@ -52,8 +54,11 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         if (choose is null && initialMuscle is null && initialType is null)
         {
             var downloads = new ToolbarItem { Text = "Downloaded exercise guides", Order = ToolbarItemOrder.Secondary };
-            downloads.Clicked += async (_, _) => await Navigation.PushAsync(new OfflineExercisePackPage());
+            downloads.Clicked += async (_, _) => await Navigation.PushAsync(new OfflineExercisePackPage(api));
             ToolbarItems.Add(downloads);
+            var plus = new ToolbarItem { Text = "RepPath Plus", Order = ToolbarItemOrder.Secondary };
+            plus.Clicked += async (_, _) => await Navigation.PushAsync(new RepPathPlusPage());
+            ToolbarItems.Add(plus);
         }
         this.initialType = initialType;
         wearableOnly.IsToggled = initialWearableOnly;
@@ -61,15 +66,21 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         SemanticProperties.SetDescription(wearableOnly, "Wearable sync only");
         Body.Children.RemoveAt(0);
         Body.Padding = new Thickness(14, 12, 14, 18);
-        var filterShortcut = new ToolbarItem { Text = "Filters", IconImageSource = WorkoutIcon.Image("☷", primary: true) };
-        filterShortcut.Clicked += async (_, _) => await EditFiltersAsync();
-        ToolbarItems.Add(filterShortcut);
+        ToolbarItems.Add(FilterControls.Toolbar(EditFiltersAsync));
         var filter = WorkoutIcon.Create("☷", "Exercise filters", EditFiltersAsync);
         filter.BackgroundColor = KineticLogPage.Raised;
         var searchPanel = Card(WorkoutIcon.Header(search, filter));
         searchPanel.Padding = new Thickness(8, 2);
         searchPanel.BackgroundColor = KineticLogPage.Raised;
         Body.Add(Card(searchPanel, WearableFilter()));
+        if (choose is null)
+        {
+            var add = AppControls.Action("+ Add exercise",
+                OpenCustomExerciseAsync, primary: false);
+            add.TextColor = KineticLogPage.Lime;
+            add.HorizontalOptions = LayoutOptions.End;
+            Body.Add(add);
+        }
         Body.Add(activeFilters);
         categoryBar = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = chipRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Never };
         Body.Add(categoryBar);
@@ -101,6 +112,7 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        search.Placeholder = AppLanguage.Text("Search exercises");
         if (AppControls.HasOpenPanel(this)) return;
         if (editingFilters) return;
         if (!ready)
@@ -109,8 +121,8 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
             {
                 var options = await api.GetAsync<ExerciseFilterOptions>("api/exercise-library/filter-options");
                 Populate(location, options.TrainingLocations, "All locations");
-                Populate(bodyPart, ExerciseBodyRegion.Names, "All body parts");
-                Populate(muscle, options.MuscleGroups, "All muscle groups");
+                Populate(bodyPart, LibraryCategories(ExerciseBodyRegion.Names), "All body parts");
+                Populate(muscle, LibraryCategories(options.MuscleGroups), "All muscle groups");
                 Populate(type, options.ExerciseTypes, "All workout types");
                 if (initialType is not null && type.ItemsSource is { } types && types.Contains(initialType))
                     type.SelectedIndex = types.IndexOf(initialType);
@@ -139,50 +151,51 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
 
     private async Task EditFiltersAsync()
     {
+        if (editingFilters) return;
         var fields = AdvancedFields;
-        var indexes = fields.Select(field => field.SelectedIndex).ToArray();
-        var supporting = supportingMuscle.Text;
-        var onlyFavourites = favourites.IsToggled;
-        var onlyWearable = wearableOnly.IsToggled;
-        var wearable = new Switch { IsToggled = onlyWearable, OnColor = KineticLogPage.Lime };
-        favourites.OnColor = KineticLogPage.Lime;
-        var content = new VerticalStackLayout { Spacing = 8, Children =
+        var drafts = fields.Select(FilterControls.Draft).ToArray();
+        var locationLabels = drafts[0].ItemsSource?.Cast<string>().Select((label, index) => index == 0 ? "All" : label).ToArray() ?? [];
+        var regions = drafts[1].ItemsSource?.Cast<string>().Select((label, index) =>
+            index == 0 ? "All" : label == "Lower body" ? "Legs" : label).ToArray() ?? [];
+        var supporting = new Entry { Text = supportingMuscle.Text, Placeholder = supportingMuscle.Placeholder, MaxLength = supportingMuscle.MaxLength };
+        var onlyFavourites = new Switch { IsToggled = favourites.IsToggled, OnColor = KineticLogPage.Lime };
+        var onlyWearable = new Switch { IsToggled = wearableOnly.IsToggled, OnColor = KineticLogPage.Lime };
+        SemanticProperties.SetDescription(onlyFavourites, "Favourites only");
+        SemanticProperties.SetDescription(onlyWearable, "Wearable sync only");
+        var content = new VerticalStackLayout { Spacing = 12, Children =
         {
-            location, bodyPart, muscle, Field("Supporting muscle", supportingMuscle), type, equipment, grouping,
-            WorkoutIcon.Header(Text("Favourites only"), favourites),
-            WorkoutIcon.Header(Text("Wearable sync only"), wearable)
+            FilterControls.Field("Location", locationLabels.Length is > 0 and <= 4
+                ? FilterControls.Segments(drafts[0], locationLabels)
+                : FilterControls.ChoicePills(drafts[0], locationLabels, wrap: true)),
+            FilterControls.Field("Target body parts", FilterControls.ChoicePills(drafts[1], regions, wrap: true)),
+            FilterControls.Field("Muscle group", drafts[2]),
+            FilterControls.Field("Supporting muscle", supporting),
+            FilterControls.Field("Workout type", drafts[3]),
+            FilterControls.Field("Equipment", drafts[4]),
+            FilterControls.Field("Group by", FilterControls.Segments(drafts[5], ["Muscle", "Body part", "Type"])),
+            WorkoutIcon.Header(Text("Favourites only"), onlyFavourites),
+            WorkoutIcon.Header(Text("Wearable sync only"), onlyWearable)
         } };
-        var apply = new Button();
-        AppControls.StyleButton(apply, "Apply");
         var reset = AppControls.Action("Reset", () =>
         {
-            foreach (var field in fields) field.SelectedIndex = 0;
-            supportingMuscle.Text = "";
-            favourites.IsToggled = wearable.IsToggled = false;
+            foreach (var draft in drafts) draft.SelectedIndex = 0;
+            supporting.Text = "";
+            onlyFavourites.IsToggled = onlyWearable.IsToggled = false;
             return Task.CompletedTask;
         }, primary: false);
+
         editingFilters = true;
-        var applied = false;
         try
         {
-            applied = await AppControls.ShowPanelAsync(this, "Exercise filters", content, apply, reset);
-            if (applied) wearableOnly.IsToggled = wearable.IsToggled;
+            if (!await FilterControls.ShowAsync(this, "Exercise filters", content, reset)) return;
+            for (var index = 0; index < fields.Length; index++)
+                fields[index].SelectedIndex = drafts[index].SelectedIndex;
+            supportingMuscle.Text = supporting.Text;
+            favourites.IsToggled = onlyFavourites.IsToggled;
+            wearableOnly.IsToggled = onlyWearable.IsToggled;
         }
-        finally
-        {
-            content.Clear();
-            // Supporting muscle and favourites are nested in disposable rows.
-            if (supportingMuscle.Parent is Layout field) field.Remove(supportingMuscle);
-            if (favourites.Parent is Layout row) row.Remove(favourites);
-            if (!applied)
-            {
-                for (var index = 0; index < fields.Length; index++) fields[index].SelectedIndex = indexes[index];
-                supportingMuscle.Text = supporting;
-                favourites.IsToggled = onlyFavourites;
-            }
-            editingFilters = false;
-        }
-        if (!applied) return;
+        finally { editingFilters = false; }
+
         chips.Clear();
         chipRow.Clear();
         RefreshChips();
@@ -229,16 +242,6 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
     {
         if (chips.Count == 0)
         {
-            if (choose is null)
-            {
-                var add = AppControls.Action("+ Add", () => Navigation.PushAsync(new CreateMemberExercisePage(api)), primary: false);
-                add.TextColor = KineticLogPage.Lime;
-                add.FontSize = 13;
-                add.CornerRadius = 20;
-                add.MinimumHeightRequest = 44;
-                SemanticProperties.SetDescription(add, "Add custom exercise");
-                chipRow.Add(add);
-            }
             AddChip("All", null, null);
             if (type.ItemsSource?.Contains("Cardio") == true)
                 AddChip("Cardio", "Cardio", null);
@@ -267,7 +270,38 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         }
     }
 
-    private static string CategoryLabel(string name) =>
+    private Task OpenCustomExerciseAsync() => RunAsync(async () =>
+    {
+        var categories = muscle.ItemsSource?.Cast<string>().Skip(1).ToArray() ?? [];
+        if (categories.Length == 0)
+        {
+            var tiles = await api.GetAsync<List<ExerciseGroupTile>>("api/exercise-library/groups");
+            categories = LibraryCategories(tiles.Select(tile => tile.Name)).ToArray();
+        }
+
+        var equipmentOptions = equipment.ItemsSource?.Cast<string>().Skip(1).ToArray() ?? [];
+        try
+        {
+            var gym = await api.GetOptionalAsync<GymEquipmentResponse>("api/member/gyms/equipment");
+            if (gym is not null)
+                equipmentOptions = gym.AvailableEquipment.Concat(gym.EquipmentOptions).ToArray();
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            // Library equipment remains available when the member's gym details cannot be loaded.
+        }
+
+        await Navigation.PushAsync(new CreateMemberExercisePage(api, categories, equipmentOptions, selected =>
+        {
+            if (muscleCounts.TryGetValue(selected, out var count))
+                muscleCounts[selected] = count + 1;
+        }));
+    }, "Could not load the muscle groups. Try again.");
+
+    private IEnumerable<string> LibraryCategories(IEnumerable<string> categories) =>
+        choose is null ? categories.Where(value => !ExerciseBodyRegion.IsUpperBodyCategory(value)) : categories;
+
+    internal static string CategoryLabel(string name) =>
         string.Equals(name, "Cardiovascular & Full Body", StringComparison.OrdinalIgnoreCase)
             ? "Cardio & Full Body" : name;
 
@@ -352,37 +386,35 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
                 await load;
             }
 
-            var icon = Text(name.ToUpperInvariant() switch
-            {
-                "CHEST" => "◒",
-                "BACK" or "LATS" => "◈",
-                "LEGS" or "QUADRICEPS" or "CALVES" or "HAMSTRINGS" or "LOWER BODY" => "Ⅱ",
-                "BICEPS" or "TRICEPS" or "ARMS" => "⌁",
-                "ABDOMINALS" or "CORE" => "▦",
-                "SHOULDERS" => "◠",
-                "CARDIO" or "CARDIOVASCULAR & FULL BODY" => "♡",
-                "CORE & BACK" => "▥",
-                _ => picker == type ? "↗" : "◈"
-            });
-            AutomationProperties.SetIsInAccessibleTree(icon, false);
-            icon.FontSize = 28;
-            icon.TextColor = KineticLogPage.Lime;
-            icon.HorizontalTextAlignment = TextAlignment.Center;
+            var icon = new ExerciseCategoryIcon(name);
             var caption = CategoryLabel(name);
             var title = Text(caption);
             title.HorizontalTextAlignment = TextAlignment.Center;
             title.FontAttributes = FontAttributes.Bold;
             title.TextColor = KineticLogPage.Ink;
-            var tile = Card(icon, title);
+            var iconRow = new Grid();
+            iconRow.Add(icon);
+            var tile = Card(iconRow, title);
             tile.BackgroundColor = KineticLogPage.Surface;
-            tile.MinimumHeightRequest = 102;
-            tile.Padding = new Thickness(10, 12);
+            tile.MinimumHeightRequest = 112;
+            tile.Padding = new Thickness(10, 10);
             var description = $"Browse {caption} exercises";
-            if (picker == muscle && muscleCounts.TryGetValue(name, out var count) && tile.Content is Layout layout)
+            if (picker == muscle && muscleCounts.TryGetValue(name, out var count))
             {
                 var countText = $"{count} {(count == 1 ? "exercise" : "exercises")}";
-                layout.Children.Add(new Label { Text = countText, FontSize = 12, TextColor = KineticLogPage.Muted,
-                    HorizontalTextAlignment = TextAlignment.Center });
+                var badge = new Border
+                {
+                    BackgroundColor = KineticLogPage.Raised,
+                    Stroke = KineticLogPage.Line,
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 },
+                    Padding = new Thickness(6, 2),
+                    HorizontalOptions = LayoutOptions.End,
+                    VerticalOptions = LayoutOptions.Start,
+                    InputTransparent = true,
+                    Content = new Label { Text = count.ToString(), FontSize = 12, TextColor = KineticLogPage.Muted }
+                };
+                AutomationProperties.SetIsInAccessibleTree(badge, false);
+                iconRow.Add(badge);
                 description += $", {countText}";
             }
             SemanticProperties.SetDescription(tile, description);
@@ -394,7 +426,8 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         Results.Add(grid);
     }
 
-    private async Task LoadAsync(int page, ExerciseDiscoveryQuery query, bool debounce = false)
+    private async Task LoadAsync(int page, ExerciseDiscoveryQuery query, bool debounce = false,
+        bool paging = false)
     {
         var request = ++revision;
         if (debounce)
@@ -403,18 +436,22 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
         status.Text = "Searching…";
         try
         {
-            var results = await api.GetAsync<List<ExerciseResponse>>(
-                $"api/exercise-library/?page={page}&pageSize={PageSize}{query.ToQueryString()}");
+            var result = await api.GetAsync<AdminCatalogPage<ExerciseResponse>>(
+                $"api/exercise-library/?page={page}&pageSize={PageSize}&includePageInfo=true{query.ToQueryString()}");
             if (request != revision) return;
+            var total = result.TotalPages.GetValueOrDefault();
+            if (page > Math.Max(1, total))
+            {
+                await LoadAsync(Math.Max(1, total), query, paging: paging);
+                return;
+            }
             status.Text = "";
-
             Results.Children.Clear();
             Results.Add(groups);
-            RenderExercises(results);
-            if (page > 1)
-                Results.Add(Action("Previous page", () => LoadAsync(page - 1, query)));
-            if (results.Count == PageSize)
-                Results.Add(Action("Next page", () => LoadAsync(page + 1, query)));
+            RenderExercises(result.Items);
+            if (total > 1)
+                Results.Add(MemberPager.Create(page, total, target => LoadAsync(target, query, paging: true)));
+            if (paging) await MemberPager.ScrollToAsync(this, groups);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized && request == revision)
         {
@@ -440,10 +477,20 @@ internal sealed class ExerciseLibraryPage : MemberContentPage
 
         foreach (var exercise in exercises)
         {
+            var plusOnly = !api.HasActivePlusMembership &&
+                string.Equals(exercise.DifficultyLevel?.Trim(), "Advanced", StringComparison.OrdinalIgnoreCase);
             var name = Heading(exercise.Name, 16);
             var meta = Text(string.Join(" · ", new[] { exercise.Equipment, exercise.ExerciseType }
                     .Where(value => !string.IsNullOrWhiteSpace(value))));
             var info = new VerticalStackLayout { Spacing = 4, Children = { name, meta } };
+            if (plusOnly)
+            {
+                name.TextColor = KineticLogPage.Muted;
+                meta.TextColor = KineticLogPage.Muted;
+                var plus = RepPathPlusPage.LockedButton(Navigation, exercise.Name);
+                groups.Add(Card(info, plus));
+                continue;
+            }
             if (exercise.WearableActivity is not null)
                 info.Add(ExerciseSection.WearableBadge());
             var action = WorkoutIcon.Create(choose is null ? "›" : "+",
@@ -479,14 +526,17 @@ internal sealed class LibraryExercisePage : KineticLogPage
 {
     private readonly List<(LoggedSetFields Fields, Label Title, Border Card, View Actions, View Summary, ImageButton Edit)> sets = [];
     private readonly VerticalStackLayout fields = new() { Spacing = 6 };
+    private readonly VerticalStackLayout completedSets = new() { Spacing = 6 };
+    private readonly VerticalStackLayout completedSection = new() { Spacing = 6, IsVisible = false };
     private readonly Label setsProgress = Text("0 sets recorded");
-    private readonly Guid entryId = Guid.NewGuid();
+    private Guid entryId = Guid.NewGuid();
 
     private readonly MemberAppSettings settings;
     private readonly WorkoutRestCountdown rest = new();
     private readonly ExerciseSetMode mode;
     private readonly bool showDistance;
-    private readonly FitnessPlatform.Contracts.WorkoutSessions.ExerciseElapsedClock? exerciseClock;
+    private readonly PreviousExerciseSet previousSet;
+    private FitnessPlatform.Contracts.WorkoutSessions.ExerciseElapsedClock? exerciseClock;
 
     public LibraryExercisePage(MemberTrainingApi api, ExerciseResponse exercise, MemberAppSettings settings) : base("Exercise Log")
     {
@@ -509,48 +559,94 @@ internal sealed class LibraryExercisePage : KineticLogPage
             WorkoutIcon.Describe(favourite, exercise.IsFavourite ? "Remove from favourites" : "Add to favourites");
         }, "Could not update favourites. Try again."));
         var details = new VerticalStackLayout { Spacing = 10, IsVisible = false };
-        details.Add(new ExerciseFormGuide(exercise, this));
         if (exercise.ReviewStatus == "Approved")
-            details.Add(TextAction("Download offline guide", () => RunAsync(async () =>
-            {
-                try { await OfflineExercisePackPage.DownloadAsync(exercise, this); }
-                catch (IOException) { await DisplayAlertAsync("Download unavailable", "Check your available storage and try again.", "OK"); }
-            }, "Could not download this exercise guide.")));
+            details.Add(api.HasActivePlusMembership
+                ? AppControls.Action("Download offline guide", () => RunAsync(async () =>
+                {
+                    try { await OfflineExercisePackPage.DownloadAsync(api, exercise, this); }
+                    catch (InvalidDataException error)
+                    {
+                        await AppControls.ShowNoticeAsync(this, "Download unavailable", error.Message);
+                    }
+                    catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or FormatException)
+                    {
+                        await AppControls.ShowNoticeAsync(this, "Download unavailable",
+                            "Check your connection and device storage, then try again.");
+                    }
+                }, "Could not download this exercise guide."), primary: false)
+                : RepPathPlusPage.LockedButton(Navigation, "offline exercise guides", "Download offline guide · Plus"));
         if (exercise.WearableActivity is not null)
             details.Add(Text("Wearable sync · Import this activity from Connected workouts."));
         details.Add(WorkoutIcon.Header(Text("Favourites"), favourite));
-        details.Add(new ExerciseProgressSection(api, exercise.Id, settings, kinetic: true));
+        var progress = new ExerciseProgressSection(api, exercise.Id, settings, kinetic: true, showToggle: false)
+        {
+            IsVisible = false
+        };
+        Resources.Add(WorkoutActionStyles.Sheet);
+        var showProgress = WorkoutActionStyles.Progress(async () =>
+        {
+            progress.IsVisible = !progress.IsVisible;
+            if (progress.IsVisible) await progress.ShowAsync();
+        });
+        showProgress.Text = "Progress";
+        showProgress.FontSize = 13;
 
         var toggle = WorkoutIcon.Create("ⓘ", "Exercise form guide and details", () =>
         {
             details.IsVisible = !details.IsVisible;
             return Task.CompletedTask;
         });
+        Body.Children.RemoveAt(0);
         var title = new VerticalStackLayout { Spacing = 4, Children = { Heading(exercise.Name, 22), setsProgress } };
         Body.Add(Text(DateTime.Today.ToString("ddd, d MMM yyyy")));
-        Body.Add(Card(WorkoutIcon.Header(title, toggle), details));
-        if (exercise.WearableActivity is not null)
-            Body.Add(Text("Wearable sync available"));
-
         if (settings.ShowsTimer(WorkoutTimerLevels.Exercise))
-        {
             exerciseClock = new(DateTime.UtcNow);
-            Body.Add(new WorkoutElapsedControl("Exercise time", settings, exerciseClock: exerciseClock));
-        }
-        Body.Add(new PreviousExerciseSet(api, exercise.Id, settings));
+
+        previousSet = new PreviousExerciseSet(api, exercise.Id, settings, compact: true);
         rest.ApplySettings(settings);
         Body.Add(rest);
-        var setCard = Card(fields);
-        setCard.StrokeThickness = 2;
-        Body.Add(setCard);
+        var log = new VerticalStackLayout { Spacing = 10 };
+        log.Add(WorkoutIcon.Header(ExerciseFormGuide.GuideButton(this, exercise), toggle));
+        log.Add(details);
+        log.Add(progress);
+        if (exercise.WearableActivity is not null) log.Add(Text("Wearable sync available"));
+        log.Add(previousSet);
+        completedSection.Add(Heading("Completed sets", 16));
+        completedSection.Add(completedSets);
+        log.Add(completedSection);
+        log.Add(fields);
+        Body.Add(ExerciseCardView.Create(WorkoutIcon.Header(title, showProgress), log));
         AddSet();
-        Body.Add(WorkoutIcon.Header(Text("Save to workout history"), TextAction("Complete", () => RunAsync(async () =>
+        var saveStatus = Text("Save to workout history");
+        var completedSummary = new VerticalStackLayout { Spacing = 8 };
+        Button? save = null;
+        var logAnother = TextAction("Log another session", () =>
+        {
+            entryId = Guid.NewGuid();
+            if (settings.ShowsTimer(WorkoutTimerLevels.Exercise)) exerciseClock = new(DateTime.UtcNow);
+            sets.Clear();
+            completedSets.Children.Clear();
+            completedSection.IsVisible = false;
+            fields.Children.Clear();
+            completedSummary.Children.Clear();
+            saveStatus.Text = "Save to workout history";
+            save!.IsVisible = true;
+            AddSet();
+            return Task.CompletedTask;
+        });
+        save = TextAction("Complete", () => RunAsync(async () =>
         {
             var values = new List<FitnessPlatform.Contracts.WorkoutSessions.LoggedExerciseSet>();
             foreach (var set in sets)
             {
-                if (values.Count > 0 && set.Fields == sets[^1].Fields && !set.Fields.HasEnteredValues)
+                if (set.Fields == sets[^1].Fields && !set.Fields.HasEnteredValues && values.Count > 0)
                     break;
+                if (set.Fields == sets[^1].Fields && !set.Fields.HasEnteredValues && values.Count == 0)
+                {
+                    Results.Children.Clear();
+                    Results.Add(Text("Log a set before completing this exercise."));
+                    return;
+                }
                 set.Fields.StopTiming();
                 if (!set.Fields.TryRead(out var value))
                 {
@@ -560,25 +656,42 @@ internal sealed class LibraryExercisePage : KineticLogPage
                 }
                 values.Add(value);
             }
+            if (values.Count == 0) return;
             var result = await api.PostAsync<FitnessPlatform.Contracts.WorkoutSessions.WorkoutSessionDetailResponse>($"{MemberTrainingApi.SessionsPath}/log-exercise",
                 new FitnessPlatform.Contracts.WorkoutSessions.LogExerciseRequest(entryId, exercise.Id, TimeZoneInfo.Local.Id, values));
             rest.Stop();
-            Body.Children.Clear();
-            Body.Add(Heading(exercise.Name, 26));
-            Body.Add(Text("Exercise saved to workout history."));
-            await api.HealthWorkoutSync.ExportAfterCompletionAsync(result.Session);
-            Body.Add(new WorkoutHighlight(api, result.Session.Id, () => Navigation.PushAsync(new WorkoutAnalyticsPage(api)), settings));
-            Body.Add(Card(new ExerciseProgressSection(api, exercise.Id, settings, kinetic: true)));
-            Body.Add(TextAction("Back to exercises", () => Navigation.PopAsync()));
+            Results.Children.Clear();
+            fields.Children.Clear();
+            completedSets.Children.Clear();
+            for (var index = 0; index < values.Count; index++)
+                completedSets.Add(SavedSetRow(Text($"Set {index + 1} · {FormatSet(settings, values[index])}")));
+            completedSection.IsVisible = true;
+            setsProgress.Text = values.Count == 1 ? "1 set recorded" : $"{values.Count} sets recorded";
+            save!.IsVisible = false;
+            saveStatus.Text = "Exercise saved to workout history.";
+            SemanticScreenReader.Announce(saveStatus.Text);
+            if (WorkoutRecap.From(result) is { } recap)
+                completedSummary.Add(Card(Heading("AI workout recap"),
+                    Text(recap.Evidence(settings.DisplayWeight, settings.WeightUnit)),
+                    new WorkoutAiConsentView(api, result.Session.Id)));
+            if (result.Exercises.FirstOrDefault(item => item.ExerciseId == exercise.Id) is { } savedExercise)
+                completedSummary.Add(AppControls.Action("Exercise analytics", () => Navigation.PushAsync(new ExerciseAnalyticsPage(
+                    api, settings, exercise.Id, exercise.Name, new(), savedExercise, result.Session)), primary: false));
+            completedSummary.Add(logAnother);
+            completedSummary.Add(new WorkoutHighlight(api, result.Session.Id,
+                () => Navigation.PushAsync(new WorkoutAnalyticsPage(api)), settings));
             StyleLog(Body);
-        }, "Could not save the exercise. Check your entries and try again."))));
+            await api.HealthWorkoutSync.ExportAfterCompletionAsync(result.Session);
+        }, "Could not save the exercise. Check your entries and try again."));
+        Body.Add(WorkoutIcon.Header(saveStatus, save));
+        Body.Add(completedSummary);
         AddResults();
         SetLogLayout(rest);
     }
 
     protected override void OnDisappearing()
     {
-        rest.Stop();
+        if (!AppControls.HasOpenPanel(this)) rest.Stop();
         base.OnDisappearing();
     }
 
@@ -588,9 +701,11 @@ internal sealed class LibraryExercisePage : KineticLogPage
             return;
 
         var set = new LoggedSetFields(settings: settings, mode: mode, showTimers: true, rest: rest, exerciseClock: exerciseClock, showDistance: showDistance);
+        set.UsePrevious(previousSet);
         var title = Heading($"Set {sets.Count + 1}", 16);
         var summary = Text("");
-        var recorded = new HorizontalStackLayout { Spacing = 8, IsVisible = false, Children = { CompletedMark(), summary } };
+        var recorded = SavedSetRow(summary);
+        recorded.IsVisible = false;
         var edit = WorkoutIcon.Create("✎", "Edit set", () =>
         {
             if (set.IsVisible)
@@ -608,11 +723,14 @@ internal sealed class LibraryExercisePage : KineticLogPage
         {
             var index = sets.FindIndex(item => item.Fields == set);
             if (index < 0) return Task.CompletedTask;
-            fields.Remove(sets[index].Card);
+            var removedCard = sets[index].Card;
+            fields.Remove(removedCard);
+            completedSets.Remove(removedCard);
             sets.RemoveAt(index);
             if (sets.Count == 0) AddSet();
             else if (index == sets.Count)
             {
+                MoveToActive(sets[^1].Card);
                 sets[^1].Fields.SetTimingActive(true);
                 sets[^1].Actions.IsVisible = true;
                 sets[^1].Fields.IsVisible = true;
@@ -625,16 +743,21 @@ internal sealed class LibraryExercisePage : KineticLogPage
             return Task.CompletedTask;
         }
         var remove = WorkoutIcon.Create("×", "Remove draft set", RemoveDraft);
-        var actions = set.SetActions(this, "Log set", () =>
+        var actions = set.SetActions("Log set", () =>
         {
             if (sets.Count >= 50 || sets[^1].Fields != set || !set.TryRead(out var values))
                 return Task.CompletedTask;
+            set.AcceptDefaults();
             set.StopTiming();
             set.SetTimingActive(false);
             set.IsVisible = false;
             summary.Text = FormatSet(settings, values);
             recorded.IsVisible = true;
             edit.IsVisible = true;
+            var logged = sets[^1].Card;
+            fields.Remove(logged);
+            completedSets.Add(logged);
+            completedSection.IsVisible = true;
             WorkoutRestCountdown.ConfirmSet();
             AddSet();
             var next = sets[^1];
@@ -646,6 +769,7 @@ internal sealed class LibraryExercisePage : KineticLogPage
                     return;
                 fields.Remove(next.Card);
                 sets.RemoveAt(sets.Count - 1);
+                MoveToActive(logged);
                 set.IsVisible = true;
                 recorded.IsVisible = edit.IsVisible = false;
                 sets[^1].Actions.IsVisible = true;
@@ -664,9 +788,19 @@ internal sealed class LibraryExercisePage : KineticLogPage
         RefreshSetCount();
     }
 
+    private void MoveToActive(Border card)
+    {
+        if (completedSets.Children.Contains(card))
+        {
+            completedSets.Remove(card);
+            fields.Add(card);
+        }
+    }
+
     private void RefreshSetCount()
     {
-        var count = Math.Max(0, sets.Count - 1);
+        var count = completedSets.Children.Count;
+        completedSection.IsVisible = count > 0;
         setsProgress.Text = $"{count} {(count == 1 ? "set" : "sets")} recorded";
     }
 }

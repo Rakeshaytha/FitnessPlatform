@@ -52,14 +52,15 @@ internal static class AppControls
         return chip;
     }
 
-    public static async Task<int?> SelectAsync(Page owner, string title, IReadOnlyList<string> labels, int selected = -1)
+    public static async Task<int?> SelectAsync(Page owner, string title, IReadOnlyList<string> labels, int selected = -1,
+        string? description = null, string applyLabel = "Apply")
     {
         var draft = selected;
         var choices = new VerticalStackLayout { Spacing = 8 };
         var search = new SearchBar { Placeholder = "Search options", TextColor = Ink, PlaceholderColor = Muted,
             IsVisible = labels.Count > 10 };
         var apply = new Button();
-        StyleButton(apply, "Apply");
+        StyleButton(apply, applyLabel);
         apply.IsEnabled = draft >= 0;
         void Render()
         {
@@ -84,7 +85,11 @@ internal static class AppControls
 
         search.TextChanged += (_, _) => Render();
         Render();
-        var content = new VerticalStackLayout { Spacing = 8, Children = { search, choices } };
+        var content = new VerticalStackLayout { Spacing = 8 };
+        if (!string.IsNullOrWhiteSpace(description))
+            content.Add(new Label { Text = description, TextColor = Muted });
+        content.Add(search);
+        content.Add(choices);
         return await ShowPanelAsync(owner, title, content, apply) ? draft : null;
     }
 
@@ -136,14 +141,56 @@ internal static class AppControls
 
     public static bool HasOpenPanel(Page page) => PanelOwners.Contains(page);
 
-    public static async Task<bool> ShowPanelAsync(Page owner, string title, View body, Button apply, Button? reset = null)
+    public static async Task<bool> ShowPanelAsync(Page owner, string title, View body, Button apply, Button? reset = null, bool closeInHeader = false)
     {
-        var page = new SelectionPage(title, body, apply, reset);
+        var page = new SelectionPage(title, body, apply, reset, showCancel: !closeInHeader,
+            maxHeight: closeInHeader ? 680 : null, closeInHeader: closeInHeader);
         PanelOwners.Add(owner);
         try
         {
             await owner.Navigation.PushModalAsync(page);
             return await page.Result;
+        }
+        finally { PanelOwners.Remove(owner); }
+    }
+
+    internal static async Task ShowExerciseMediaAsync(Page owner, string name, string caption, ImageSource source, bool animated)
+    {
+        if (!PanelOwners.Add(owner)) return;
+        try
+        {
+            var viewer = new ExerciseMediaViewer(name, caption, source, animated);
+            await owner.Navigation.PushModalAsync(viewer);
+            await viewer.Closed;
+        }
+        finally { PanelOwners.Remove(owner); }
+    }
+
+    internal static async Task ShowExerciseGuideAsync(Page owner, string title, View guide)
+    {
+        if (!PanelOwners.Add(owner)) return;
+        var close = new Button();
+        StyleButton(close, "Close guide");
+        try
+        {
+            var panel = new SelectionPage(title, guide, close, null, showCancel: false, maxHeight: 540);
+            await owner.Navigation.PushModalAsync(panel);
+            await panel.Result;
+        }
+        finally { PanelOwners.Remove(owner); }
+    }
+
+    public static async Task ShowNoticeAsync(Page owner, string title, string message)
+    {
+        var button = new Button();
+        StyleButton(button, "Got it");
+        var body = new Label { Text = message, TextColor = Ink, FontSize = 15, LineHeight = 1.2 };
+        PanelOwners.Add(owner);
+        try
+        {
+            var panel = new SelectionPage(title, body, button, null, showCancel: false);
+            await owner.Navigation.PushModalAsync(panel);
+            await panel.Result;
         }
         finally { PanelOwners.Remove(owner); }
     }
@@ -154,14 +201,14 @@ internal static class AppControls
         private bool closing;
         public Task<bool> Result => result.Task;
 
-        public SelectionPage(string title, View body, Button apply, Button? reset)
+        public SelectionPage(string title, View body, Button apply, Button? reset, bool showCancel = true, double? maxHeight = null, bool closeInHeader = false)
         {
 #if IOS
             Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.Page.SetModalPresentationStyle(this,
                 Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.UIModalPresentationStyle.OverFullScreen);
 #endif
             BackgroundColor = Color.FromArgb("#99070B12");
-            var cancel = Action("Cancel", () => CloseAsync(false), primary: false);
+            var cancel = Action(AppLanguage.Text("Cancel"), () => CloseAsync(false), primary: false);
             apply.Clicked += async (_, _) => await CloseAsync(true);
             var actions = new Grid { ColumnSpacing = 8 };
             if (reset is not null)
@@ -169,9 +216,12 @@ internal static class AppControls
                 actions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
                 actions.Add(reset, 0);
             }
+            if (showCancel)
+            {
+                actions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                actions.Add(cancel, actions.ColumnDefinitions.Count - 1);
+            }
             actions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            actions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            actions.Add(cancel, actions.ColumnDefinitions.Count - 2);
             actions.Add(apply, actions.ColumnDefinitions.Count - 1);
             var heading = MemberContentPage.Heading(title, 22);
             heading.TextColor = Ink;
@@ -180,7 +230,12 @@ internal static class AppControls
                 RowSpacing = 12,
                 RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
             };
-            panel.Add(heading, 0, 0);
+            if (closeInHeader)
+            {
+                var close = WorkoutIcon.Create("×", "Close filters", () => CloseAsync(false));
+                panel.Add(WorkoutIcon.Header(heading, close), 0, 0);
+            }
+            else panel.Add(heading, 0, 0);
             panel.Add(new ScrollView { Content = body }, 0, 1);
             panel.Add(actions, 0, 2);
             var frame = new Border
@@ -196,7 +251,15 @@ internal static class AppControls
                 frame.HorizontalOptions = wide ? LayoutOptions.Center : LayoutOptions.Fill;
                 frame.VerticalOptions = wide ? LayoutOptions.Center : LayoutOptions.End;
                 frame.WidthRequest = wide ? Math.Min(540, Width - 48) : -1;
-                frame.HeightRequest = Math.Min(Height * .85, 640);
+                var height = Math.Min(Height * (closeInHeader ? .9 : .85), maxHeight ?? (showCancel ? 640 : 285));
+                if (closeInHeader)
+                {
+                    var width = (wide ? frame.WidthRequest : Width) - 32;
+                    var desired = ((Microsoft.Maui.IView)body).Measure(Math.Max(1, width), double.PositiveInfinity).Height;
+                    if (desired > 0 && double.IsFinite(desired))
+                        height = Math.Min(height, Math.Max(440, desired + 164));
+                }
+                frame.HeightRequest = height;
             };
         }
 
@@ -368,11 +431,17 @@ internal sealed class AppDateField : ContentView
             break;
         }
         if (owner is null) return;
+        if (await PickAsync(owner, Title, Date, MinimumDate, MaximumDate) is DateTime selected)
+            Date = selected;
+    }
 
-        var draft = Date;
-        var anchor = Date ?? DateTime.Today;
-        if (anchor < MinimumDate) anchor = MinimumDate;
-        if (anchor > MaximumDate) anchor = MaximumDate;
+    internal static async Task<DateTime?> PickAsync(Page owner, string title, DateTime? initialDate,
+        DateTime minimumDate, DateTime maximumDate, Func<DateTime, bool>? canChoose = null, string applyLabel = "Apply")
+    {
+        var draft = initialDate;
+        var anchor = initialDate ?? DateTime.Today;
+        if (anchor < minimumDate) anchor = minimumDate;
+        if (anchor > maximumDate) anchor = maximumDate;
         var month = new DateTime(anchor.Year, anchor.Month, 1);
         var calendar = new Grid { ColumnSpacing = 2, RowSpacing = 3 };
         for (var column = 0; column < 7; column++)
@@ -395,7 +464,7 @@ internal sealed class AppDateField : ContentView
         navigation.Add(caption, 1);
         navigation.Add(next, 2);
         var apply = new Button();
-        AppControls.StyleButton(apply, "Apply");
+        AppControls.StyleButton(apply, applyLabel);
 
         previous.Clicked += (_, _) => Move(-1);
         next.Clicked += (_, _) => Move(1);
@@ -413,9 +482,9 @@ internal sealed class AppDateField : ContentView
             var offset = ((int)month.DayOfWeek - firstDay + 7) % 7;
             calendar.Clear();
             caption.Text = month.ToString("Y", culture);
-            previous.IsVisible = month > new DateTime(MinimumDate.Year, MinimumDate.Month, 1);
-            next.IsVisible = month < new DateTime(MaximumDate.Year, MaximumDate.Month, 1);
-            apply.IsEnabled = draft.HasValue;
+            previous.IsVisible = month > new DateTime(minimumDate.Year, minimumDate.Month, 1);
+            next.IsVisible = month < new DateTime(maximumDate.Year, maximumDate.Month, 1);
+            apply.IsEnabled = draft is DateTime selected && CanPick(selected);
             for (var column = 0; column < 7; column++)
                 calendar.Add(new Label { Text = culture.DateTimeFormat.GetShortestDayName((DayOfWeek)((firstDay + column) % 7)),
                     TextColor = Muted, HorizontalTextAlignment = TextAlignment.Center }, column, 0);
@@ -423,7 +492,7 @@ internal sealed class AppDateField : ContentView
             for (var day = 1; day <= count; day++)
             {
                 var candidate = month.AddDays(day - 1);
-                var tile = new Button { IsEnabled = candidate >= MinimumDate.Date && candidate <= MaximumDate.Date };
+                var tile = new Button { IsEnabled = CanPick(candidate) };
                 AppControls.StyleTile(tile, day.ToString(culture), draft == candidate);
                 tile.MinimumWidthRequest = 0;
                 tile.Padding = 1;
@@ -435,9 +504,11 @@ internal sealed class AppDateField : ContentView
             }
         }
 
+        bool CanPick(DateTime candidate) => candidate >= minimumDate.Date && candidate <= maximumDate.Date &&
+            (canChoose?.Invoke(candidate) ?? true);
+
         Render();
         var content = new VerticalStackLayout { Spacing = 8, Children = { navigation, calendar } };
-        if (await AppControls.ShowPanelAsync(owner, Title, content, apply))
-            Date = draft;
+        return await AppControls.ShowPanelAsync(owner, title, content, apply) ? draft : null;
     }
 }

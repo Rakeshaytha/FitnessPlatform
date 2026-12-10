@@ -1,0 +1,6 @@
+.shared-exercise-card {
+    display: grid;
+    align-content: start;
+    gap: .65rem;
+    min-width: 0;
+}

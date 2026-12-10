@@ -13,8 +13,8 @@ public static partial class WorkoutSessionEndpoints
         string? status = null,
         Guid? workoutPlanId = null,
         int pageNumber = 1,
-        int pageSize = 20) =>
-        (await reports.GetWorkoutSessionHistoryAsync(GetAuthenticatedUserId(httpContext), cancellationToken, fromDate, toDate, status, workoutPlanId, pageNumber, pageSize)).ToHttpResult();
+        int pageSize = 20, string? search = null, bool cardioOnly = false) =>
+        (await reports.GetWorkoutSessionHistoryAsync(GetAuthenticatedUserId(httpContext), cancellationToken, fromDate, toDate, status, workoutPlanId, pageNumber, pageSize, search, cardioOnly)).ToHttpResult();
 
     private static async Task<IResult> GetWorkoutSessionSummaryAsync(
         Guid sessionId,

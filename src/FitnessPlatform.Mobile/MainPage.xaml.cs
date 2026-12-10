@@ -81,7 +81,7 @@ public partial class MainPage : ContentPage
     private void OnMessageChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == Label.TextProperty.PropertyName && sender is Label label)
-            label.IsVisible = !string.IsNullOrWhiteSpace(label.Text);
+            SignInStatus.IsVisible = !string.IsNullOrWhiteSpace(label.Text);
     }
 
     private void OnPasswordVisibilityClicked(object? sender, EventArgs e)

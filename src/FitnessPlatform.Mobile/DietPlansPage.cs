@@ -12,6 +12,7 @@ internal sealed class DietPlansPage : MemberContentPage
     private readonly Entry maxCalories = new() { Placeholder = "Maximum kcal/day", Keyboard = Keyboard.Numeric };
 
     private readonly NutritionProfessionalOption? reviewer;
+    private readonly FlexLayout filterChips = FilterControls.ChipRow();
 
     public DietPlansPage(MemberTrainingApi api, NutritionProfessionalOption? reviewer = null) : base("Diet plans")
     {
@@ -19,7 +20,8 @@ internal sealed class DietPlansPage : MemberContentPage
         this.reviewer = reviewer;
         Body.Add(Text(reviewer is null ? "Browse sample meal plans for professional review." :
             $"Choose a sample or saved draft to share with {reviewer.Name} for review."));
-        Body.Add(AppControls.Action("Meal plan filters", EditFiltersAsync, primary: false));
+        Body.Add(FilterControls.Trigger(EditFiltersAsync));
+        Body.Add(filterChips);
         Body.Add(AppControls.Action("Find sample plans", SearchAsync));
         Body.Add(Action("My saved diet plans", ShowDraftsAsync));
         AddResults();
@@ -34,19 +36,24 @@ internal sealed class DietPlansPage : MemberContentPage
         {
             field.TextColor = KineticLogPage.Ink;
             field.PlaceholderColor = KineticLogPage.Muted;
-            panel.Add(field);
+
         }
-        var apply = new Button();
-        AppControls.StyleButton(apply, "Apply");
+        panel.Add(FilterControls.Field("Cuisine", cuisine));
+        panel.Add(FilterControls.Field("Diet type", diet));
+        var minimum = FilterControls.Field("Minimum kcal/day", minCalories);
+        var maximum = FilterControls.Field("Maximum kcal/day", maxCalories);
+        panel.Add(FilledControl.Columns(minimum, maximum));
         var reset = AppControls.Action("Reset", () =>
         {
             foreach (var field in fields) field.Text = "";
             return Task.CompletedTask;
         }, primary: false);
         var applied = false;
-        try { applied = await AppControls.ShowPanelAsync(this, "Meal plan filters", panel, apply, reset); }
+        try { applied = await FilterControls.ShowAsync(this, "Meal plan filters", panel, reset); }
         finally
         {
+            foreach (var field in fields)
+                if (field.Parent is Layout parent) parent.Remove(field);
             panel.Clear();
             if (!applied)
                 for (var index = 0; index < fields.Length; index++) fields[index].Text = original[index];
@@ -62,6 +69,8 @@ internal sealed class DietPlansPage : MemberContentPage
             Results.Add(Text("Enter a valid daily calorie range."));
             return Task.CompletedTask;
         }
+        FilterControls.ShowChips(filterChips, cuisine.Text?.Trim(), diet.Text?.Trim(),
+            min.HasValue ? $"Min {min} kcal/day" : null, max.HasValue ? $"Max {max} kcal/day" : null);
         var query = $"cuisine={Uri.EscapeDataString(cuisine.Text?.Trim() ?? "")}"
             + $"&diet={Uri.EscapeDataString(diet.Text?.Trim() ?? "")}&reviewOnly=true";
         if (min.HasValue)

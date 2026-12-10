@@ -12,6 +12,7 @@ internal sealed class SegmentedPills : Border
         {
             var selection = index;
             var button = MemberContentPage.TextAction(labels[index], () => select(selection));
+            AppControls.StyleButton(button, labels[index]);
             button.CornerRadius = 22;
             button.Padding = new Thickness(9, 4);
             button.MinimumHeightRequest = 44;

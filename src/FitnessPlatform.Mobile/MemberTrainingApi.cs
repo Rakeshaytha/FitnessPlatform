@@ -11,6 +11,8 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class MemberTrainingApi(string accessToken)
 {
+    internal bool HasActivePlusMembership { get; set; }
+
     internal const string PlansPath = "api/member/workout-plans";
     internal const string SessionsPath = "api/member/workout-sessions";
 
@@ -38,7 +40,7 @@ internal sealed class MemberTrainingApi(string accessToken)
         await HealthWorkoutSync.ExportAfterCompletionAsync(completed.Session);
     }
 
-    public async Task<WorkoutSessionDetailResponse?> CompleteWorkoutAsync(Guid sessionId, string rowVersion)
+    public async Task<WorkoutSessionDetailResponse?> CompleteWorkoutAsync(Guid sessionId, string rowVersion, bool finishUnfinishedExercises = false)
     {
         await workoutCompletionLock.WaitAsync();
         try
@@ -47,7 +49,7 @@ internal sealed class MemberTrainingApi(string accessToken)
             if (pending is not null && pending.SessionId != sessionId)
                 throw new WorkoutRequestException("Sync your previous workout before completing another one.", HttpStatusCode.Conflict);
 
-            pending ??= new(sessionId, rowVersion);
+            pending ??= new(sessionId, rowVersion, finishUnfinishedExercises);
             await SecureStorage.Default.SetAsync(workoutCompletionStorageKey, JsonSerializer.Serialize(pending));
             return await SendWorkoutCompletionAsync(pending);
         }
@@ -86,7 +88,7 @@ internal sealed class MemberTrainingApi(string accessToken)
             try
             {
                 saved = await PostAsync<WorkoutSessionDetailResponse>($"{path}/complete",
-                    new WorkoutSessionConcurrencyRequest { RowVersion = pending.RowVersion });
+                    new WorkoutSessionConcurrencyRequest { RowVersion = pending.RowVersion, FinishUnfinishedExercises = pending.FinishUnfinishedExercises });
             }
             catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Conflict)
             {
@@ -113,7 +115,7 @@ internal sealed class MemberTrainingApi(string accessToken)
         }
     }
 
-    private sealed record PendingWorkoutCompletion(Guid SessionId, string RowVersion);
+    private sealed record PendingWorkoutCompletion(Guid SessionId, string RowVersion, bool FinishUnfinishedExercises = false);
     private MemberPlanningIntake? pendingPlanningIntake;
     private bool planningIntakeLoaded;
     private MemberAppSettings? lastSettings;
@@ -272,8 +274,44 @@ internal sealed class MemberTrainingApi(string accessToken)
             planningIntakeLock.Release();
         }
 
-        return await SendCoreAsync(method, path, body);
+        var response = await SendCoreAsync(method, path, body);
+#if REPPATH_PRODUCT_ANALYTICS
+        if (method == HttpMethod.Post)
+        {
+            var route = path.Split('/');
+            var milestone = route switch
+            {
+                ["api", "member", "workout-plans", _, "select"] => "plan-started",
+                ["api", "member", "workout-sessions", _, "exercises", _, "sets", _, "complete"] => "first-workout-logged",
+                ["api", "member", "workout-sessions", _, "complete"] => "first-workout-completed",
+                _ => null
+            };
+            if (milestone is not null) _ = RecordProductMilestoneAsync(milestone);
+        }
+
+#endif
+        return response;
     }
+
+#if REPPATH_PRODUCT_ANALYTICS
+    private async Task RecordProductMilestoneAsync(string milestone)
+    {
+        var platform = DeviceInfo.Platform == DevicePlatform.iOS ? "ios" : "android";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/member/privacy/product-milestones");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Content = JsonContent.Create(new RecordProductMilestone(milestone, platform));
+        try
+        {
+            using var response = await RepPathApi.Client.SendAsync(request, timeout.Token);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+        {
+            // Optional telemetry must not delay or interrupt workout logging.
+        }
+    }
+
+#endif
 
     private static bool IsPlanningRequest(string path, HttpMethod method) =>
         path.StartsWith("api/member/planning-suggestions", StringComparison.Ordinal) ||

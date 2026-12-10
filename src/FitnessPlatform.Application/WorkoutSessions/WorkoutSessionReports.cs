@@ -13,13 +13,15 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store, Time
         string? status = null,
         Guid? workoutPlanId = null,
         int pageNumber = 1,
-        int pageSize = 20)
+        int pageSize = 20, string? search = null, bool cardioOnly = false)
     {
         var request = new WorkoutSessionHistoryRequest
         {
             FromDate = fromDate,
             ToDate = toDate,
             Status = status,
+            Search = search?.Trim(),
+            CardioOnly = cardioOnly,
             WorkoutPlanId = workoutPlanId,
             PageNumber = pageNumber,
             PageSize = pageSize
@@ -30,7 +32,7 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store, Time
             return WorkoutSessionChangeResult.Unauthorized();
         }
 
-        var error = WorkoutSessionHistoryValidator.Validate(request);
+        var error = request.Search?.Length > 120 ? "Use 120 characters or fewer for search." : WorkoutSessionHistoryValidator.Validate(request);
         if (error is not null)
         {
             return WorkoutSessionChangeResult.BadRequest(new { Error = error, Code = "INVALID_WORKOUT_SESSION_HISTORY_FILTER" });
@@ -194,13 +196,15 @@ public sealed class WorkoutSessionReports(IWorkoutSessionChangeStore store, Time
         });
     }
 
-    public async Task<WorkoutSessionChangeResult> GetExerciseTrendAsync(Guid exerciseId, Guid? userId, CancellationToken ct)
+    public async Task<WorkoutSessionChangeResult> GetExerciseTrendAsync(Guid exerciseId, Guid? userId, CancellationToken ct,
+        DateOnly? from = null, DateOnly? to = null, Guid? assignmentId = null)
     {
         if (userId is null) return WorkoutSessionChangeResult.Unauthorized();
         if (exerciseId == Guid.Empty) return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose an exercise." });
         var profile = await store.GetMemberProfileIdAsync(userId.Value, ct);
         if (profile is null) return WorkoutSessionChangeResult.NotFound(new { Error = "Member profile not found." });
-        return WorkoutSessionChangeResult.Ok(await store.ReadExerciseTrendAsync(profile.Value, exerciseId, ct));
+        if (from > to) return WorkoutSessionChangeResult.BadRequest(new { Error = "Choose an end date on or after the start date." });
+        return WorkoutSessionChangeResult.Ok(await store.ReadExerciseTrendAsync(profile.Value, exerciseId, ct, from, to, assignmentId));
     }
 
     public async Task<WorkoutSessionChangeResult> GetWorkoutProgressionAsync(

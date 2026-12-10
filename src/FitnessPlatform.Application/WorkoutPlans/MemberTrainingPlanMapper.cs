@@ -40,6 +40,7 @@ public static class MemberTrainingPlanMapper
             Name = day.Name,
             Description = day.Description,
             IsRestDay = day.IsRestDay,
+            AllowFreestyle = day.AllowFreestyle,
             EstimatedDurationMinutes = day.EstimatedDurationMinutes,
 
             Exercises = day.Exercises

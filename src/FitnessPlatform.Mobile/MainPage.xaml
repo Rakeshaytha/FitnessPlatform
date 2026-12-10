@@ -1,77 +1,104 @@
-<ContentPage x:Class="FitnessPlatform.Mobile.MainPage" BackgroundColor="{StaticResource Canvas}">
+<ContentPage x:Class="FitnessPlatform.Mobile.MainPage" BackgroundColor="#0B0D10">
     <ContentPage.Resources>
         <Style x:Key="AccountLink" TargetType="Button">
             <Setter Property="BackgroundColor" Value="Transparent" />
-            <Setter Property="TextColor" Value="#A3AEC0" />
+            <Setter Property="TextColor" Value="#ADB8C9" />
             <Setter Property="BorderWidth" Value="0" />
-            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Padding" Value="7,4" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="MinimumHeightRequest" Value="44" />
         </Style>
+        <Style x:Key="FieldCaption" TargetType="Label">
+            <Setter Property="TextColor" Value="#E0E7F1" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontAttributes" Value="Bold" />
+        </Style>
     </ContentPage.Resources>
     <ScrollView>
-        <VerticalStackLayout Padding="20,20,20,24" Spacing="14" MaximumWidthRequest="480">
-            <Border Stroke="#303848" StrokeShape="RoundRectangle 20" BackgroundColor="#151921" Padding="0">
-                <Grid HeightRequest="156">
-                    <Image Source="signin_gym.jpg" Aspect="AspectFill" InputTransparent="True" />
+        <VerticalStackLayout Padding="20,18,20,24" Spacing="12" MaximumWidthRequest="460">
+            <Border Stroke="#303848" StrokeShape="RoundRectangle 21" BackgroundColor="#151921" Padding="0">
+                <Grid HeightRequest="138">
+                    <Image Source="signin_gym.jpg" Aspect="AspectFill" InputTransparent="True"
+                           AutomationProperties.IsInAccessibleTree="False" />
                     <Grid InputTransparent="True">
                         <Grid.Background>
                             <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
                                 <GradientStop Color="#FF0B0D10" Offset="0" />
-                                <GradientStop Color="#E60B0D10" Offset="0.44" />
-                                <GradientStop Color="#220B0D10" Offset="1" />
+                                <GradientStop Color="#E80B0D10" Offset="0.33" />
+                                <GradientStop Color="#140B0D10" Offset="1" />
                             </LinearGradientBrush>
                         </Grid.Background>
                     </Grid>
-                    <VerticalStackLayout Padding="18,12" Spacing="4" VerticalOptions="End">
-                        <Label Text="RepPath" TextColor="#C6F432" FontSize="14" FontAttributes="Bold" />
-                        <Label Text="Sign in" TextColor="White" FontSize="34" FontAttributes="Bold"
-                               SemanticProperties.HeadingLevel="Level1" />
+                    <VerticalStackLayout Padding="18,12" Spacing="7" VerticalOptions="Center">
+                        <Border StrokeThickness="0" StrokeShape="RoundRectangle 2" BackgroundColor="#C6F432"
+                                WidthRequest="26" HeightRequest="4" HorizontalOptions="Start" />
+                        <Label Text="RepPath" TextColor="#F8FAFC" FontSize="29" FontAttributes="Bold" />
                     </VerticalStackLayout>
                 </Grid>
             </Border>
 
-            <VerticalStackLayout x:Name="SignInForm" Spacing="10">
-                <Label Text="Email address" />
-                <Border x:Name="EmailSurface" BackgroundColor="#151921" Stroke="#303848" StrokeShape="RoundRectangle 12" Padding="12,0">
-                    <Entry x:Name="EmailEntry" Placeholder="you@example.com" Keyboard="Email" MinimumHeightRequest="48"
-                           ReturnType="Next" Completed="OnEmailCompleted" SemanticProperties.Description="Email address" />
-                </Border>
+            <Border Stroke="#303848" StrokeShape="RoundRectangle 21" BackgroundColor="#151921" Padding="16,14">
+                <VerticalStackLayout x:Name="SignInForm" Spacing="10">
+                    <Label Text="Sign in" TextColor="#F8FAFC" FontSize="28" FontAttributes="Bold"
+                           SemanticProperties.HeadingLevel="Level1" />
 
-                <Label Text="Password" />
-                <Border x:Name="PasswordSurface" BackgroundColor="#151921" Stroke="#303848" StrokeShape="RoundRectangle 12" Padding="12,0,4,0">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <Entry x:Name="PasswordEntry" Placeholder="Enter your password" IsPassword="True" MinimumHeightRequest="48"
-                               ReturnType="Go" Completed="OnSignInClicked" SemanticProperties.Description="Password" />
-                        <ImageButton x:Name="PasswordToggle" Grid.Column="1" Source="password_show.png" BackgroundColor="Transparent"
-                                     WidthRequest="48" HeightRequest="48" Padding="12" VerticalOptions="Center"
-                                     Clicked="OnPasswordVisibilityClicked" SemanticProperties.Description="Show password" />
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Email address" Style="{StaticResource FieldCaption}" />
+                        <Border x:Name="EmailSurface" BackgroundColor="#10141D" Stroke="#354054" StrokeShape="RoundRectangle 12" Padding="11,0">
+                            <Entry x:Name="EmailEntry" Placeholder="you@example.com" Keyboard="Email" MinimumHeightRequest="48"
+                                   ReturnType="Next" Completed="OnEmailCompleted" SemanticProperties.Description="Email address" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Password" Style="{StaticResource FieldCaption}" />
+                        <Border x:Name="PasswordSurface" BackgroundColor="#10141D" Stroke="#354054" StrokeShape="RoundRectangle 12" Padding="11,0,3,0">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Entry x:Name="PasswordEntry" Placeholder="Enter your password" IsPassword="True" MinimumHeightRequest="48"
+                                       ReturnType="Go" Completed="OnSignInClicked" SemanticProperties.Description="Password" />
+                                <ImageButton x:Name="PasswordToggle" Grid.Column="1" Source="password_show.png" BackgroundColor="Transparent"
+                                             WidthRequest="44" HeightRequest="44" Padding="11" VerticalOptions="Center"
+                                             Clicked="OnPasswordVisibilityClicked" SemanticProperties.Description="Show password" />
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                        <HorizontalStackLayout Spacing="1" VerticalOptions="Center">
+                            <CheckBox x:Name="RememberSession" Color="#C6F432" SemanticProperties.Description="Remember me on this device" />
+                            <Label Text="Remember me" FontSize="13" VerticalOptions="Center">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnRememberTapped" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </HorizontalStackLayout>
+                        <Button Grid.Column="1" Text="Forgot password?" TextColor="#C6F432"
+                                Style="{StaticResource AccountLink}" Clicked="OnForgotClicked" />
                     </Grid>
-                </Border>
 
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
-                    <HorizontalStackLayout Spacing="2" VerticalOptions="Center">
-                        <CheckBox x:Name="RememberSession" Color="#C6F432" SemanticProperties.Description="Remember me on this device" />
-                        <Label Text="Remember me" FontSize="13" VerticalOptions="Center">
-                            <Label.GestureRecognizers>
-                                <TapGestureRecognizer Tapped="OnRememberTapped" />
-                            </Label.GestureRecognizers>
-                        </Label>
-                    </HorizontalStackLayout>
-                    <Button Grid.Column="1" Text="Forgot password?" Style="{StaticResource AccountLink}" Clicked="OnForgotClicked" />
-                </Grid>
-                <Button Text="Sign in" CornerRadius="12" MinimumHeightRequest="50" FontAttributes="Bold" Clicked="OnSignInClicked" />
-                <Button Text="Continue with Google" BackgroundColor="Transparent" TextColor="#F8FAFC" BorderColor="#303848"
-                        BorderWidth="1" CornerRadius="12" MinimumHeightRequest="50" Clicked="OnGoogleClicked" />
-                <Label x:Name="SignInMessage" TextColor="#A3AEC0" IsVisible="False" PropertyChanged="OnMessageChanged" />
+                    <Border x:Name="SignInStatus" IsVisible="False" BackgroundColor="#202A39" Stroke="#3A4960"
+                            StrokeShape="RoundRectangle 10" Padding="10,8">
+                        <Label x:Name="SignInMessage" TextColor="#DFE8F7" FontSize="13" LineHeight="1.15"
+                               PropertyChanged="OnMessageChanged" />
+                    </Border>
 
-                <Button Text="Create an account" Style="{StaticResource AccountLink}" TextColor="#C6F432"
-                        Clicked="OnRegisterClicked" />
-                <FlexLayout JustifyContent="Center" Wrap="Wrap">
-                    <Button Text="Resend verification email" Style="{StaticResource AccountLink}" Clicked="OnResendClicked" />
-                    <Button Text="Track account deletion" Style="{StaticResource AccountLink}" Clicked="OnTrackDeletionClicked" />
-                </FlexLayout>
-            </VerticalStackLayout>
+                    <Button Text="Sign in" BackgroundColor="#C6F432" TextColor="#0B0D10" CornerRadius="13"
+                            MinimumHeightRequest="50" FontAttributes="Bold" Clicked="OnSignInClicked" />
+                    <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="9" Padding="0,2">
+                        <BoxView HeightRequest="1" Color="#354054" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="or" TextColor="#A3AEC0" FontSize="12" VerticalOptions="Center" />
+                        <BoxView Grid.Column="2" HeightRequest="1" Color="#354054" VerticalOptions="Center" />
+                    </Grid>
+                    <Button Text="Continue with Google" BackgroundColor="#1F2430" TextColor="#F8FAFC" BorderColor="#354054"
+                            BorderWidth="1" CornerRadius="13" MinimumHeightRequest="48" Clicked="OnGoogleClicked" />
+                    <Button Text="Create an account" Style="{StaticResource AccountLink}" TextColor="#C6F432"
+                            FontAttributes="Bold" Clicked="OnRegisterClicked" />
+                </VerticalStackLayout>
+            </Border>
+            <FlexLayout JustifyContent="Center" Wrap="Wrap">
+                <Button Text="Resend verification email" Style="{StaticResource AccountLink}" Clicked="OnResendClicked" />
+                <Button Text="Track account deletion" Style="{StaticResource AccountLink}" Clicked="OnTrackDeletionClicked" />
+            </FlexLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

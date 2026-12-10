@@ -5039,6 +5039,14 @@ public class ExerciseWorkflowIntegrationTests
 
         Assert.Empty(page3Document.RootElement.EnumerateArray());
 
+        using var withTotals = await client.GetAsync($"{baseUrl}&page=2&pageSize=2&includePageInfo=true");
+        Assert.Equal(HttpStatusCode.OK, withTotals.StatusCode);
+        using var pagination = JsonDocument.Parse(await withTotals.Content.ReadAsStringAsync());
+        Assert.Equal(2, pagination.RootElement.GetProperty("page").GetInt32());
+        Assert.Equal(2, pagination.RootElement.GetProperty("totalPages").GetInt32());
+        Assert.False(pagination.RootElement.GetProperty("hasNextPage").GetBoolean());
+        Assert.Equal(2, pagination.RootElement.GetProperty("items").GetArrayLength());
+
         // STEP 9: Verify Draft exercise is excluded
         Assert.DoesNotContain(draftId, page1Ids);
         Assert.DoesNotContain(draftId, page2Ids);

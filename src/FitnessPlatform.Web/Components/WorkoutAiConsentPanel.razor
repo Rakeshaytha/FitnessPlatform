@@ -1,0 +1,81 @@
+@using System.Text.Json
+@using FitnessPlatform.Contracts.Profiles
+@inject MemberWorkoutApi Api
+
+<button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="OpenAsync">
+    @(SessionId.HasValue ? "Explain with AI" : "Manage AI consent")
+</button>
+@if (showAgreement && consent is { } current)
+{
+    <section aria-label="AI consent agreement">
+        <h3>AI consent agreement</h3>
+        <p>@current.AgreementText</p>
+        <p><a href="@current.TermsUrl" target="_blank" rel="noopener noreferrer">Google Gemini terms</a></p>
+        @if (current.Decision is not null)
+        {
+            <p>Saved choice: @(current.Agreed ? "Agreed" : "Rejected")</p>
+        }
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick='() => DecideAsync("Reject")'>
+            @(current.Agreed ? "Withdraw consent" : "Reject")
+        </button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick='() => DecideAsync("Agree")'>Agree</button>
+    </section>
+}
+@if (message is not null)
+{
+    <p role="status">@message</p>
+}
+
+@code {
+    [Parameter] public Guid? SessionId { get; set; }
+    private WorkoutAiConsent? consent;
+    private bool busy, showAgreement;
+    private string? message;
+
+    private Task OpenAsync() => RunAsync(async () =>
+    {
+        consent = await Api.SendAsync<WorkoutAiConsent>(HttpMethod.Get, WorkoutAiConsent.Path);
+        if (SessionId is Guid sessionId && consent?.Agreed == true)
+            await ExplainAsync(sessionId);
+        else
+            showAgreement = consent is not null;
+    });
+
+    private Task DecideAsync(string decision) => RunAsync(async () =>
+    {
+        if (consent is null) return;
+        consent = await Api.SendAsync<WorkoutAiConsent>(HttpMethod.Put, WorkoutAiConsent.Path,
+            new UpdateWorkoutAiConsent(consent.Version, decision));
+        message = consent?.Agreed == true ? "AI consent saved." : "AI access is off.";
+        if (SessionId is not Guid sessionId) return;
+        showAgreement = false;
+        if (consent?.Agreed == true) await ExplainAsync(sessionId);
+    });
+
+    private async Task ExplainAsync(Guid sessionId)
+    {
+        showAgreement = false;
+        var result = await Api.SendAsync<WorkoutAiExplanation>(HttpMethod.Post,
+            $"api/member/workout-sessions/{sessionId:D}/recap/explain", new { });
+        if (result?.ConsentRequired == true)
+        {
+            consent = await Api.SendAsync<WorkoutAiConsent>(HttpMethod.Get, WorkoutAiConsent.Path);
+            showAgreement = consent is not null;
+        }
+        else
+            message = result?.Text ?? "An AI explanation is unavailable. Your recap is still available.";
+    }
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        try { await work(); }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or JsonException or OperationCanceledException)
+        {
+            message = "Could not complete the AI request. Please try again.";
+        }
+        finally { busy = false; }
+    }
+}

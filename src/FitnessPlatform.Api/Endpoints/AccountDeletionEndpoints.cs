@@ -103,13 +103,13 @@ internal static partial class AccountDeletionEndpoints
             .AddEndpointFilter<SerializableTransactionFilter>();
 
         app.MapPost("/api/admin/privacy/deletion-requests/{reference:guid}/complete",
-            async (Guid reference, AccountDeletionConfirmation input, HttpContext http,
+            async (Guid reference, AccountDeletionCompletion input, HttpContext http,
                 FitnessPlatformDbContext db, TimeProvider clock, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (!TryUser(http, out var officerId)) return Results.Unauthorized();
-                if (input.Reference != reference || input.Confirmation != "COMPLETE")
-                    return Results.BadRequest(new { Error = "Type COMPLETE to confirm verified processor and backup removal." });
+                if (input.Reference != reference || input.Confirmation != "COMPLETE" || !input.ProcessorsVerified || !input.BackupsVerified)
+                    return Results.BadRequest(new { Error = "Verify processor and backup removal and type COMPLETE." });
 
                 var request = await db.Set<AccountDeletionRequest>()
                     .SingleOrDefaultAsync(item => item.Reference == reference && item.ConfirmedAtUtc != null, ct);

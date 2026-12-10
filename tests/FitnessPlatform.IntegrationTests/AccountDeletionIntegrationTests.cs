@@ -56,6 +56,11 @@ public sealed class AccountDeletionIntegrationTests
         var confirmation = new AccountDeletionConfirmation(request.Reference, "DELETE");
         using var unrelatedConfirmation = await other.PostAsJsonAsync(route + "/confirm", confirmation);
         Assert.Equal(HttpStatusCode.NotFound, unrelatedConfirmation.StatusCode);
+        using var support = await member.PostAsJsonAsync("/api/member/support",
+            new CreateSupportRequest("General", "A synthetic request for erasure verification."));
+        support.EnsureSuccessStatusCode();
+        var ticket = await support.Content.ReadFromJsonAsync<MemberSupportRequest>();
+        Assert.NotNull(ticket);
         using var confirmed = await member.PostAsJsonAsync(route + "/confirm", confirmation);
         confirmed.EnsureSuccessStatusCode();
         Assert.Equal("Pending data removal", (await confirmed.Content.ReadFromJsonAsync<AccountDeletionStatus>())?.Status);
@@ -72,7 +77,7 @@ public sealed class AccountDeletionIntegrationTests
         Assert.DoesNotContain(await ReadQueueAsync(officer, queue + "?stage=follow-up"), item => item.Reference == request.Reference);
         var erasePath = $"{queue}/{request.Reference}/erase";
         var completePath = $"{queue}/{request.Reference}/complete";
-        var completion = new AccountDeletionConfirmation(request.Reference, "COMPLETE");
+        var completion = new AccountDeletionCompletion(request.Reference, "COMPLETE", ProcessorsVerified: true, BackupsVerified: true);
         using var early = await officer.PostAsJsonAsync(completePath, completion);
         Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
         using var unauthorizedCompletion = await admin.PostAsJsonAsync(completePath, completion);
@@ -92,6 +97,10 @@ public sealed class AccountDeletionIntegrationTests
         retry.EnsureSuccessStatusCode();
         Assert.Equal(erasedStatus, await retry.Content.ReadFromJsonAsync<AccountDeletionStatus>());
 
+        using var processorsMissing = await officer.PostAsJsonAsync(completePath, completion with { ProcessorsVerified = false });
+        Assert.Equal(HttpStatusCode.BadRequest, processorsMissing.StatusCode);
+        using var backupsMissing = await officer.PostAsJsonAsync(completePath, completion with { BackupsVerified = false });
+        Assert.Equal(HttpStatusCode.BadRequest, backupsMissing.StatusCode);
         using var completed = await officer.PostAsJsonAsync(completePath, completion);
         completed.EnsureSuccessStatusCode();
         var completionStatus = await completed.Content.ReadFromJsonAsync<AccountDeletionStatus>();
@@ -104,6 +113,8 @@ public sealed class AccountDeletionIntegrationTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FitnessPlatformDbContext>();
         Assert.False(await db.Users.AnyAsync(item => item.Id == account.UserId));
+        Assert.False(await db.Set<AppPreference>().AnyAsync(item =>
+            item.OwnerId == account.UserId && item.Category == "support-" + ticket.Reference.ToString("N")));
         Assert.False(await db.UserProfiles.AnyAsync(item => item.Id == account.ProfileId));
         Assert.False(await db.WorkoutSessions.AnyAsync(item => item.Id == workout.Session.Id));
         Assert.False(await db.WorkoutSessionExercises.AnyAsync(item => item.WorkoutSessionId == workout.Session.Id));

@@ -1,3 +1,4 @@
+using FitnessPlatform.Contracts.Profiles;
 using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
@@ -16,18 +17,24 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
     private readonly Grid week = DateGrid();
     private readonly VerticalStackLayout calendar = new() { Spacing = 8, IsVisible = false };
     private readonly Button monthToggle;
+    private readonly Label monthTotals = Caption("");
+    private readonly HorizontalStackLayout statusChips = new() { Spacing = 6 };
+    private MemberAppSettings settings = new();
+    private string search = "";
+    private bool cardioOnly;
     private readonly Button retry;
+    private readonly FlexLayout filterChips = FilterControls.ChipRow();
     private DateOnly anchor = DateOnly.FromDateTime(DateTime.Today);
     private DateOnly? selectedDay;
     private bool editingFilters;
     private Dictionary<DateOnly, int> completedDays = [];
 
-    public WorkoutHistoryPage(MemberTrainingApi api) : base("Workout history")
+    public WorkoutHistoryPage(MemberTrainingApi api) : base("Workout History")
     {
         this.api = api;
         Body.Children.RemoveAt(0);
         Body.Padding = new Thickness(14, 12, 14, 18);
-        Body.Add(Card(week));
+
         monthToggle = TextAction("", async () =>
         {
             calendar.IsVisible = !calendar.IsVisible;
@@ -35,15 +42,32 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
             if (calendar.IsVisible)
                 await RunAsync(RefreshCalendarAsync, "Could not load calendar activity.");
         });
-        monthToggle.BackgroundColor = Color.FromArgb("#1F2430");
+        monthToggle.BackgroundColor = Colors.Transparent;
+        monthToggle.Padding = 0;
+        monthToggle.HorizontalOptions = LayoutOptions.Start;
+        monthToggle.FontSize = 16;
+        monthToggle.FontAttributes = FontAttributes.Bold;
         monthToggle.TextColor = KineticLogPage.Ink;
         monthToggle.CornerRadius = 20;
-        Body.Add(monthToggle);
-        Body.Add(calendar);
+        monthTotals.HorizontalTextAlignment = TextAlignment.End;
+        Body.Add(HistoryPanel(new VerticalStackLayout { Spacing = 8, Children =
+            { WorkoutIcon.Header(monthToggle, monthTotals), week, calendar } }));
+        var searchAction = new ToolbarItem { Text = "Search history", IconImageSource = WorkoutIcon.Image("⌕") };
+        searchAction.Clicked += async (_, _) =>
+        {
+            var value = await DisplayPromptAsync("Search workout history", "Search workouts, plans, or exercises",
+                "Search", "Cancel", maxLength: 120, initialValue: search);
+            if (value is null) return;
+            search = value.Trim();
+            await LoadAsync(1);
+        };
+        ToolbarItems.Add(searchAction);
+        Body.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            Content = statusChips });
+        RenderStatusChips();
 
-        var filter = new ToolbarItem { Text = "History filters", IconImageSource = WorkoutIcon.Image("☷", primary: true) };
-        filter.Clicked += async (_, _) => await EditFiltersAsync();
-        ToolbarItems.Add(filter);
+        ToolbarItems.Add(FilterControls.Toolbar(EditFiltersAsync));
+        Body.Add(filterChips);
 
         retry = TextAction("Retry history", () => LoadAsync(1));
         retry.IsVisible = false;
@@ -59,39 +83,66 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
         await LoadAsync(1);
     }
 
+    private void RenderStatusChips(int? total = null)
+    {
+        statusChips.Children.Clear();
+        string[] labels = ["All", "Completed", "Cancelled", "Cardio"];
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var index = i;
+            var selected = index == 3 ? cardioOnly : statusFilter.SelectedIndex == index;
+            var label = labels[index];
+            var button = AppControls.Action(selected && total is int count ? $"{label} ({count})" : label, async () =>
+            {
+                if (index == 3) cardioOnly = !cardioOnly;
+                else statusFilter.SelectedIndex = index;
+                await LoadAsync(1);
+            }, primary: false);
+            button.MinimumHeightRequest = 44;
+            button.FontSize = 12;
+            button.CornerRadius = 21;
+            button.Padding = new Thickness(11, 0);
+            button.BackgroundColor = selected ? KineticLogPage.Lime : Color.FromArgb(index switch
+            {
+                1 => "#19312A", 2 => "#34271F", _ => "#1B2330"
+            });
+            button.TextColor = selected ? KineticLogPage.Canvas : Color.FromArgb(index switch
+            {
+                1 => "#84DAA5", 2 => "#F5B587", _ => "#C4CFDD"
+            });
+            SemanticProperties.SetDescription(button, selected ? $"{button.Text}, selected" : button.Text);
+            statusChips.Add(button);
+        }
+    }
+
     private async Task EditFiltersAsync()
     {
         if (editingFilters) return;
-        var status = statusFilter.SelectedIndex;
-        var from = fromDate.Date;
-        var to = toDate.Date;
-        var panel = new VerticalStackLayout { Spacing = 8, Children =
+        var status = FilterControls.Draft(statusFilter);
+        var from = new AppDateField { Title = "From date", Date = fromDate.Date };
+        var to = new AppDateField { Title = "To date", Date = toDate.Date };
+        var panel = new VerticalStackLayout { Spacing = 12, Children =
         {
-            statusFilter, fromDate, toDate
+            FilterControls.Field("Workout status", FilterControls.Segments(status, ["All", "Completed", "Cancelled"])),
+            FilledControl.Columns(FilterControls.Field("From date", from), FilterControls.Field("To date", to))
         } };
-        var apply = new Button();
-        AppControls.StyleButton(apply, "Apply");
         var reset = AppControls.Action("Reset", () =>
         {
-            statusFilter.SelectedIndex = 0;
-            fromDate.Date = toDate.Date = null;
+            status.SelectedIndex = 0;
+            from.Date = to.Date = null;
             return Task.CompletedTask;
         }, primary: false);
+
         editingFilters = true;
-        var applied = false;
-        try { applied = await AppControls.ShowPanelAsync(this, "History filters", panel, apply, reset); }
-        finally
+        try
         {
-            panel.Clear();
-            if (!applied)
-            {
-                statusFilter.SelectedIndex = status;
-                fromDate.Date = from;
-                toDate.Date = to;
-            }
-            editingFilters = false;
+            if (!await FilterControls.ShowAsync(this, "History filters", panel, reset)) return;
+            statusFilter.SelectedIndex = status.SelectedIndex;
+            fromDate.Date = from.Date;
+            toDate.Date = to.Date;
         }
-        if (applied) await SelectDayAsync(null);
+        finally { editingFilters = false; }
+        await SelectDayAsync(null);
     }
 
     private Task SelectDayAsync(DateOnly? date)
@@ -105,6 +156,15 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
     private Task LoadAsync(int page, string? appliedQuery = null) => RunAsync(async () =>
     {
         retry.IsVisible = false;
+        settings = await api.ReadSettingsAsync();
+        FilterControls.ShowChips(filterChips, search.Length > 0 ? $"Search · {search}" : null,
+            selectedDay?.ToString("d MMM yyyy"),
+            selectedDay is null && fromDate.Date is DateTime start ? $"From {start:d MMM yyyy}" : null,
+            selectedDay is null && toDate.Date is DateTime end ? $"Through {end:d MMM yyyy}" : null);
+        var scope = new ExerciseAnalyticsScope(
+            From: selectedDay ?? (fromDate.Date is DateTime first ? DateOnly.FromDateTime(first) : null),
+            To: selectedDay ?? (toDate.Date is DateTime last ? DateOnly.FromDateTime(last) : null),
+            IncludeCompleted: statusFilter.SelectedItem?.ToString() != "Cancelled");
         var query = appliedQuery;
         if (query is null)
         {
@@ -115,6 +175,8 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
                 return;
             }
             query = statusFilter.SelectedIndex <= 0 ? "" : $"&status={Uri.EscapeDataString(statusFilter.SelectedItem?.ToString() ?? "")}";
+            if (cardioOnly) query += "&cardioOnly=true";
+            if (search.Length > 0) query += $"&search={Uri.EscapeDataString(search)}";
             if (selectedDay is DateOnly selected)
                 query += $"&fromDate={selected:yyyy-MM-dd}&toDate={selected:yyyy-MM-dd}";
             else
@@ -137,6 +199,14 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
             throw;
         }
 
+        if (page > Math.Max(1, result.TotalPages))
+        {
+            page = Math.Max(1, result.TotalPages);
+            result = await api.GetAsync<WorkoutSessionHistoryResponse>(
+                $"{MemberTrainingApi.SessionsPath}/history?pageNumber={page}&pageSize=15{query}");
+        }
+
+        RenderStatusChips(result.TotalRecords);
         Results.Children.Clear();
         if (selectedDay is not null)
             Results.Add(TextAction("Clear selected day", () => SelectDayAsync(null)));
@@ -148,46 +218,58 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
                 Results.Add(ExerciseSection.Band(month.Key.ToString("MMMM yyyy"), "◷", progress: true));
             foreach (var day in month.GroupBy(session => session.WorkoutDate))
             {
-                Results.Add(Heading(day.Key.ToString("dddd, d MMMM"), 16));
+                var dayCount = day.Count();
+                var count = Badge($"{dayCount} {(dayCount == 1 ? "workout" : "workouts")}", "#1F2A38", "#BBC7D5");
+                Results.Add(WorkoutIcon.Header(Heading(day.Key.ToString("dddd, d MMMM"), 17), count));
                 foreach (var session in day)
-                    Results.Add(SessionCard(session));
+                    Results.Add(SessionCard(session, scope));
             }
         }
-        if (result.HasPreviousPage)
-            Results.Add(Action("Previous page", () => LoadAsync(page - 1, query)));
-        if (result.HasNextPage)
-            Results.Add(Action("Next page", () => LoadAsync(page + 1, query)));
+        if (result.TotalPages > 1)
+            Results.Add(MemberPager.Create(page, result.TotalPages, async target =>
+            {
+                await LoadAsync(target, query);
+                await MemberPager.ScrollToAsync(this, Results);
+            }));
         if (page == 1) await RefreshCalendarAsync();
     }, "Could not load workout history. Tap Retry history to try again.");
 
-    private View SessionCard(WorkoutSessionResponse session)
+    private View SessionCard(WorkoutSessionResponse session, ExerciseAnalyticsScope scope)
     {
-        var source = session.HealthSource is { } healthSource ? $" · Imported from {healthSource}" : "";
-        var status = Text("");
-        status.FormattedText = new FormattedString
-        {
-            Spans =
-            {
-                new Span { Text = session.Status, TextColor = session.Status == "Completed" ? Color.FromArgb("#22C55E") : KineticLogPage.Muted },
-                new Span { Text = $" · {FormatSetCount(session.CompletedSets)}{source}", TextColor = KineticLogPage.Muted }
-            }
-        };
+        var completed = session.Status == "Completed";
+        var cancelled = session.Status == "Cancelled";
+        var status = Badge(session.Status, completed ? "#18382A" : cancelled ? "#392C20" : "#202B38",
+            completed ? "#90E3AF" : cancelled ? "#F2B683" : "#C1CBD8");
+        var category = session.WorkoutPlanId.HasValue ? session.WorkoutPlanName : "Standalone exercise";
+        if (session.HealthSource is { } source) category = $"{category} · {source}";
+        var metadata = new List<string> { DateTime.SpecifyKind(session.StartedAtUtc, DateTimeKind.Utc).ToLocalTime().ToString("h:mm tt"),
+            FormatSetCount(session.CompletedSets) };
+        if (session.PeakSetWeightKg is > 0) metadata.Add(settings.FormatWeight(session.PeakSetWeightKg.Value));
+        if (session.RecordedVolumeKg is > 0) metadata.Add($"{settings.FormatWeight(session.RecordedVolumeKg.Value)} volume");
+        if ((session.ExportDistanceMeters ?? session.HealthDistanceMeters) is > 0 and var distance)
+            metadata.Add(settings.FormatDistance(distance));
+        if (session.TotalDurationSeconds is > 0 and var duration && (session.ExportActivity is not null || session.HealthSource is not null))
+            metadata.Add(settings.FormatTimer(duration));
         var title = new VerticalStackLayout
         {
             Spacing = 4, VerticalOptions = LayoutOptions.Center,
-            Children = { Heading(session.WorkoutDayName, 16),
-                Text(session.WorkoutPlanId.HasValue ? session.WorkoutPlanName : "Standalone exercise"), status }
+            Children = { Heading(session.WorkoutDayName, 17), Caption(category), Caption(string.Join(" · ", metadata)), status }
         };
-        return Card(WorkoutThumbnail.HistorySlot(session.ThumbnailUrl, WorkoutIcon.Header(title,
-            WorkoutIcon.Create("↗", $"View summary for {session.WorkoutDayName}",
-                () => Navigation.PushAsync(new WorkoutHistoryDetailPage(api, session.Id))))));
+        var open = WorkoutIcon.Create("↗", $"View summary for {session.WorkoutDayName}",
+            () => Navigation.PushAsync(new WorkoutHistoryDetailPage(api, session.Id, scope)));
+        open.CornerRadius = 24;
+        open.BackgroundColor = Color.FromArgb("#213441");
+        if (open.Source is FontImageSource icon) icon.Color = Color.FromArgb("#82D7ED");
+        return HistoryPanel(WorkoutThumbnail.HistorySlot(session.ThumbnailUrl, WorkoutIcon.Header(title, open)));
     }
-
     private async Task RefreshCalendarAsync()
     {
         var start = MondayOf(new DateOnly(anchor.Year, anchor.Month, 1));
         var end = start.AddDays(41);
         var counts = new Dictionary<DateOnly, int>();
+        var monthCount = 0;
+        var monthSets = 0;
+        decimal monthVolume = 0;
         try
         {
             WorkoutSessionHistoryResponse result;
@@ -195,16 +277,26 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
             do
             {
                 result = await api.GetAsync<WorkoutSessionHistoryResponse>(
-                    $"{MemberTrainingApi.SessionsPath}/history?pageNumber={page++}&pageSize=50&status=Completed&fromDate={start:yyyy-MM-dd}&toDate={end:yyyy-MM-dd}");
+                    $"{MemberTrainingApi.SessionsPath}/history?pageNumber={page++}&pageSize=50&fromDate={start:yyyy-MM-dd}&toDate={end:yyyy-MM-dd}");
                 foreach (var session in result.Sessions)
-                    counts[session.WorkoutDate] = counts.GetValueOrDefault(session.WorkoutDate) + 1;
+                {
+                    if (session.Status == "Completed")
+                        counts[session.WorkoutDate] = counts.GetValueOrDefault(session.WorkoutDate) + 1;
+                    if (session.WorkoutDate.Year != anchor.Year || session.WorkoutDate.Month != anchor.Month) continue;
+                    monthCount++;
+                    monthSets += session.CompletedSets;
+                    monthVolume += session.RecordedVolumeKg ?? 0;
+                }
             } while (result.HasNextPage);
             completedDays = counts;
+            monthTotals.Text = $"{monthCount} {(monthCount == 1 ? "workout" : "workouts")} · {FormatSetCount(monthSets)}" +
+                (monthVolume > 0 ? $" · {settings.FormatWeight(monthVolume)}" : "");
             RenderCalendar();
         }
         catch (Exception error) when (IsRecoverable(error))
         {
             completedDays.Clear();
+            monthTotals.Text = "";
             RenderCalendar();
             if (calendar.IsVisible)
                 calendar.Add(Text("Could not load activity markers. Reopen the calendar to retry."));
@@ -252,23 +344,26 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
     {
         var count = completedDays.GetValueOrDefault(date);
         var selected = selectedDay == date;
-        var highlight = selected || (monthly && count > 0);
-        var caption = monthly ? $"{date.Day}" : date.ToString("ddd")[..1] + $"\n{date.Day}";
-        var button = TextAction(caption, () => SelectDayAsync(date));
+        var today = !monthly && selectedDay is null && date == DateOnly.FromDateTime(DateTime.Today);
+        var button = TextAction(monthly ? $"{date.Day}" : $"{date:ddd}"[..1] + $"\n{date.Day}", () => SelectDayAsync(date));
         button.Padding = 0;
-        button.CornerRadius = 14;
+        button.CornerRadius = 18;
         button.MinimumWidthRequest = 0;
-        button.MinimumHeightRequest = monthly ? 36 : 46;
-        button.FontSize = 13;
-        button.BackgroundColor = highlight
-            ? KineticLogPage.Lime.WithAlpha(selected ? 1f : count > 1 ? .85f : .60f)
-            : Colors.Transparent;
-        button.TextColor = highlight ? KineticLogPage.Canvas
-            : monthly && date.Month != anchor.Month ? KineticLogPage.Muted : KineticLogPage.Ink;
-        SemanticProperties.SetDescription(button, $"{date:dddd, d MMMM yyyy}, {count} completed {(count == 1 ? "workout" : "workouts")}{(selected ? ", selected" : "")}");
-        var dot = new BoxView { Color = count > 0 ? KineticLogPage.Lime : Colors.Transparent,
-            WidthRequest = 5, HeightRequest = 5, CornerRadius = 3, HorizontalOptions = LayoutOptions.Center };
-        return new VerticalStackLayout { Spacing = 2, Children = { button, dot } };
+        button.MinimumHeightRequest = monthly ? 40 : 60;
+        button.FontSize = 14;
+        button.FontAttributes = FontAttributes.Bold;
+        button.BorderWidth = selected || today ? 1.5 : 0;
+        button.BorderColor = KineticLogPage.Lime;
+        button.BackgroundColor = selected || today ? Color.FromArgb("#26341F") : Colors.Transparent;
+        button.TextColor = monthly && date.Month != anchor.Month ? KineticLogPage.Muted : KineticLogPage.Ink;
+        SemanticProperties.SetDescription(button, $"{date:dddd, d MMMM yyyy}, {count} completed {(count == 1 ? "workout" : "workouts")}{(selected ? ", selected" : today ? ", today" : "")}");
+        var dot = new Microsoft.Maui.Controls.Shapes.Ellipse
+        {
+            WidthRequest = 6, HeightRequest = 6, HorizontalOptions = LayoutOptions.Center,
+            Fill = new SolidColorBrush(count > 0 ? KineticLogPage.Lime : Color.FromArgb("#485464"))
+        };
+        AutomationProperties.SetIsInAccessibleTree(dot, false);
+        return new VerticalStackLayout { Spacing = 4, Children = { button, dot } };
     }
 
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
@@ -281,6 +376,22 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
         return grid;
     }
 
+    private static Label Caption(string value) => new() { Text = value, FontSize = 12, TextColor = KineticLogPage.Muted };
+
+    private static Border Badge(string value, string background, string foreground) => new()
+    {
+        HorizontalOptions = LayoutOptions.Start, Padding = new Thickness(7, 3),
+        StrokeThickness = 0, BackgroundColor = Color.FromArgb(background),
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+        Content = new Label { Text = value, FontSize = 11, TextColor = Color.FromArgb(foreground) }
+    };
+
+    private static Border HistoryPanel(View content) => new()
+    {
+        Padding = 10, BackgroundColor = Color.FromArgb("#171F2A"), Stroke = KineticLogPage.Line,
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Content = content
+    };
+
     private static bool IsRecoverable(Exception error) =>
         error is System.Text.Json.JsonException or OperationCanceledException ||
         error is HttpRequestException http && http.StatusCode != System.Net.HttpStatusCode.Unauthorized;
@@ -291,11 +402,13 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
 
 internal sealed class WorkoutHistoryDetailPage : MemberContentPage
 {
+    private static readonly Color Surface = Color.FromArgb("#151D27");
     private readonly Func<Task> load;
 
-    public WorkoutHistoryDetailPage(MemberTrainingApi api, Guid id) : base("Workout summary")
+    public WorkoutHistoryDetailPage(MemberTrainingApi api, Guid id, ExerciseAnalyticsScope? scope = null) : base("Workout summary")
     {
         Body.Children.RemoveAt(0);
+        Body.Padding = new Thickness(16, 12, 16, 20);
         var refresh = new ToolbarItem { Text = "Refresh summary", IconImageSource = WorkoutIcon.Image("↻", primary: true) };
         if (refresh.IconImageSource is FontImageSource icon) icon.Color = KineticLogPage.Cyan;
         load = LoadAsync;
@@ -309,109 +422,226 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
             var route = $"{MemberTrainingApi.SessionsPath}/{id}";
             var summary = await api.GetAsync<WorkoutSessionSummaryResponse>($"{route}/summary");
             var detail = await api.GetAsync<WorkoutSessionDetailResponse>(route);
+            var session = detail.Session;
             Results.Children.Clear();
-            var title = Heading(summary.WorkoutDayName, 24);
-            var date = Text($"{summary.WorkoutDate:d MMM yyyy} · {summary.Status}");
-            date.TextColor = KineticLogPage.Muted;
-            var header = Card(title, date);
-            header.Stroke = new SolidColorBrush(KineticLogPage.Cyan);
-            Results.Add(header);
-            Results.Add(Card(FilledControl.Columns(
-                SummaryMetric($"{summary.CompletedExercises} of {summary.TotalExercises}", "exercises completed", KineticLogPage.Cyan),
-                SummaryMetric($"{settings.DisplayWeight(summary.TotalVolumeKg):N1} {settings.WeightUnit}",
-                    $"volume · {WorkoutHistoryPage.FormatSetCount(summary.CompletedSets)}", KineticLogPage.Lime))));
-            if (detail.Session.HealthSource is { } source)
-            {
-                Results.Add(Text($"Imported from {source}"));
-                if (detail.Session.TotalDurationSeconds is int duration)
-                    Results.Add(Text(settings.FormatTimer(duration)));
-                if (detail.Session.HealthDistanceMeters is decimal distance)
-                    Results.Add(Text(settings.FormatDistance(distance)));
-            }
-            else if (detail.Session.IncludesSyncedWorkout)
-                Results.Add(Text("Includes synced exercises"));
 
-            if (detail.Session.CanExportToHealth)
+            var title = Heading(summary.WorkoutDayName, 25);
+            title.TextColor = KineticLogPage.Ink;
+            var date = Caption($"▦  {summary.WorkoutDate:d MMM yyyy}");
+            var banner = Panel(title, WorkoutIcon.Header(date, StatusBadge(summary.Status, session: true)));
+            banner.Background = new LinearGradientBrush(new GradientStopCollection
             {
-                var export = TextAction($"Export to {ConnectedWorkoutsPage.HealthPlatform}", () => RunAsync(async () =>
+                new(Color.FromArgb("#171F29"), 0), new(Color.FromArgb("#24303E"), 1)
+            }, new Point(0, 0), new Point(1, 0));
+            Results.Add(banner);
+
+            var completion = summary.TotalExercises > 0 ? (float)summary.CompletedExercises / summary.TotalExercises : 0f;
+            var exerciseMetric = Metric($"{summary.CompletedExercises} of {summary.TotalExercises}", "exercises completed", KineticLogPage.Cyan,
+                new CompletionRing(completion));
+            var volumeMetric = Metric($"{settings.DisplayWeight(summary.TotalVolumeKg):N1} {settings.WeightUnit}",
+                $"volume · {WorkoutHistoryPage.FormatSetCount(summary.CompletedSets)}", KineticLogPage.Lime, new WeightIcon());
+            Results.Add(FilledControl.Columns(exerciseMetric, volumeMetric));
+
+            if (session.HealthSource is { } source)
+            {
+                var imported = new List<string> { $"Imported from {source}" };
+                if (session.TotalDurationSeconds is int duration) imported.Add(settings.FormatTimer(duration));
+                if (session.HealthDistanceMeters is decimal distance) imported.Add(settings.FormatDistance(distance));
+                Results.Add(Panel(Caption(string.Join(" · ", imported))));
+            }
+            else if (session.IncludesSyncedWorkout)
+                Results.Add(Caption("Includes synced exercises"));
+
+            if (session.CanExportToHealth)
+            {
+                var export = AppControls.Action($"Export to {ConnectedWorkoutsPage.HealthPlatform}", () => RunAsync(async () =>
                 {
-                    var result = await api.HealthWorkoutSync.ExportAsync(detail.Session, requestPermission: true);
+                    var result = await api.HealthWorkoutSync.ExportAsync(session, requestPermission: true);
                     await DisplayAlertAsync("Workout export", result, "OK");
                 }, "Could not export the workout. Check your health permissions and try again."));
-                export.HorizontalOptions = LayoutOptions.Fill;
-                export.CornerRadius = 26;
-                export.MinimumHeightRequest = 52;
+                export.ImageSource = new FontImageSource { Glyph = "♡", Color = KineticLogPage.Canvas, Size = 19 };
+                export.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 8);
+                export.CornerRadius = 25;
+                export.MinimumHeightRequest = 48;
                 Results.Add(export);
             }
-            if (summary.Improvement is { } improvement)
-                Results.Add(Card(ExerciseSection.Band("Personal best", "★", progress: true), Text(settings.DescribeImprovement(improvement))));
-            if (!string.IsNullOrWhiteSpace(summary.Notes))
-                Results.Add(Card(Heading("Workout notes"), Text(summary.Notes)));
+
+            if (detail.Exercises.Count > 0)
+                Results.Add(Heading($"Exercises ({detail.Exercises.Count})", 17));
+
             foreach (var exercise in detail.Exercises.OrderBy(item => item.ExerciseOrder))
             {
-                var items = new List<View> { WorkoutThumbnail.NextTo(exercise.ImageUrl, Heading(exercise.ExerciseName)), Text(exercise.Status) };
+                var identity = new VerticalStackLayout
+                {
+                    Spacing = 6, VerticalOptions = LayoutOptions.Center,
+                    Children = { Heading(exercise.ExerciseName, 19), StatusBadge(exercise.Status) }
+                };
+                var rows = new List<View> { WorkoutThumbnail.HistorySlot(exercise.ImageUrl, identity) };
                 if (exercise.ImportedHealthSource is { } exerciseSource)
-                    items.Add(Text($"Synced from {exerciseSource}"));
+                    rows.Add(Caption($"Synced from {exerciseSource}"));
+                if (exercise.ExerciseId != Guid.Empty)
+                {
+                    var analytics = AppControls.Action("Exercise analytics", () => Navigation.PushAsync(new ExerciseAnalyticsPage(api,
+                        settings, exercise.ExerciseId, exercise.ExerciseName, scope ?? new(), exercise, session)), primary: false);
+                    analytics.ImageSource = new FontImageSource { Glyph = "↗", Color = KineticLogPage.Cyan, Size = 16 };
+                    analytics.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 7);
+                    analytics.BackgroundColor = Color.FromArgb("#1D2836");
+                    rows.Add(analytics);
+                }
+
                 foreach (var set in exercise.Sets.OrderBy(item => item.SetNumber))
                 {
-                    var values = new List<string> { $"Set {set.SetNumber}", set.Status };
-                    if (set.ActualReps is int reps) values.Add($"{reps} reps");
-                    if (set.ActualDistanceMeters is decimal distance) values.Add(settings.FormatDistance(distance));
-                    if (set.ActualDurationSeconds is int seconds) values.Add(settings.FormatTimer(seconds));
-                    var description = Text(string.Join(" · ", values));
-                    if (set.ActualWeightKg is decimal kg)
+                    if (rows.LastOrDefault() is Grid { StyleId: "WorkoutSummarySet" })
+                        rows.Add(new BoxView { HeightRequest = 1, Color = KineticLogPage.Line });
+                    var description = Caption("");
+                    description.FormattedText = new FormattedString();
+                    description.FormattedText.Spans.Add(new Span { Text = StatusLabel(set.Status), TextColor = StatusColors(set.Status).Ink });
+                    if (set.ActualWeightKg is decimal kg) AddMeasurement(settings.FormatWeight(kg), KineticLogPage.Cyan);
+                    if (set.ActualReps is int reps) AddMeasurement($"{reps} reps", KineticLogPage.Ink);
+                    if (set.ActualDistanceMeters is decimal distance) AddMeasurement(settings.FormatDistance(distance), KineticLogPage.Ink);
+                    if (set.ActualDurationSeconds is int seconds) AddMeasurement(settings.FormatTimer(seconds), KineticLogPage.Ink);
+
+                    var row = new Grid
                     {
-                        description.FormattedText = new FormattedString
-                        {
-                            Spans =
-                            {
-                                new Span { Text = $"Set {set.SetNumber} · {set.Status} · " },
-                                new Span { Text = $"{settings.DisplayWeight(kg):0.###} {settings.WeightUnit}",
-                                    TextColor = KineticLogPage.Cyan, FontFamily = "monospace" },
-                                new Span { Text = string.Concat(values.Skip(2).Select(value => $" · {value}")) }
-                            }
-                        };
-                    }
-                    if (detail.Session.Status == "Completed" && set.Status == "Completed" && exercise.ImportedHealthSource is null)
+                        StyleId = "WorkoutSummarySet", ColumnSpacing = 7, MinimumHeightRequest = 40,
+                        ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }
+                    };
+                    row.Add(Chip($"Set {set.SetNumber}", Color.FromArgb("#25303E"), KineticLogPage.Ink), 0);
+                    row.Add(description, 1);
+                    if (session.Status == "Completed" && set.Status == "Completed" && exercise.ImportedHealthSource is null)
                     {
-                        items.Add(WorkoutIcon.Header(description, WorkoutIcon.Create("✎", $"Edit time for set {set.SetNumber}", async () =>
-                        {
-                            var input = await DisplayPromptAsync("Correct duration", "Enter seconds or a time such as 25:00.",
-                                initialValue: set.ActualDurationSeconds is int savedSeconds ? settings.FormatDurationInput(savedSeconds) : null, maxLength: 12);
-                            if (input is null) return;
-                            if (!FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.TryParseDuration(input, out var corrected) ||
-                                corrected is not int duration || duration < 1)
-                            {
-                                await DisplayAlertAsync("Invalid duration", "Enter a positive duration such as 25:00.", "OK");
-                                return;
-                            }
-                            var updated = false;
-                            await RunAsync(async () =>
-                            {
-                                await api.PatchAsync<WorkoutSessionDetailResponse>($"{route}/exercises/{exercise.Id}/sets/{set.Id}/duration",
-                                    new CorrectCompletedSetDurationRequest(duration, detail.Session.RowVersion));
-                                updated = true;
-                            }, "Could not update the duration. Refresh and try again.");
-                            if (updated) await LoadAsync();
-                        })));
+                        var edit = WorkoutIcon.Create("✎", $"Edit time for set {set.SetNumber}", () => CorrectDurationAsync(exercise, set, session, settings));
+                        edit.WidthRequest = edit.HeightRequest = 44;
+                        edit.BackgroundColor = Color.FromArgb("#23303E");
+                        row.Add(edit, 2);
                     }
-                    else items.Add(description);
+                    rows.Add(row);
+
+                    void AddMeasurement(string value, Color color)
+                    {
+                        description.FormattedText.Spans.Add(new Span { Text = " · ", TextColor = KineticLogPage.Muted });
+                        description.FormattedText.Spans.Add(new Span { Text = value, TextColor = color });
+                    }
                 }
-                Results.Add(Card(items.ToArray()));
+                Results.Add(Panel(rows.ToArray()));
+            }
+
+            if (summary.Improvement is { } improvement)
+                Results.Add(Panel(Heading("Personal best", 17), Caption(settings.DescribeImprovement(improvement))));
+            if (!string.IsNullOrWhiteSpace(summary.Notes))
+                Results.Add(Panel(Heading("Workout notes", 17), Caption(summary.Notes)));
+            if (WorkoutRecap.From(detail) is { } recap)
+                Results.Add(Panel(Heading("AI workout recap", 17),
+                    Caption(recap.Evidence(settings.DisplayWeight, settings.WeightUnit)),
+                    new WorkoutAiConsentView(api, session.Id)));
+
+            async Task CorrectDurationAsync(WorkoutSessionExerciseResponse exercise, WorkoutSessionSetResponse set,
+                WorkoutSessionResponse current, MemberAppSettings preferences)
+            {
+                var input = await DisplayPromptAsync("Correct duration", "Enter seconds or a time such as 25:00.",
+                    initialValue: set.ActualDurationSeconds is int seconds ? preferences.FormatDurationInput(seconds) : null, maxLength: 12);
+                if (input is null) return;
+                if (!FitnessPlatform.Contracts.Exercises.ExerciseLoggingDefaults.TryParseDuration(input, out var corrected) ||
+                    corrected is not int duration || duration < 1)
+                {
+                    await DisplayAlertAsync("Invalid duration", "Enter a positive duration such as 25:00.", "OK");
+                    return;
+                }
+                var updated = false;
+                await RunAsync(async () =>
+                {
+                    await api.PatchAsync<WorkoutSessionDetailResponse>($"{route}/exercises/{exercise.Id}/sets/{set.Id}/duration",
+                        new CorrectCompletedSetDurationRequest(duration, current.RowVersion));
+                    updated = true;
+                }, "Could not update the duration. Refresh and try again.");
+                if (updated) await LoadAsync();
             }
         }, "Could not load the workout summary. Try again.");
     }
 
-    private static View SummaryMetric(string value, string caption, Color accent) =>
-        new VerticalStackLayout
+    private static Label Caption(string text) => new()
+    {
+        Text = text, FontSize = 13, TextColor = KineticLogPage.Muted, VerticalOptions = LayoutOptions.Center
+    };
+
+    private static Border Panel(params View[] views)
+    {
+        var card = Card(views);
+        card.BackgroundColor = Surface;
+        card.Stroke = new SolidColorBrush(KineticLogPage.Line);
+        card.Padding = 12;
+        return card;
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "InProgress" => "In progress", "Pending" => "Not started", _ => status
+    };
+
+    private static (Color Fill, Color Ink) StatusColors(string status) => status switch
+    {
+        "Completed" => (Color.FromArgb("#1B3B30"), Color.FromArgb("#81DFA9")),
+        "Cancelled" => (Color.FromArgb("#40282B"), Color.FromArgb("#FF9B99")),
+        _ => (Color.FromArgb("#273240"), KineticLogPage.Muted)
+    };
+
+    private static Border StatusBadge(string status, bool session = false)
+    {
+        var (fill, ink) = StatusColors(status);
+        return session && status == "Completed"
+            ? Chip(StatusLabel(status), KineticLogPage.Cyan, KineticLogPage.Canvas)
+            : Chip(StatusLabel(status), fill, ink);
+    }
+
+    private static Border Chip(string text, Color fill, Color ink) => new()
+    {
+        HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Center, Padding = new Thickness(8, 4),
+        BackgroundColor = fill, StrokeThickness = 0,
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+        Content = new Label { Text = text, TextColor = ink, FontSize = 12, FontAttributes = FontAttributes.Bold }
+    };
+
+    private static Border Metric(string value, string caption, Color accent, IDrawable icon)
+    {
+        var graphic = new GraphicsView { Drawable = icon, WidthRequest = 27, HeightRequest = 27, InputTransparent = true };
+        AutomationProperties.SetIsInAccessibleTree(graphic, false);
+        var label = Heading(value, 21);
+        label.TextColor = accent;
+        return Panel(WorkoutIcon.Header(label, graphic), Caption(caption));
+    }
+
+    private sealed class CompletionRing(float fraction) : IDrawable
+    {
+        public void Draw(ICanvas canvas, RectF bounds)
         {
-            Spacing = 4,
-            Children =
+            var size = Math.Min(bounds.Width, bounds.Height) - 6;
+            if (size <= 0) return;
+            canvas.StrokeSize = 3;
+            canvas.StrokeColor = Color.FromArgb("#294150");
+            canvas.DrawEllipse(3, 3, size, size);
+            canvas.StrokeColor = KineticLogPage.Cyan;
+            canvas.StrokeLineCap = LineCap.Round;
+            if (fraction >= 1f) canvas.DrawEllipse(3, 3, size, size);
+            else if (fraction > 0f) canvas.DrawArc(3, 3, size, size, 90, 90 - fraction * 360, true, false);
+        }
+    }
+
+    private sealed class WeightIcon : IDrawable
+    {
+        public void Draw(ICanvas canvas, RectF bounds)
+        {
+            var middle = bounds.Center;
+            canvas.StrokeColor = KineticLogPage.Lime;
+            canvas.StrokeSize = 2;
+            canvas.StrokeLineCap = LineCap.Round;
+            canvas.DrawLine(middle.X - 11, middle.Y, middle.X + 11, middle.Y);
+            foreach (var offset in new[] { -9, -5, 5, 9 })
             {
-                new Label { Text = value, TextColor = accent, FontSize = 22, FontAttributes = FontAttributes.Bold },
-                new Label { Text = caption, TextColor = accent, FontSize = 13 }
+                var halfHeight = Math.Abs(offset) == 5 ? 8 : 5;
+                canvas.DrawLine(middle.X + offset, middle.Y - halfHeight, middle.X + offset, middle.Y + halfHeight);
             }
-        };
+        }
+    }
 
     protected override async void OnAppearing()
     {

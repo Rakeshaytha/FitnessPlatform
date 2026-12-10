@@ -10,6 +10,8 @@ internal static class MemberPlanBuilderEndpoints
     public static void MapMemberPlanBuilder(this RouteGroupBuilder group)
     {
         group.MapGet("/catalog", ListAsync);
+        group.MapGet("/categories", async (HttpContext http, MemberTrainingPlanService service, CancellationToken ct) =>
+            ToHttpResult(await service.CategoriesAsync(ReadUserId(http), ct)));
         group.MapGet("/training", ListTrainingPlansAsync);
         group.MapGet("/training/{assignmentId:guid}", TrainingPlanDetailsAsync);
         group.MapGet("/{planId:guid}/preview", PreviewAsync);

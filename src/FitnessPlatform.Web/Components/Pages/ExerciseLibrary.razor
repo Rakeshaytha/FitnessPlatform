@@ -2,6 +2,7 @@
 @using System.Net
 @using System.Text.Json.Nodes
 @using FitnessPlatform.Contracts.Exercises
+@using FitnessPlatform.Contracts.Profiles
 @using FitnessPlatform.Contracts.Administration
 @inject MemberWorkoutApi Api
 
@@ -30,9 +31,9 @@
             </form>
             <AppSelectionDialog Title="Exercise filters" Trigger="Filters" FilterIcon="true" Disabled="@busy"
                                 Open="CopyFilters" Reset="ResetDraftFilters" Apply="ApplyFiltersAsync">
-                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.ToList())" @bind-Value="draftBodyPart" />
+                <ExerciseCategorySelect Label="Body part" Options="@(ExerciseBodyRegion.Names.Where(value => !ExerciseBodyRegion.IsUpperBodyCategory(value)).ToList())" @bind-Value="draftBodyPart" />
                 <ExerciseCategorySelect Label="Exercise type" Options="@filterOptions.ExerciseTypes" @bind-Value="draftType" />
-                <ExerciseCategorySelect Label="Muscle group" Options="@filterOptions.MuscleGroups" @bind-Value="draftMuscle" />
+                <ExerciseCategorySelect Label="Muscle group" Options="@(filterOptions.MuscleGroups.Where(value => !ExerciseBodyRegion.IsUpperBodyCategory(value)).ToList())" @bind-Value="draftMuscle" />
                 <label>Supporting muscle <input class="form-control" maxlength="100" @bind="draftSupporting" /></label>
                 <ExerciseCategorySelect Label="Equipment" Options="@filterOptions.Equipment" @bind-Value="draftEquipment" />
                 <ExerciseCategorySelect Label="Difficulty" Options="@filterOptions.DifficultyLevels" @bind-Value="draftDifficulty" />
@@ -45,8 +46,8 @@
                            checked="@wearableOnly" @onchange="ToggleWearableAsync" /> Wearable sync only
                 </label>
             </div>
+            <div class="library-actions"><button type="button" class="rep-ui-button library-add" @onclick="OpenCreateAsync">＋ Add exercise</button></div>
             <nav class="library-category-strip" aria-label="Exercise categories">
-                <button type="button" class="rep-ui-button library-add" @onclick="() => creating = true">＋ Add</button>
                 <button type="button" class="rep-ui-button" aria-pressed="@(!browsing)" @onclick="ShowGroupsAsync">All</button>
                 @if (filterOptions.ExerciseTypes.Any(item => string.Equals(item, "Cardio", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -69,14 +70,72 @@
             <form class="member-panel catalog-card member-request-form" @onsubmit="SaveExerciseAsync" @onsubmit:preventDefault>
                 <h2>Add custom exercise</h2>
                 <p>This exercise is private to your account. You can log it or add it to your plans.</p>
-                <label>Name <input class="form-control" required maxlength="100" @bind="customName" /></label>
-                <label>Muscle group <input class="form-control" required maxlength="50" @bind="customMuscle" /></label>
-                <label>Equipment <input class="form-control" required maxlength="50" @bind="customEquipment" /></label>
-                <label>Training location <select class="form-select" @bind="customLocation"><option>Mixed</option><option>Home</option><option>Gym</option></select></label>
-                <label>Exercise type <select class="form-select" @bind="customType"><option>Strength</option><option>Cardio</option><option>Mobility</option></select></label>
+                <label class="library-exercise-name">Exercise name <input class="form-control" required maxlength="100" @bind="customName" /></label>
                 <label>Instructions (optional) <textarea class="form-control" maxlength="1000" @bind="customInstructions"></textarea></label>
+                <fieldset>
+                    <legend class="h6">Muscle group</legend>
+                    <button type="button" class="form-select library-muscle-field" aria-expanded="@choosingMuscle"
+                            @onclick="() => choosingMuscle = !choosingMuscle">
+                        @(string.IsNullOrEmpty(customMuscle) ? "Choose muscle group" : CategoryLabel(customMuscle))
+                    </button>
+                    @if (choosingMuscle)
+                    {
+                        <div class="library-category-grid">
+                            @foreach (var category in groups)
+                            {
+                                <button type="button" class="library-category-card" @key="category.Name"
+                                        aria-pressed="@(customMuscle == category.Name)"
+                                        @onclick="() => SelectCustomMuscle(category.Name)">
+                                    <ExerciseCategoryIcon Category="@category.Name" />
+                                    <strong>@CategoryLabel(category.Name)</strong>
+                                </button>
+                            }
+                        </div>
+                    }
+                    @if (groups.Count == 0)
+                    {
+                        <p>No muscle groups are available. Return to the library and try again.</p>
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Equipment required?</legend>
+                    <div class="library-form-segments">
+                        <button type="button" aria-pressed="@customEquipmentRequired" @onclick="() => SetEquipmentRequired(true)">Yes</button>
+                        <button type="button" aria-pressed="@(!customEquipmentRequired)" @onclick="() => SetEquipmentRequired(false)">No</button>
+                    </div>
+                    @if (customEquipmentRequired)
+                    {
+                        <label class="library-equipment-choice">Equipment
+                            <select class="form-select" required @bind="customEquipment">
+                                <option value="">Choose equipment</option>
+                                @foreach (var item in customEquipmentOptions)
+                                {
+                                    <option value="@item">@item</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Training location</legend>
+                    <div class="library-form-segments">
+                        @foreach (var option in CustomLocations)
+                        {
+                            <button type="button" aria-pressed="@(customLocation == option)" @onclick="() => customLocation = option">@option</button>
+                        }
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend class="h6">Exercise type</legend>
+                    <div class="library-form-cards">
+                        @foreach (var option in CustomExerciseTypes)
+                        {
+                            <button type="button" aria-pressed="@(customType == option)" @onclick="() => customType = option">@option</button>
+                        }
+                    </div>
+                </fieldset>
                 <PhotoUploadField Label="Exercise photo" @bind-Value="customImage" Disabled="busy" />
-                <button class="btn btn-primary" disabled="@busy">Save exercise</button>
+                <button class="btn btn-primary" disabled="@(busy || string.IsNullOrEmpty(customMuscle) || (customEquipmentRequired && string.IsNullOrEmpty(customEquipment)))">Save exercise</button>
             </form>
         }
         else if (!browsing)
@@ -85,11 +144,11 @@
                 @foreach (var group in groups)
                 {
                     <button class="library-category-card" type="button" @key="group.Name" @onclick="() => OpenGroupAsync(group.Name)">
-                        <span class="library-category-icon" aria-hidden="true">@CategoryIcon(group.Name)</span>
+                        <ExerciseCategoryIcon Category="@group.Name" />
                         <strong>@CategoryLabel(group.Name)</strong>
                         @if (group.ExerciseCount is int count)
                         {
-                            <span class="library-category-count">@count @(count == 1 ? "exercise" : "exercises")</span>
+                            <span class="library-category-count" aria-label="@($"{count} {(count == 1 ? "exercise" : "exercises")}")">@count</span>
                         }
                     </button>
                 }
@@ -210,8 +269,9 @@
         customType = "Strength", customInstructions = "";
     private string? customImage;
 
-    private async Task LoadGroupsAsync() => groups = await Api.SendAsync<List<ExerciseGroupTile>>(
-        HttpMethod.Get, "api/exercise-library/groups") ?? [];
+    private async Task LoadGroupsAsync() =>
+        groups = (await Api.SendAsync<List<ExerciseGroupTile>>(HttpMethod.Get, "api/exercise-library/groups") ?? [])
+            .Where(group => !ExerciseBodyRegion.IsUpperBodyCategory(group.Name)).ToList();
 
     private Task ShowGroupsAsync() => RunAsync(async () =>
     {
@@ -234,18 +294,58 @@
         await LoadAsync(1, new ExerciseDiscoveryQuery(MuscleGroup: muscle, WorkoutType: type, WearableOnly: wearableOnly).ToQueryString());
     });
 
+    private static readonly string[] CustomLocations = ["Home", "Gym", "Mixed"];
+    private static readonly string[] CustomExerciseTypes = ["Strength", "Cardio", "Mobility"];
+    private bool choosingMuscle, customEquipmentRequired;
+    private string[] customEquipmentOptions = [];
+
+    private async Task OpenCreateAsync()
+    {
+        creating = true;
+        choosingMuscle = false;
+        var options = filterOptions.Equipment.AsEnumerable();
+        try
+        {
+            var gym = await Api.SendAsync<GymEquipmentResponse>(HttpMethod.Get, "api/member/gyms/equipment", allowMissing: true);
+            if (gym is not null) options = gym.AvailableEquipment.Concat(gym.EquipmentOptions);
+        }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            // Continue with the equipment already offered by the Exercise Library.
+        }
+
+        customEquipmentOptions = options.Where(item => item.Length <= 50 &&
+                item is not ("Bodyweight" or "None" or "No equipment"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private void SetEquipmentRequired(bool required)
+    {
+        customEquipmentRequired = required;
+        if (!required) customEquipment = "";
+    }
+
+    private void SelectCustomMuscle(string category)
+    {
+        customMuscle = category;
+        choosingMuscle = false;
+    }
+
     private Task SaveExerciseAsync() => RunAsync(async () =>
     {
+        var category = groups.FirstOrDefault(group => group.Name == customMuscle);
+        if (category is null || (customEquipmentRequired && !customEquipmentOptions.Contains(customEquipment))) return;
         var saved = await Api.SendAsync<MemberExerciseCreated>(HttpMethod.Post, "api/exercise-library/custom",
-            new CreateMemberExercise(customName, customMuscle, customEquipment, customLocation, customType, customInstructions, customImage));
+            new CreateMemberExercise(customName, category.Name, customEquipmentRequired ? customEquipment : null, customLocation, customType, customInstructions, customImage));
         if (saved is null) return;
         creating = false;
         browsing = true;
         newExercise = saved.Id;
         wearableOnly = false;
-        customName = customMuscle = customEquipment = customInstructions = "";
+        customName = customMuscle = customInstructions = "";
+        SetEquipmentRequired(false);
         customImage = null;
-        muscle = "";
+        muscle = category.Name;
         results = [];
         hasNext = false;
         totalPages = 0;
@@ -346,17 +446,6 @@
 
     private static string CategoryLabel(string value) => value.Equals("Cardiovascular & Full Body", StringComparison.OrdinalIgnoreCase)
         ? "Cardio & Full Body" : value;
-
-    private static string CategoryIcon(string value) => value.ToUpperInvariant() switch
-    {
-        "CARDIOVASCULAR & FULL BODY" or "CARDIO" => "♡",
-        "ABDOMINALS" or "CORE" => "▦",
-        "CORE & BACK" or "BACK" => "▥",
-        "CHEST" => "◒",
-        "BICEPS" or "TRICEPS" => "⌁",
-        "CALVES" or "LEGS" => "Ⅱ",
-        _ => "◇"
-    };
 
     private Task ChangePageAsync(int target) => RunAsync(() => LoadAsync(target, appliedQuery, paging: true));
 

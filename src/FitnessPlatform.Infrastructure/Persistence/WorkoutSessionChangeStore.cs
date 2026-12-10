@@ -117,6 +117,19 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
             (request.Status == null || x.Status == request.Status) &&
             (!request.WorkoutPlanId.HasValue || x.WorkoutPlanId == request.WorkoutPlanId.Value));
 
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var search = request.Search;
+            query = query.Where(session => session.WorkoutDayName.Contains(search) ||
+                session.WorkoutPlanName.Contains(search) ||
+                session.Exercises.Any(exercise => exercise.ExerciseName.Contains(search)));
+        }
+        if (request.CardioOnly)
+            query = query.Where(session => session.HealthDistanceMeters > 0 ||
+                session.Exercises.Any(exercise => exercise.Exercise.TrackingMode == "Cardio" ||
+                    (exercise.Exercise.TrackingMode == null && (exercise.Exercise.ExerciseType == "Cardio" || exercise.MuscleGroup == "Cardio")) ||
+                    exercise.Sets.Any(set => set.ActualDistanceMeters > 0)));
+
         var total = await query.CountAsync(cancellationToken);
         // Select the page before joining the exercise catalog and nested sets.
         var ids = await query.OrderByDescending(x => x.WorkoutDate)
@@ -174,8 +187,12 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
                 group.Max(set => set.ActualReps)!.Value))
             .ToListAsync(ct);
 
-    public Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct) =>
-        CompletedExerciseHistory(profileId).Where(item => item.ExerciseId == exerciseId)
+    public Task<List<WorkoutExerciseTrendPoint>> ReadExerciseTrendAsync(Guid profileId, Guid exerciseId, CancellationToken ct,
+        DateOnly? from = null, DateOnly? to = null, Guid? assignmentId = null) =>
+        CompletedExerciseHistory(profileId).Where(item => item.ExerciseId == exerciseId &&
+            (!from.HasValue || item.WorkoutSession.WorkoutDate >= from) &&
+            (!to.HasValue || item.WorkoutSession.WorkoutDate <= to) &&
+            (!assignmentId.HasValue || item.WorkoutSession.MemberWorkoutPlanAssignmentId == assignmentId))
             .SelectMany(item => item.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Completed))
             .OrderByDescending(set => set.WorkoutSessionExercise.WorkoutSession.WorkoutDate)
             .ThenByDescending(set => set.CompletedAtUtc).ThenByDescending(set => set.SetNumber).ThenByDescending(set => set.Id)

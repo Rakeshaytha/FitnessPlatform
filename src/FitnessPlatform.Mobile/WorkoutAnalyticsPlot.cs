@@ -5,7 +5,7 @@ namespace FitnessPlatform.Mobile;
 
 internal sealed class WorkoutAnalyticsPlot(IReadOnlyList<WorkoutAnalyticsPoint> points,
     WorkoutAnalyticsMetric metric, decimal scale, string dateFormat = "d MMM", Color? selectedColor = null, Color? barColor = null, Func<decimal, string>? axisLabel = null,
-    Color? axisColor = null, Color? gridColor = null) : IDrawable
+    Color? axisColor = null, Color? gridColor = null, bool gradient = false) : IDrawable
 {
     private const float AxisWidth = 54;
     private const float Top = 14;
@@ -46,7 +46,18 @@ internal sealed class WorkoutAnalyticsPlot(IReadOnlyList<WorkoutAnalyticsPoint> 
             var x = AxisWidth + slot * index;
             var barHeight = Math.Max(2, (float)(point.Totals.Value(metric)!.Value / scale) * height);
             canvas.FillColor = index == SelectedIndex ? selectedColor ?? SelectedColor : barColor ?? BarColor;
-            canvas.FillRoundedRectangle(x + (slot - barWidth) / 2, Top + height - barHeight, barWidth, barHeight, 2);
+            var bar = new RectF(x + (slot - barWidth) / 2, Top + height - barHeight, barWidth, barHeight);
+            if (gradient)
+            {
+                var top = Color.FromArgb(index == SelectedIndex ? "#C6F432" : "#80D790");
+                var paint = new LinearGradientPaint
+                {
+                    StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+                    GradientStops = [new PaintGradientStop(0, top), new PaintGradientStop(1, Color.FromArgb("#279FD0"))]
+                };
+                canvas.SetFillPaint(paint, bar);
+            }
+            canvas.FillRoundedRectangle(bar.X, bar.Y, bar.Width, bar.Height, gradient ? 5 : 2);
             canvas.DrawString(point.PeriodStart.ToString(dateFormat), x, Top + height + 5, slot, 17,
                 HorizontalAlignment.Center, VerticalAlignment.Center);
         }

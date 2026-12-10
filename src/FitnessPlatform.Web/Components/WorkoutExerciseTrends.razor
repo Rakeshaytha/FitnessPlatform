@@ -26,25 +26,25 @@
         </div>
         @if (!busy && error is null)
         {
-            var values = points.Where(point => Value(point).HasValue).Take(12).Reverse().ToList();
-            var maximum = values.Count == 0 ? 0 : values.Max(point => Value(point)!.Value);
+            var values = points.Where(point => Value(point).HasValue).GroupBy(point => PeriodStart(point.Date)).OrderByDescending(group => group.Key).Take(12).Reverse().Select(group => (Date: group.Key, Point: group.MaxBy(Value)!)).ToList();
+            var maximum = values.Count == 0 ? 0 : values.Max(point => Value(point.Point)!.Value);
             @if (values.Count == 0)
             {
                 <p>No values recorded for this measurement yet.</p>
             }
             else
             {
-                <p class="catalog-meta">Last @values.Count recorded @(values.Count == 1 ? "set" : "sets") with this measurement.</p>
+                <p class="catalog-meta">Best set per @Interval.ToString().ToLowerInvariant() across @values.Count recorded @(values.Count == 1 ? "period" : "periods").</p>
                 <ol class="workout-trend-bars" aria-label="Recent sets, oldest first">
                     @foreach (var point in values)
                     {
-                        var value = Value(point)!.Value;
+                        var value = Value(point.Point)!.Value;
                         var percent = maximum == 0 ? 0 : Math.Round(value / maximum * 100, 0);
                         <li>
                             <span>@point.Date.ToString("d MMM yyyy")</span>
                             <meter min="0" max="100" value="@percent" aria-label="@($"{point.Date:d MMM yyyy}, {FormatValue(value)}")"></meter>
                             <strong>@FormatValue(value)</strong>
-                            <small>@(point.FromPlan ? "Plan" : "Direct log")</small>
+                            <small>@(point.Point.FromPlan ? "Plan" : "Direct log")</small>
                         </li>
                     }
                 </ol>
@@ -57,6 +57,16 @@
 @code {
     [Parameter] public Guid? FixedExerciseId { get; set; }
 
+
+    [Parameter] public DateOnly? FromDate { get; set; }
+    [Parameter] public DateOnly? ToDate { get; set; }
+    [Parameter] public Guid? AssignmentId { get; set; }
+    [Parameter] public WorkoutAnalyticsInterval Interval { get; set; }
+    [Parameter] public string InitialMetric { get; set; } = "weight";
+    [Parameter] public bool IncludeCompleted { get; set; } = true;
+
+    private (Guid? Exercise, DateOnly? From, DateOnly? To, Guid? Assignment, bool IncludeCompleted)? loadedScope;
+
     private const string Route = "api/member/workout-sessions";
     private List<WorkoutPersonalRecordExerciseResponse> exercises = [];
     private List<WorkoutExerciseTrendPoint> points = [];
@@ -66,9 +76,16 @@
     private string? error;
     private bool busy;
 
-    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    protected override async Task OnParametersSetAsync()
     {
-        try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
+        var scope = (FixedExerciseId, FromDate, ToDate, AssignmentId, IncludeCompleted);
+        if (loadedScope == scope) return;
+        var firstLoad = loadedScope is null;
+        loadedScope = scope;
+        if (firstLoad) metric = InitialMetric;
+        await RunAsync(async () =>
+    {
+        if (firstLoad) try { settings = await Api.SendAsync<MemberAppSettings>(HttpMethod.Get, "api/member/settings") ?? new(); }
         catch (Exception problem) when (problem is WorkoutApiException or HttpRequestException or TaskCanceledException) { settings = new(); }
         if (FixedExerciseId is Guid id)
         {
@@ -76,8 +93,10 @@
             return;
         }
         exercises = await Api.SendAsync<List<WorkoutPersonalRecordExerciseResponse>>(HttpMethod.Get, Route + "/personal-records/exercises") ?? [];
-        if (exercises.FirstOrDefault() is { } first) await LoadAsync(first.ExerciseId);
-    });
+        if (exercises.FirstOrDefault() is { } first)
+            await LoadAsync(exercises.Any(item => item.ExerciseId == exerciseId) ? exerciseId : first.ExerciseId);
+        });
+    }
 
     private Task ChangeExerciseAsync(ChangeEventArgs args) => Guid.TryParse(args.Value?.ToString(), out var id)
         ? RunAsync(() => LoadAsync(id)) : Task.CompletedTask;
@@ -85,7 +104,15 @@
     private async Task LoadAsync(Guid id)
     {
         exerciseId = id;
-        points = await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get, $"{Route}/exercises/{id}/trend") ?? [];
+        points = [];
+        if (!IncludeCompleted) return;
+        var query = new List<string>();
+        if (FromDate is DateOnly from) query.Add(FormattableString.Invariant($"fromDate={from:yyyy-MM-dd}"));
+        if (ToDate is DateOnly to) query.Add(FormattableString.Invariant($"toDate={to:yyyy-MM-dd}"));
+        if (AssignmentId is Guid assignment) query.Add($"assignmentId={assignment}");
+        var route = $"{Route}/exercises/{id}/trend";
+        if (query.Count > 0) route += $"?{string.Join('&', query)}";
+        points = await Api.SendAsync<List<WorkoutExerciseTrendPoint>>(HttpMethod.Get, route) ?? [];
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -97,6 +124,13 @@
         { error = "Exercise progress could not be loaded."; }
         finally { busy = false; }
     }
+
+    private DateOnly PeriodStart(DateOnly date) => Interval switch
+    {
+        WorkoutAnalyticsInterval.Month => new(date.Year, date.Month, 1),
+        WorkoutAnalyticsInterval.Week => date.AddDays(-((int)date.DayOfWeek + 6) % 7),
+        _ => date
+    };
 
     private decimal? Value(WorkoutExerciseTrendPoint point) => metric switch
     {

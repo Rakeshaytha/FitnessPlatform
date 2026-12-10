@@ -171,6 +171,7 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
             WorkoutPlanId = assignment.WorkoutPlanId,
 
             WorkoutPlanDayId = workoutDay.Id,
+            AllowFreestyle = workoutDay.AllowFreestyle || request.AllowIndependentExercises,
 
             WorkoutPlanName = assignment.WorkoutPlan.Name,
 
@@ -485,6 +486,16 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
             });
         }
 
+        if (!session.AllowFreestyle && !request.AllowIndependentExercises &&
+            session.Exercises.Any(item => item.Status == WorkoutSessionExerciseStatuses.InProgress))
+        {
+            return WorkoutSessionChangeResult.Conflict(new
+            {
+                Error = "Finish or skip the current exercise before starting another.",
+                Code = "WORKOUT_SESSION_EXERCISE_ALREADY_IN_PROGRESS"
+            });
+        }
+
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
         exercise.Status =
@@ -492,6 +503,7 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
 
         exercise.StartedAtUtc = utcNow;
         exercise.UpdatedAtUtc = utcNow;
+        session.AllowFreestyle |= request.AllowIndependentExercises;
 
         session.UpdatedAtUtc = utcNow;
 
@@ -721,14 +733,39 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
                     return SessionTransitionConflict("Only in-progress workout sessions can be completed.");
                 }
 
-                if (session.Exercises.Any(x => WorkoutSessionExerciseStatuses.IsUnfinished(x.Status))
-                    || !session.Exercises.Any(x => x.Status == WorkoutSessionExerciseStatuses.Completed))
+                var unfinished = session.Exercises.Where(x => WorkoutSessionExerciseStatuses.IsUnfinished(x.Status)).ToArray();
+                var hasCompletedExercise = session.Exercises.Any(x => x.Status == WorkoutSessionExerciseStatuses.Completed);
+                var hasLoggedSets = unfinished.Any(x => x.Sets.Any(set => set.Status == WorkoutSessionSetStatuses.Completed));
+                if ((!request.FinishUnfinishedExercises && unfinished.Length > 0) ||
+                    (!hasCompletedExercise && !(request.FinishUnfinishedExercises && hasLoggedSets)))
                 {
                     return WorkoutSessionChangeResult.Conflict(new
                     {
                         Error = "Complete at least one exercise and resolve all unfinished exercises before completing the session.",
                         Code = "WORKOUT_SESSION_EXERCISES_UNFINISHED"
                     });
+                }
+
+                // A confirmed finish retains recorded sets and closes unfinished work in one transaction.
+                foreach (var exercise in unfinished)
+                {
+                    foreach (var set in exercise.Sets.Where(set => set.Status == WorkoutSessionSetStatuses.Pending))
+                    {
+                        set.Status = WorkoutSessionSetStatuses.Skipped;
+                        set.SkippedAtUtc = set.UpdatedAtUtc = utcNow;
+                    }
+
+                    if (exercise.Sets.Any(set => set.Status == WorkoutSessionSetStatuses.Completed))
+                    {
+                        exercise.Status = WorkoutSessionExerciseStatuses.Completed;
+                        exercise.CompletedAtUtc = utcNow;
+                    }
+                    else
+                    {
+                        exercise.Status = WorkoutSessionExerciseStatuses.Skipped;
+                        exercise.SkippedAtUtc = utcNow;
+                    }
+                    exercise.UpdatedAtUtc = utcNow;
                 }
 
                 session.Status = WorkoutSessionStatuses.Completed;

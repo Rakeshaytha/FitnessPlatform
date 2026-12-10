@@ -74,6 +74,15 @@
                                     <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(days.Count == 1)" @onclick="() => days.Remove(day)">Remove day</button>
                                 </div>
                                 <label>Day name<input class="form-control" required maxlength="150" @bind="day.Name" /></label>
+                                @if (!day.IsRestDay)
+                                {
+                                    <label>Logging mode
+                                        <select class="form-select" @bind="day.AllowFreestyle">
+                                            <option value="false">In order</option>
+                                            <option value="true">Freestyle</option>
+                                        </select>
+                                    </label>
+                                }
                                 @foreach (var exercise in day.Exercises!)
                                 {
                                     <article class="builder-exercise-card" @key="exercise">
@@ -313,6 +322,7 @@
 @code {
     [Parameter] public string? InitialSearch { get; set; }
     [Parameter] public string? InitialLocation { get; set; }
+    [Parameter] public string? InitialWorkoutType { get; set; }
     [Parameter] public bool StartCustom { get; set; }
     [Parameter] public EventCallback PlanChanged { get; set; }
 
@@ -446,7 +456,8 @@
         if (StartCustom) OpenBuilder();
         else
         {
-            planLocation = InitialLocation is "Home" or "Gym" ? InitialLocation : "";
+            planLocation = InitialLocation?.Trim() ?? "";
+            planType = InitialWorkoutType?.Trim() ?? "";
             search = InitialSearch?.Trim() ?? "";
             query = $"&search={Uri.EscapeDataString(search)}{CatalogFilters}";
             await LoadAsync(1);
@@ -517,7 +528,7 @@
             }
             days.Add(new CreateWorkoutPlanDayRequest
             {
-                Name = day.Name, Description = day.Description, IsRestDay = day.IsRestDay,
+                Name = day.Name, Description = day.Description, IsRestDay = day.IsRestDay, AllowFreestyle = day.AllowFreestyle,
                 EstimatedDurationMinutes = day.EstimatedDurationMinutes, Exercises = rows
             });
         }

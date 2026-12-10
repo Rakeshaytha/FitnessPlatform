@@ -123,7 +123,7 @@
             else
             {
                 <section class="analytics-summary" aria-label="Totals for the selected date range">
-                    <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">✓</span><strong>@result.Totals.ExercisesPerformed</strong><span>Exercises completed</span></div>
+                    <div class="analytics-tile"><strong>@result.Totals.ExercisesPerformed</strong><span>Exercises completed</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">◷</span><strong>@result.Totals.Workouts</strong><span>Workouts</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">▤</span><strong>@result.Totals.Sets</strong><span>Working sets</span></div>
                     <div class="analytics-tile"><span class="analytics-icon" aria-hidden="true">↻</span><strong>@Format(result.Totals, WorkoutAnalyticsMetric.Reps)</strong><span>Reps</span></div>
@@ -151,6 +151,11 @@
                     </div>
                     @if (ChartSeries(result).FirstOrDefault(item => item.Key == seriesKey) is { } selected)
                     {
+                        @if (Guid.TryParse(selected.Key, out var exerciseId) && (RecordsView || grouping == WorkoutAnalyticsGrouping.Exercise))
+                        {
+                            <ExerciseAnalyticsDisclosure ExerciseId="exerciseId" FromDate="result.FromDate" ToDate="result.ToDate"
+                                AssignmentId="AssignmentId" Interval="result.Interval" InitialMetric="@ExerciseTrendMetric" @key="(exerciseId, metric)" />
+                        }
                         var values = selected.Points.Where(point => point.Totals.Value(metric).HasValue).ToList();
                         if (values.Count == 0)
                         {
@@ -260,6 +265,13 @@
     private DateOnly to = DateOnly.FromDateTime(DateTime.Today);
     private WorkoutAnalyticsGrouping grouping;
     private WorkoutAnalyticsInterval interval = WorkoutAnalyticsInterval.Week;
+    private string ExerciseTrendMetric => metric switch
+    {
+        WorkoutAnalyticsMetric.Reps or WorkoutAnalyticsMetric.PeakReps => "reps",
+        WorkoutAnalyticsMetric.ExerciseTime or WorkoutAnalyticsMetric.CardioMinutes => "duration",
+        _ => "weight"
+    };
+
     private WorkoutAnalyticsMetric metric = WorkoutAnalyticsMetric.Volume;
     private WorkoutAnalyticsResponse? report;
     private string? seriesKey;

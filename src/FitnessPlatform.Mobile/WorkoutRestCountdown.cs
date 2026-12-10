@@ -81,7 +81,7 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         ConfirmSet();
     }
 
-    public View CreateDock()
+    public (View Countdown, View ReadyPopup) CreateRestViews()
     {
         var countdown = new Label
         {
@@ -91,8 +91,9 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         var extend = MemberContentPage.TextAction("+15 s", () => { Extend(); return Task.CompletedTask; });
         var skip = MemberContentPage.TextAction("Skip", () =>
         {
-            if (ready) Stop();
-            else { deadline = null; ready = true; refreshDock?.Invoke(); }
+            deadline = null;
+            ready = true;
+            refreshDock?.Invoke();
             return Task.CompletedTask;
         });
         foreach (var button in new[] { extend, skip })
@@ -113,13 +114,30 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
         countdown.HorizontalTextAlignment = TextAlignment.Center;
         face.Add(dial);
         face.Add(countdown);
-        var dock = new Border
+        var panel = new Border
         {
             Content = new VerticalStackLayout { Spacing = 6, Children = { confirmation, WorkoutIcon.Header(caption, extend, skip), face } },
             BackgroundColor = KineticLogPage.Surface, Stroke = new SolidColorBrush(KineticLogPage.Lime),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
             Margin = new Thickness(16, 0, 16, 8), Padding = new Thickness(10, 6), IsVisible = false
         };
+        var readySummary = new Label { TextColor = KineticLogPage.Ink };
+        var dismiss = AppControls.Action("Dismiss", () => { Stop(); return Task.CompletedTask; });
+        var readyCard = new Border
+        {
+            Content = new VerticalStackLayout
+            {
+                Spacing = 10,
+                Children = { readySummary, MemberContentPage.Heading("Ready for the next set", 17), dismiss }
+            },
+            BackgroundColor = KineticLogPage.Surface, Stroke = KineticLogPage.Lime,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+            Padding = 16, Margin = 24, MaximumWidthRequest = 420,
+            HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center
+        };
+        var backdrop = new BoxView { Color = Color.FromArgb("#99000000") };
+        AutomationProperties.SetIsInAccessibleTree(backdrop, false);
+        var readyPopup = new Grid { IsVisible = false, Children = { backdrop, readyCard } };
         var timer = Dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(250);
         void Refresh()
@@ -129,22 +147,19 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
             {
                 deadline = null;
                 ready = true;
-                if (dock.IsLoaded) _ = SignalReadyAsync();
+                if (panel.IsLoaded) _ = SignalReadyAsync();
             }
-            dock.IsVisible = remaining > 0 || ready;
-            caption.Text = ready ? "Ready for the next set" : "Rest";
-            extend.IsVisible = face.IsVisible = !ready;
-            skip.IsVisible = true;
-            skip.Text = ready ? "Dismiss" : "Skip";
+            panel.IsVisible = remaining > 0;
+            var showReady = ready && !readyPopup.IsVisible;
+            readySummary.Text = savedSet;
+            readySummary.IsVisible = !string.IsNullOrWhiteSpace(savedSet);
+            readyPopup.IsVisible = ready;
+            if (showReady && readyPopup.IsLoaded) SemanticScreenReader.Announce("Ready for the next set");
             confirmation.IsVisible = !string.IsNullOrWhiteSpace(savedSet);
             undo.IsVisible = undoSet is not null;
             summary.Text = savedSet;
-            if (ready)
-            {
-                timer.Stop();
-                return;
-            }
-            if (!dock.IsVisible)
+
+            if (!panel.IsVisible)
             {
                 timer.Stop();
                 return;
@@ -153,13 +168,13 @@ internal sealed class WorkoutRestCountdown : HorizontalStackLayout
             countdown.Text = settings.FormatTimer(remaining);
             extend.Text = "+15 sec";
             dial.Invalidate();
-            if (!timer.IsRunning && dock.IsLoaded) timer.Start();
+            if (!timer.IsRunning && panel.IsLoaded) timer.Start();
         }
         refreshDock = Refresh;
         timer.Tick += (_, _) => Refresh();
-        dock.Loaded += (_, _) => Refresh();
-        dock.Unloaded += (_, _) => timer.Stop();
-        return dock;
+        panel.Loaded += (_, _) => Refresh();
+        panel.Unloaded += (_, _) => timer.Stop();
+        return (panel, readyPopup);
     }
     private sealed class RestRing(WorkoutRestCountdown owner) : IDrawable
     {

@@ -27,15 +27,23 @@
 }
 else
 {
-    @if (ready && !Timing.HasStarted)
+    @if (ready && !readyDismissed && !Timing.HasStarted)
     {
-        <div class="set-ready-banner" role="status">@ReadyLabel</div>
+        <div class="set-ready-popup">
+            <div class="set-ready-banner">
+                @if (!string.IsNullOrWhiteSpace(Confirmation))
+                {
+                    <span>@Confirmation</span>
+                }
+                <strong role="status">@ReadyLabel</strong>
+                <button type="button" class="btn btn-primary" @onclick="() => readyDismissed = true">Dismiss</button>
+            </div>
+        </div>
     }
     @if (ShowSet)
     {
-        <section class="set-timer-panel" aria-label="Set timer">
-            <span>Set time</span>
-            <strong>@TimerText</strong>
+        <section class="set-timer-panel set-timer-active" aria-label="Set timer">
+            <div class="set-timer-readout"><span>Set time</span><strong>@TimerText</strong></div>
             <div class="set-timer-actions">
                 <button type="button" class="btn @(!Timing.HasStarted ? "btn-primary" : "btn-outline-secondary")"
                         disabled="@Timing.IsExercisePaused" @onclick="Toggle">
@@ -70,7 +78,7 @@ else
     [Parameter] public EventCallback DurationChanged { get; set; }
 
     private readonly CancellationTokenSource disposed = new();
-    private bool ticking, ready;
+    private bool ticking, ready, readyDismissed;
     private DateTimeOffset? lastDeadline;
     private int Remaining => RestUntil is { } deadline
         ? Math.Max(0, (int)Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds)) : 0;
@@ -87,7 +95,11 @@ else
         if (lastDeadline != RestUntil)
         {
             lastDeadline = RestUntil;
-            if (RestUntil is not null) ready = Remaining == 0;
+            if (RestUntil is not null)
+            {
+                ready = Remaining == 0;
+                readyDismissed = false;
+            }
         }
         StartRefresh();
     }
@@ -95,6 +107,7 @@ else
     private async Task Skip()
     {
         ready = true;
+        readyDismissed = false;
         await OnSkip.InvokeAsync();
     }
 

@@ -39,6 +39,7 @@ internal sealed class MemberPrivacyPage : MemberContentPage
                     Results.Add(Text("Your export could not be written. Check the available storage and try again."));
                 }
             }, "Your export could not be generated. Try again."))));
+        Body.Add(Card(Heading("AI consent"), new WorkoutAiConsentView(api)));
         Body.Add(Card(Heading("Account deletion"),
             Text(MemberPrivacyNotice.Deletion),
             TextAction("Request account deletion", () => RequestDeletionAsync(api))));

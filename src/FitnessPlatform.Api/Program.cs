@@ -148,6 +148,9 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(WorkoutAiEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(5) }));
     options.AddPolicy(GoogleLoginEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(5) }));
@@ -310,9 +313,11 @@ app.MapWorkoutPlanEndpoints();
 app.MapMemberWorkoutPlanAssignmentEndpoints();
 app.MapMemberAppSettings();
 app.MapMemberPrivacy();
+app.MapMemberSupport();
 app.MapAccountDeletion();
 // Register member workout execution endpoints.
 app.MapWorkoutSessionEndpoints();
+app.MapWorkoutAi();
 
 app.Run();
 public partial class Program
