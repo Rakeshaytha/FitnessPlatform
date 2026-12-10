@@ -646,6 +646,7 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         modelBuilder.Entity<WorkoutSession>(entity =>
         {
             entity.ToTable("WorkoutSessions");
+            entity.Property(session => session.OfflineSubmissionHash).HasMaxLength(64);
             entity.Property(item => item.HealthDistanceMeters).HasPrecision(12, 2);
 
             entity.HasKey(x => x.Id);

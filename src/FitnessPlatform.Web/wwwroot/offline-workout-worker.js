@@ -1,4 +1,4 @@
-const cacheName = "reppath-offline-plan-shell-v1";
+const cacheName = "reppath-offline-plan-shell-v2";
 const shell = "/offline-workout.html";
 const assets = [shell, "/offline-workout.js", "/offline-exercise-log.js"];
 

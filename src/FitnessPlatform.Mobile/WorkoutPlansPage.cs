@@ -348,6 +348,13 @@ internal sealed class WorkoutPlansPage : ContentPage
             foreach (var exercise in day.Exercises)
                 rows.Add(MemberContentPage.Text($"{exercise.Name} · {exercise.Sets} sets · " +
                     (exercise.DurationSeconds is int seconds ? $"{seconds} s" : $"{exercise.Reps} reps")));
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (plan.AssignmentId != Guid.Empty && plan.PlanId != Guid.Empty && day.Id != Guid.Empty &&
+                !day.IsRestDay && day.Exercises.Length > 0 &&
+                day.Exercises.All(item => item.Id != Guid.Empty && item.Mode is not null) &&
+                today >= plan.StartDate && (plan.EndDate is null || today <= plan.EndDate.Value))
+                rows.Add(AppControls.Action("Start or resume offline workout",
+                    () => Navigation.PushAsync(new OfflinePlanWorkoutPage(api, plan, day))));
             content.Add(Card(rows.ToArray()));
         }
     }

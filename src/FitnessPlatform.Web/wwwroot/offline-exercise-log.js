@@ -9,7 +9,7 @@ function requestResult(request) {
 }
 
 async function database() {
-    const request = indexedDB.open(databaseName, 3);
+    const request = indexedDB.open(databaseName, 4);
     request.onupgradeneeded = event => {
         if (event.oldVersion < 1) {
             request.result.createObjectStore("keys");
@@ -21,6 +21,9 @@ async function database() {
             request.result.createObjectStore("history");
             request.result.createObjectStore("changes", { keyPath: ["account", "id"] }).createIndex("account", "account");
         }
+        if (event.oldVersion < 4)
+            request.result.createObjectStore("planWorkouts", { keyPath: ["account", "id"] })
+                .createIndex("account", "account");
     };
     return requestResult(request);
 }
@@ -205,6 +208,8 @@ export async function enable(panel, account, exerciseId, tracking, callback) {
                 const changes = await transaction("changes", "readonly", store => store.index("account").getAllKeys(account));
                 await transaction("changes", "readwrite", store => changes.forEach(key => store.delete(key)));
                 await forgetPlan(account);
+                const plans = await transaction("planWorkouts", "readonly", store => store.index("account").getAllKeys(account));
+                await transaction("planWorkouts", "readwrite", store => plans.forEach(key => store.delete(key)));
                 await transaction("keys", "readwrite", store => store.delete(account));
             });
             controls.hidden = true;
@@ -327,4 +332,97 @@ export async function acknowledgeHistory(account, id) {
     const cached = await transaction("history", "readonly", store => store.get("current"));
     if (cached?.account === account)
         await transaction("history", "readwrite", store => store.delete("current"));
+}
+
+async function trustedPlanContext() {
+    const saved = await transaction("plan", "readonly", store => store.get("current"));
+    if (!saved) throw new Error("No trusted plan is available.");
+    const key = await transaction("keys", "readonly", store => store.get(saved.account));
+    if (!key) throw new Error("The offline plan was removed.");
+    const { plan, expiresAt } = await decryptEntry(key, saved);
+    if (Date.now() >= expiresAt) throw new Error("The offline plan expired.");
+    return { account: saved.account, key, plan };
+}
+
+function validTrainingDay(plan, dayId) {
+    const day = plan.days.find(day => day.id === dayId && !day.isRestDay && day.exercises.length > 0);
+    if (!day || !plan.assignmentId || !plan.planId || day.exercises.some(exercise => !exercise.id || !exercise.mode))
+        throw new Error("Reconnect to refresh the saved training day.");
+    return day;
+}
+
+async function writePlanWorkout(account, key, draft) {
+    const sealed = await seal(key, draft);
+    await transaction("planWorkouts", "readwrite", store => store.put({ account, id: draft.sessionId, ...sealed }));
+    return draft;
+}
+
+export function openPlanWorkout(dayId) {
+    return navigator.locks.request(databaseName, async () => {
+        const { account, key, plan } = await trustedPlanContext();
+        const day = validTrainingDay(plan, dayId);
+        const local = new Date();
+        const date = [local.getFullYear(), String(local.getMonth() + 1).padStart(2, "0"),
+            String(local.getDate()).padStart(2, "0")].join("-");
+        if (date < plan.startDate || (plan.endDate && date > plan.endDate))
+            throw new Error("This plan is outside its assigned dates.");
+        const entries = await transaction("planWorkouts", "readonly", store => store.index("account").getAll(account));
+        for (const item of entries) {
+            const draft = await decryptEntry(key, item);
+            if (draft.assignmentId === plan.assignmentId && draft.planVersion === plan.version && draft.dayId === dayId)
+                return draft;
+        }
+        return writePlanWorkout(account, key, {
+            sessionId: crypto.randomUUID(), assignmentId: plan.assignmentId, planId: plan.planId, planVersion: plan.version,
+            dayId: day.id, timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            startedAt: local.toISOString(), finishedAt: null, exercises: []
+        });
+    });
+}
+
+async function changePlanWorkout(id, update) {
+    return navigator.locks.request(databaseName, async () => {
+        const { account, key, plan } = await trustedPlanContext();
+        const saved = await transaction("planWorkouts", "readonly", store => store.get([account, id]));
+        if (!saved) throw new Error("The offline workout is not available.");
+        const draft = await decryptEntry(key, saved);
+        if (draft.finishedAt) throw new Error("This workout is already saved for sync.");
+        if (draft.assignmentId !== plan.assignmentId || draft.planVersion !== plan.version)
+            throw new Error("The cached plan changed. Save the original plan to resume.");
+        return writePlanWorkout(account, key, update(draft, validTrainingDay(plan, draft.dayId)));
+    });
+}
+
+export function addPlanSet(id, planExerciseId, set) {
+    return changePlanWorkout(id, (draft, day) => {
+        if (!day.exercises.some(exercise => exercise.id === planExerciseId)) throw new Error("Exercise is not in this training day.");
+        let exercise = draft.exercises.find(item => item.planExerciseId === planExerciseId);
+        if (!exercise) {
+            exercise = { planExerciseId, sets: [] };
+            draft.exercises.push(exercise);
+        }
+        if (exercise.sets.length >= 50) throw new Error("This exercise already has 50 sets.");
+        exercise.sets.push(set);
+        return draft;
+    });
+}
+
+export function finishPlanWorkout(id) {
+    return changePlanWorkout(id, draft => {
+        if (draft.exercises.length === 0) throw new Error("Save at least one set before finishing.");
+        draft.finishedAt = new Date().toISOString();
+        return draft;
+    });
+}
+
+export async function readFinishedPlanWorkouts(account) {
+    const key = await transaction("keys", "readonly", store => store.get(account));
+    if (!key) return [];
+    const entries = await transaction("planWorkouts", "readonly", store => store.index("account").getAll(account));
+    const workouts = await Promise.all(entries.map(item => decryptEntry(key, item)));
+    return workouts.filter(workout => workout.finishedAt);
+}
+
+export function acknowledgePlanWorkout(account, id) {
+    return transaction("planWorkouts", "readwrite", store => store.delete([account, id]));
 }

@@ -5,6 +5,7 @@
     <button type="button" class="btn btn-outline-secondary" @onclick="SaveAsync">Save plan for 24 hours on this trusted browser</button>
     <button type="button" class="btn btn-outline-secondary" @onclick="RemoveAsync">Remove offline plan</button>
     <p role="status">@status</p>
+    <OfflineHistoryControls />
 </div>
 
 @code {

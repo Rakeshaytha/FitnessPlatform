@@ -27,6 +27,7 @@ internal sealed partial class MemberTrainingApi(string accessToken)
     public async Task SyncPendingWorkoutAsync()
     {
         await SyncExerciseLogsAsync();
+        await SyncOfflinePlanWorkoutsAsync();
         await SyncHistoryChangesAsync();
         WorkoutSessionDetailResponse? completed;
         try

@@ -5,7 +5,7 @@ using FitnessPlatform.Domain.Entities;
 
 namespace FitnessPlatform.Application.WorkoutSessions;
 
-public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, TimeProvider timeProvider)
+public sealed partial class WorkoutSessionChanges(IWorkoutSessionChangeStore store, TimeProvider timeProvider)
 {
     public async Task<WorkoutSessionChangeResult> StartWorkoutSessionAsync(
         StartWorkoutSessionRequest request,
@@ -160,112 +160,8 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
             });
         }
 
-        var session = new WorkoutSession
-        {
-            Id = Guid.NewGuid(),
-
-            UserProfileId = profileId.Value,
-
-            MemberWorkoutPlanAssignmentId = assignment.Id,
-
-            WorkoutPlanId = assignment.WorkoutPlanId,
-
-            WorkoutPlanDayId = workoutDay.Id,
-            AllowFreestyle = workoutDay.AllowFreestyle || request.AllowIndependentExercises,
-
-            WorkoutPlanName = assignment.WorkoutPlan.Name,
-
-            WorkoutPlanVersionNumber =
-                assignment.WorkoutPlan.VersionNumber,
-
-            WorkoutDayName = workoutDay.Name,
-
-            WorkoutDayNumber = workoutDay.DayNumber,
-
-            WorkoutDate = workoutDate,
-
-            TimeZoneId = request.TimeZoneId,
-
-            Status = WorkoutSessionStatuses.InProgress,
-
-            StartedAtUtc = utcNow,
-
-            CompletedAtUtc = null,
-
-            CancelledAtUtc = null,
-
-            PausedAtUtc = null,
-
-            TotalPausedSeconds = 0,
-
-            TotalDurationSeconds = null,
-
-            Notes = WorkoutSessionRequestValidator.NormalizeNotes(
-                request.Notes),
-
-            CreatedAtUtc = utcNow,
-
-            UpdatedAtUtc = utcNow
-        };
-
-        foreach (var plannedExercise in workoutDay.Exercises
-            .OrderBy(x => x.ExerciseOrder))
-        {
-            var sessionExercise = new WorkoutSessionExercise
-            {
-                Id = Guid.NewGuid(),
-
-                WorkoutSessionId = session.Id,
-
-                WorkoutSession = session,
-
-                WorkoutPlanExerciseId = plannedExercise.Id,
-
-                ExerciseId = plannedExercise.ExerciseId,
-
-                ExerciseCode = plannedExercise.Exercise.Code,
-
-                ExerciseName = plannedExercise.Exercise.Name,
-
-                MuscleGroup = plannedExercise.Exercise.MuscleGroup,
-
-                Equipment = plannedExercise.Exercise.Equipment,
-
-                ExerciseInstructions =
-                    plannedExercise.Exercise.Instructions,
-
-                ExerciseOrder = plannedExercise.ExerciseOrder,
-
-                PlannedSets = plannedExercise.Sets,
-
-                PlannedReps = plannedExercise.Reps,
-
-                PlannedRestSeconds = plannedExercise.RestSeconds,
-
-                PlannedDurationSeconds =
-                    plannedExercise.DurationSeconds,
-
-                PlannedNotes = plannedExercise.Notes,
-
-                Status = WorkoutSessionExerciseStatuses.Pending,
-
-                StartedAtUtc = null,
-
-                CompletedAtUtc = null,
-
-                SkippedAtUtc = null,
-
-                Notes = null,
-
-                SkipReason = null,
-
-                CreatedAtUtc = utcNow,
-
-                UpdatedAtUtc = utcNow
-            };
-
-            session.Exercises.Add(sessionExercise);
-        }
+        var session = CreateSessionSnapshot(Guid.NewGuid(), profileId.Value, assignment, workoutDay, workoutDate,
+            request.TimeZoneId, utcNow, request.AllowIndependentExercises, request.Notes);
 
         await store.AddSessionAsync(session, cancellationToken);
 
@@ -1402,5 +1298,116 @@ public sealed class WorkoutSessionChanges(IWorkoutSessionChangeStore store, Time
         await store.SaveChangeAsync(session, requestedRowVersion, utcNow, cancellationToken);
 
         return WorkoutSessionChangeResult.Ok(WorkoutSessionResponseMapper.MapSessionDetailResponse(session));
+    }
+    private static WorkoutSession CreateSessionSnapshot(Guid sessionId, Guid profileId,
+        MemberWorkoutPlanAssignment assignment, WorkoutPlanDay workoutDay, DateOnly workoutDate,
+        string timeZoneId, DateTime utcNow, bool allowIndependentExercises, string? notes)
+    {
+        var session = new WorkoutSession
+        {
+            Id = sessionId,
+            UserProfileId = profileId,
+
+            MemberWorkoutPlanAssignmentId = assignment.Id,
+
+            WorkoutPlanId = assignment.WorkoutPlanId,
+
+            WorkoutPlanDayId = workoutDay.Id,
+            AllowFreestyle = workoutDay.AllowFreestyle || allowIndependentExercises,
+
+            WorkoutPlanName = assignment.WorkoutPlan.Name,
+
+            WorkoutPlanVersionNumber =
+                assignment.WorkoutPlan.VersionNumber,
+
+            WorkoutDayName = workoutDay.Name,
+
+            WorkoutDayNumber = workoutDay.DayNumber,
+
+            WorkoutDate = workoutDate,
+
+            TimeZoneId = timeZoneId,
+
+            Status = WorkoutSessionStatuses.InProgress,
+
+            StartedAtUtc = utcNow,
+
+            CompletedAtUtc = null,
+
+            CancelledAtUtc = null,
+
+            PausedAtUtc = null,
+
+            TotalPausedSeconds = 0,
+
+            TotalDurationSeconds = null,
+
+            Notes = WorkoutSessionRequestValidator.NormalizeNotes(notes),
+
+            CreatedAtUtc = utcNow,
+
+            UpdatedAtUtc = utcNow
+        };
+
+        foreach (var plannedExercise in workoutDay.Exercises
+            .OrderBy(x => x.ExerciseOrder))
+        {
+            var sessionExercise = new WorkoutSessionExercise
+            {
+                Id = Guid.NewGuid(),
+
+                WorkoutSessionId = session.Id,
+
+                WorkoutSession = session,
+
+                WorkoutPlanExerciseId = plannedExercise.Id,
+
+                ExerciseId = plannedExercise.ExerciseId,
+
+                ExerciseCode = plannedExercise.Exercise.Code,
+
+                ExerciseName = plannedExercise.Exercise.Name,
+
+                MuscleGroup = plannedExercise.Exercise.MuscleGroup,
+
+                Equipment = plannedExercise.Exercise.Equipment,
+
+                ExerciseInstructions =
+                    plannedExercise.Exercise.Instructions,
+
+                ExerciseOrder = plannedExercise.ExerciseOrder,
+
+                PlannedSets = plannedExercise.Sets,
+
+                PlannedReps = plannedExercise.Reps,
+
+                PlannedRestSeconds = plannedExercise.RestSeconds,
+
+                PlannedDurationSeconds =
+                    plannedExercise.DurationSeconds,
+
+                PlannedNotes = plannedExercise.Notes,
+
+                Status = WorkoutSessionExerciseStatuses.Pending,
+
+                StartedAtUtc = null,
+
+                CompletedAtUtc = null,
+
+                SkippedAtUtc = null,
+
+                Notes = null,
+
+                SkipReason = null,
+
+                CreatedAtUtc = utcNow,
+
+                UpdatedAtUtc = utcNow
+            };
+
+            session.Exercises.Add(sessionExercise);
+        }
+
+        return session;
     }
 }

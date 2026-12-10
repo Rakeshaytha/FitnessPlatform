@@ -14,4 +14,7 @@ public class WorkoutPlanExerciseDetailResponse : WorkoutPlanExerciseResponse
 {
     public string ExerciseCode { get; set; } = string.Empty;
     public string ExerciseName { get; set; } = string.Empty;
+    public string? TrackingMode { get; set; }
+    public string? Equipment { get; set; }
+    public string? ExerciseType { get; set; }
 }

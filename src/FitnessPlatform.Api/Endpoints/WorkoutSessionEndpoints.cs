@@ -130,6 +130,11 @@ public static partial class WorkoutSessionEndpoints
             (await logging.DeleteAsync(GetAuthenticatedUserId(http), sessionId, request, ct)).ToHttpResult())
             .AddEndpointFilter<SerializableTransactionFilter>();
 
+        memberGroup.MapPost("/offline-finish", async (FinishOfflineWorkoutRequest request, HttpContext http,
+            WorkoutSessionChanges changes, CancellationToken ct) =>
+            (await changes.FinishOfflineWorkoutAsync(request, GetAuthenticatedUserId(http), ct)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
         // Start a new workout session.
         memberGroup.MapPost(
             "/start",

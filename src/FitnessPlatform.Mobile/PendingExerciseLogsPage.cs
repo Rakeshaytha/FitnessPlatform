@@ -17,12 +17,16 @@ internal sealed class PendingExerciseLogsPage(MemberTrainingApi api) : MemberCon
         Body.Children.Clear();
         Body.Add(Heading("Pending workout logs"));
         var history = await api.PendingHistoryChangesAsync();
-        if (entries.Count == 0 && history.Count == 0) Body.Add(Text("There are no queued workout changes."));
+        var plans = await api.PendingPlanWorkoutsAsync();
+        if (entries.Count == 0 && history.Count == 0 && plans.Count == 0) Body.Add(Text("There are no queued workout changes."));
         else Body.Add(TextAction("Sync queued logs", async () =>
         {
             await api.SyncPendingWorkoutAsync();
             await RefreshAsync();
         }));
+
+        foreach (var plan in plans)
+            Body.Add(Card(Text($"{plan.DayName} · plan workout pending sync")));
 
         foreach (var change in history)
             Body.Add(Card(Text(change.IsDelete ? "Manual workout deletion pending sync" : "Duration correction pending sync")));

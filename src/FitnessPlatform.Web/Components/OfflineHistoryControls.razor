@@ -71,8 +71,20 @@
             catch (WorkoutApiException error) when (error.Status is HttpStatusCode.Conflict or HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
             { /* Preserve the queued change for review. */ }
         }
-        status = changes.Length == 0 ? "No offline workout changes." :
-            $"Synced {synced} of {changes.Length} workout changes.";
+        var workouts = await storage.InvokeAsync<FinishOfflineWorkoutRequest[]>("readFinishedPlanWorkouts", account);
+        foreach (var workout in workouts)
+        {
+            try
+            {
+                await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/offline-finish", workout);
+                await storage.InvokeVoidAsync("acknowledgePlanWorkout", account, workout.SessionId);
+                synced++;
+            }
+            catch (WorkoutApiException error) when (error.Status is HttpStatusCode.Conflict or HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            { /* Preserve the workout for review. */ }
+        }
+        var total = changes.Length + workouts.Length;
+        status = total == 0 ? "No offline workout changes." : $"Synced {synced} of {total} workout changes.";
     });
 
     private async Task RunAsync(Func<IJSObjectReference, string, Task> action)

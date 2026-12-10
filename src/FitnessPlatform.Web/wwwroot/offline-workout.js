@@ -1,4 +1,4 @@
-import { changeTrustedDraft, forgetPlan, queueTrustedHistory, readPlan, readTrustedDrafts, readTrustedHistory } from "./offline-exercise-log.js";
+import { addPlanSet, finishPlanWorkout, openPlanWorkout, changeTrustedDraft, forgetPlan, queueTrustedHistory, readPlan, readTrustedDrafts, readTrustedHistory } from "./offline-exercise-log.js";
 
 const root = document.querySelector("#plan");
 const status = document.querySelector("#status");
@@ -30,9 +30,20 @@ try {
             const card = add(root, "article", "");
             add(card, "h3", "Day " + day.number + " · " + day.name);
             if (day.isRestDay) add(card, "p", "Rest day");
-            else for (const exercise of day.exercises) {
-                const target = exercise.durationSeconds == null ? exercise.reps + " reps" : exercise.durationSeconds + " seconds";
-                add(card, "p", exercise.name + " · " + exercise.sets + " sets · " + target);
+            else {
+                for (const exercise of day.exercises) {
+                    const target = exercise.durationSeconds == null ? exercise.reps + " reps" : exercise.durationSeconds + " seconds";
+                    add(card, "p", exercise.name + " · " + exercise.sets + " sets · " + target);
+                }
+                if (plan.assignmentId && day.id && day.exercises.length && day.exercises.every(item => item.id && item.mode)) {
+                    const start = add(card, "button", "Start or resume offline workout");
+                    start.addEventListener("click", async () => {
+                        start.disabled = true;
+                        try { renderPlanWorkout(day, await openPlanWorkout(day.id)); }
+                        catch (error) { status.textContent = error.message; }
+                        finally { start.disabled = false; }
+                    });
+                }
             }
         }
         remove.hidden = false;
@@ -150,4 +161,59 @@ async function renderHistory() {
             if (window.confirm("Delete this manual workout after reconnecting?")) void queue({});
         });
     }
+}
+
+function renderPlanWorkout(day, initialDraft) {
+    const area = document.querySelector("#workout");
+    area.replaceChildren();
+    const feedback = add(area, "p", "");
+    feedback.setAttribute("role", "status");
+    let draft = initialDraft;
+    if (draft.finishedAt) {
+        feedback.textContent = "Workout saved on this browser. Pending sync.";
+        return;
+    }
+    add(area, "h2", day.name);
+    for (const exercise of day.exercises) {
+        const form = add(area, "form", "");
+        const group = add(form, "fieldset", "");
+        add(group, "legend", exercise.name);
+        const count = add(group, "p", setCount());
+        const timed = exercise.mode === "Hold" || exercise.mode === "Cardio";
+        const allowed = timed ? ["durationSeconds", ...(exercise.showDistance ? ["distanceMeters"] : [])] : ["reps", "weightKg"];
+        const controls = fields.filter(([key]) => allowed.includes(key)).map(([key, text, min, max, step]) => {
+            const label = add(group, "label", text + " ");
+            const input = add(label, "input", "");
+            Object.assign(input, { type: "number", min, max, step,
+                required: key === "reps" || key === "durationSeconds" || key === "weightKg" && exercise.mode === "Strength" });
+            return [key, input];
+        });
+        const save = add(group, "button", "Save set offline");
+        let saving = false;
+        function setCount() {
+            return (draft.exercises.find(item => item.planExerciseId === exercise.id)?.sets.length || 0) + " sets saved";
+        }
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            if (saving) return;
+            saving = save.disabled = true;
+            try {
+                draft = await addPlanSet(draft.sessionId, exercise.id,
+                    Object.fromEntries(controls.map(([key,input]) => [key, input.value === "" ? null : input.valueAsNumber])));
+                count.textContent = setCount();
+                form.reset();
+                feedback.textContent = "Set saved on this browser.";
+            } catch (error) { feedback.textContent = error.message; }
+            finally { saving = save.disabled = false; }
+        });
+    }
+    const finish = add(area, "button", "Finish offline workout");
+    finish.addEventListener("click", async () => {
+        if (draft.exercises.length && day.exercises.some(exercise => !draft.exercises.some(item => item.planExerciseId === exercise.id)) &&
+            !window.confirm("Finish workout? Exercises without sets will be marked skipped.")) return;
+        finish.disabled = true;
+        try { renderPlanWorkout(day, await finishPlanWorkout(draft.sessionId)); }
+        catch (error) { feedback.textContent = error.message; finish.disabled = false; }
+    });
+    area.scrollIntoView({ block: "start" });
 }
