@@ -125,6 +125,11 @@ public static partial class WorkoutSessionEndpoints
             .AddEndpointFilter<SerializableTransactionFilter>()
             .Produces<WorkoutSessionDetailResponse>(StatusCodes.Status201Created);
 
+        memberGroup.MapPost("/manual/{sessionId:guid}/delete", async (Guid sessionId, DeleteManualWorkoutRequest request,
+            HttpContext http, DirectExerciseLogging logging, CancellationToken ct) =>
+            (await logging.DeleteAsync(GetAuthenticatedUserId(http), sessionId, request, ct)).ToHttpResult())
+            .AddEndpointFilter<SerializableTransactionFilter>();
+
         // Start a new workout session.
         memberGroup.MapPost(
             "/start",

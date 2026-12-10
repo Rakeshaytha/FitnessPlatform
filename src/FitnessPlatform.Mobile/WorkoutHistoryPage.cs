@@ -67,6 +67,9 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
         RenderStatusChips();
 
         ToolbarItems.Add(FilterControls.Toolbar(EditFiltersAsync));
+        var pending = new ToolbarItem { Text = "Pending workout logs" };
+        pending.Clicked += async (_, _) => await Navigation.PushAsync(new PendingExerciseLogsPage(api));
+        ToolbarItems.Add(pending);
         Body.Add(filterChips);
 
         retry = TextAction("Retry history", () => LoadAsync(1));
@@ -190,8 +193,7 @@ internal sealed class WorkoutHistoryPage : MemberContentPage
         try
         {
             var route = $"{MemberTrainingApi.SessionsPath}/history?pageNumber={page}&pageSize=15{query}";
-            try { result = await api.GetAsync<WorkoutSessionHistoryResponse>(route); }
-            catch (TaskCanceledException) { result = await api.GetAsync<WorkoutSessionHistoryResponse>(route); }
+            result = await api.ReadCachedWorkoutAsync<WorkoutSessionHistoryResponse>(route);
         }
         catch (Exception error) when (IsRecoverable(error))
         {
@@ -420,8 +422,9 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
         {
             var settings = await api.ReadSettingsAsync();
             var route = $"{MemberTrainingApi.SessionsPath}/{id}";
-            var summary = await api.GetAsync<WorkoutSessionSummaryResponse>($"{route}/summary");
-            var detail = await api.GetAsync<WorkoutSessionDetailResponse>(route);
+            var summary = await api.ReadCachedWorkoutAsync<WorkoutSessionSummaryResponse>($"{route}/summary");
+            var detail = await api.ReadCachedWorkoutAsync<WorkoutSessionDetailResponse>(route);
+            var pending = (await api.PendingHistoryChangesAsync()).FirstOrDefault(change => change.SessionId == id);
             var session = detail.Session;
             Results.Children.Clear();
 
@@ -434,6 +437,20 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
                 new(Color.FromArgb("#171F29"), 0), new(Color.FromArgb("#24303E"), 1)
             }, new Point(0, 0), new Point(1, 0));
             Results.Add(banner);
+            if (pending is not null)
+                Results.Add(Caption(pending.IsDelete ? "Workout deletion pending sync." : "Duration correction pending sync."));
+            else if (session.Status == "Completed" && session.WorkoutPlanId is null && session.HealthSource is null &&
+                detail.Exercises.All(exercise => exercise.ImportedHealthSource is null))
+                Results.Add(TextAction("Delete manual workout", async () =>
+                {
+                    if (!await DisplayAlertAsync("Delete manual workout?", "This removes the workout and its sets from history.", "Delete", "Keep")) return;
+                    await RunAsync(async () =>
+                    {
+                        var synced = await api.QueueHistoryChangeAsync(new OfflineWorkoutChange(id, session.RowVersion));
+                        if (synced) await Navigation.PopAsync();
+                        else Results.Add(Caption("Workout deletion pending sync."));
+                    }, "Could not delete the manual workout.");
+                }));
 
             var completion = summary.TotalExercises > 0 ? (float)summary.CompletedExercises / summary.TotalExercises : 0f;
             var exerciseMetric = Metric($"{summary.CompletedExercises} of {summary.TotalExercises}", "exercises completed", KineticLogPage.Cyan,
@@ -508,7 +525,7 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
                     };
                     row.Add(Chip($"Set {set.SetNumber}", Color.FromArgb("#25303E"), KineticLogPage.Ink), 0);
                     row.Add(description, 1);
-                    if (session.Status == "Completed" && set.Status == "Completed" && exercise.ImportedHealthSource is null)
+                    if (pending is null && session.Status == "Completed" && set.Status == "Completed" && exercise.ImportedHealthSource is null)
                     {
                         var edit = WorkoutIcon.Create("✎", $"Edit time for set {set.SetNumber}", () => CorrectDurationAsync(exercise, set, session, settings));
                         edit.WidthRequest = edit.HeightRequest = 44;
@@ -550,9 +567,8 @@ internal sealed class WorkoutHistoryDetailPage : MemberContentPage
                 var updated = false;
                 await RunAsync(async () =>
                 {
-                    await api.PatchAsync<WorkoutSessionDetailResponse>($"{route}/exercises/{exercise.Id}/sets/{set.Id}/duration",
-                        new CorrectCompletedSetDurationRequest(duration, current.RowVersion));
-                    updated = true;
+                    updated = await api.QueueHistoryChangeAsync(new OfflineWorkoutChange(id, current.RowVersion, exercise.Id, set.Id, duration));
+                    if (!updated) Results.Add(Caption("Duration correction pending sync."));
                 }, "Could not update the duration. Refresh and try again.");
                 if (updated) await LoadAsync();
             }

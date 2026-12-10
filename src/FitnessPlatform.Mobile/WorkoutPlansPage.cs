@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FitnessPlatform.Contracts.WorkoutPlans;
+using FitnessPlatform.Contracts.MemberWorkoutPlanAssignments;
 using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
@@ -337,10 +338,37 @@ internal sealed class WorkoutPlansPage : ContentPage
             }, pageItems.Count, matching.Count));
     }
 
+    private void ShowOfflinePlan(OfflineTrainingPlan plan)
+    {
+        content.Add(Card(Heading(plan.Name, 22), new Label { Text = "Saved plan · Offline" }));
+        foreach (var day in plan.Days)
+        {
+            var rows = new List<View> { Heading($"Day {day.Number} · {day.Name}", 17) };
+            if (day.IsRestDay) rows.Add(MemberContentPage.Text("Rest day"));
+            foreach (var exercise in day.Exercises)
+                rows.Add(MemberContentPage.Text($"{exercise.Name} · {exercise.Sets} sets · " +
+                    (exercise.DurationSeconds is int seconds ? $"{seconds} s" : $"{exercise.Reps} reps")));
+            content.Add(Card(rows.ToArray()));
+        }
+    }
+
     private async Task ShowDetailsAsync(Guid assignmentId)
     {
         var settings = await api.ReadSettingsAsync();
-        var plan = await api.GetAsync(assignmentId);
+        MemberWorkoutPlanDetailResponse plan;
+        try
+        {
+            MemberTrainingApi.RequireWorkoutConnectivity();
+            plan = await api.GetAsync(assignmentId);
+        }
+        catch (Exception error) when (error is HttpRequestException { StatusCode: null } or TaskCanceledException)
+        {
+            var snapshot = await api.ReadPlanSnapshotAsync<OfflineTrainingPlan>(assignmentId.ToString("D"));
+            if (snapshot is null) throw;
+            ShowOfflinePlan(snapshot);
+            return;
+        }
+        await api.StorePlanSnapshotAsync(assignmentId.ToString("D"), OfflineTrainingPlan.From(plan));
         var assignment = plan.Assignment;
         var overview = new List<View>
         {

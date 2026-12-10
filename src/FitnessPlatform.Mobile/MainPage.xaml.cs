@@ -55,7 +55,15 @@ public partial class MainPage : ContentPage
             if (string.IsNullOrEmpty(token)) return;
             SignInMessage.Text = "Restoring your session…";
             var api = new MemberTrainingApi(token);
-            await api.GetAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>("api/member/settings");
+            try
+            {
+                MemberTrainingApi.RequireWorkoutConnectivity();
+                await api.GetAsync<FitnessPlatform.Contracts.Profiles.MemberAppSettings>("api/member/settings");
+            }
+            catch (HttpRequestException error) when (error.StatusCode is null && api.CanOpenOffline)
+            {
+                // A previously authenticated, unexpired remembered session can open its own cached plans.
+            }
             if (Window?.Page == this) Window.Page = new MemberTabsPage(api);
         }
         catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)

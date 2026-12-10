@@ -93,6 +93,18 @@ public sealed class WorkoutSessionChangeStore(FitnessPlatformDbContext db) : IWo
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public Task<bool> WasManualWorkoutDeletedAsync(Guid profileId, Guid sessionId, CancellationToken ct) =>
+        db.Set<DeletedManualWorkout>().AnyAsync(item => item.EntryId == sessionId && item.UserProfileId == profileId, ct);
+
+    public async Task DeleteManualWorkoutAsync(WorkoutSession session, CancellationToken ct)
+    {
+        db.WorkoutSessionSets.RemoveRange(session.Exercises.SelectMany(exercise => exercise.Sets));
+        db.WorkoutSessionExercises.RemoveRange(session.Exercises);
+        db.WorkoutSessions.Remove(session);
+        db.Add(new DeletedManualWorkout { EntryId = session.Id, UserProfileId = session.UserProfileId });
+        await db.SaveChangesAsync(ct);
+    }
+
     public void AddSet(WorkoutSessionSet set) => db.WorkoutSessionSets.Add(set);
     public void RemoveSet(WorkoutSessionSet set) => db.WorkoutSessionSets.Remove(set);
 

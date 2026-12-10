@@ -657,7 +657,7 @@ internal sealed class LibraryExercisePage : KineticLogPage
                 values.Add(value);
             }
             if (values.Count == 0) return;
-            var result = await api.PostAsync<FitnessPlatform.Contracts.WorkoutSessions.WorkoutSessionDetailResponse>($"{MemberTrainingApi.SessionsPath}/log-exercise",
+            var result = await api.SaveExerciseLogAsync(
                 new FitnessPlatform.Contracts.WorkoutSessions.LogExerciseRequest(entryId, exercise.Id, TimeZoneInfo.Local.Id, values));
             rest.Stop();
             Results.Children.Clear();
@@ -668,8 +668,14 @@ internal sealed class LibraryExercisePage : KineticLogPage
             completedSection.IsVisible = true;
             setsProgress.Text = values.Count == 1 ? "1 set recorded" : $"{values.Count} sets recorded";
             save!.IsVisible = false;
-            saveStatus.Text = "Exercise saved to workout history.";
+            saveStatus.Text = result is null ? "Saved on this device · pending sync" : "Exercise saved to workout history.";
             SemanticScreenReader.Announce(saveStatus.Text);
+            if (result is null)
+            {
+                completedSummary.Add(logAnother);
+                StyleLog(Body);
+                return;
+            }
             if (WorkoutRecap.From(result) is { } recap)
                 completedSummary.Add(Card(Heading("AI workout recap"),
                     Text(recap.Evidence(settings.DisplayWeight, settings.WeightUnit)),

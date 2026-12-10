@@ -7,6 +7,68 @@ namespace FitnessPlatform.IntegrationTests.WorkoutSessions;
 public sealed class DirectExerciseLoggingIntegrationTests
 {
     [Fact]
+    public async Task DeleteAndReplayCannotResurrectEditedManualWorkout()
+    {
+        using var factory = WorkoutSessionTestData.CreateFactory();
+        using var client = WorkoutSessionTestData.CreateClient(factory);
+        using var other = WorkoutSessionTestData.CreateClient(factory);
+        var member = await WorkoutSessionTestData.CreateMemberAsync(factory);
+        var another = await WorkoutSessionTestData.CreateMemberAsync(factory);
+        await WorkoutSessionTestData.AuthenticateAsync(client, member.Email);
+        await WorkoutSessionTestData.AuthenticateAsync(other, another.Email);
+        var catalog = await WorkoutSessionTestData.CreateWorkoutPlanAsync(factory);
+        const string route = "/api/member/workout-sessions";
+        var request = new LogExerciseRequest(Guid.NewGuid(), catalog.CardioExerciseId, "UTC", [new(DurationSeconds: 40)]);
+        using var created = await client.PostAsJsonAsync(route + "/log-exercise", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var original = (await created.Content.ReadFromJsonAsync<WorkoutSessionDetailResponse>())!;
+        var exercise = Assert.Single(original.Exercises);
+        var set = Assert.Single(exercise.Sets);
+        using var edited = await client.PatchAsJsonAsync($"{route}/{request.EntryId}/exercises/{exercise.Id}/sets/{set.Id}/duration",
+            new CorrectCompletedSetDurationRequest(55, original.Session.RowVersion));
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var current = (await edited.Content.ReadFromJsonAsync<WorkoutSessionDetailResponse>())!;
+        Assert.Equal(55, Assert.Single(Assert.Single(current.Exercises).Sets).ActualDurationSeconds);
+        var deleteRoute = $"{route}/manual/{request.EntryId}/delete";
+        using var denied = await other.PostAsJsonAsync(deleteRoute, new DeleteManualWorkoutRequest(current.Session.RowVersion));
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        using var stale = await client.PostAsJsonAsync(deleteRoute, new DeleteManualWorkoutRequest(original.Session.RowVersion));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var deleted = await client.PostAsJsonAsync(deleteRoute, new DeleteManualWorkoutRequest(current.Session.RowVersion));
+        using var deleteRetry = await client.PostAsJsonAsync(deleteRoute, new DeleteManualWorkoutRequest(current.Session.RowVersion));
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deleteRetry.StatusCode);
+        using var replay = await client.PostAsJsonAsync(route + "/log-exercise", request);
+        Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        var history = await client.GetFromJsonAsync<WorkoutSessionHistoryResponse>(route + "/history");
+        Assert.Empty(history!.Sessions);
+    }
+
+    [Fact]
+    public async Task OfflineReplayPreservesOriginalDateAndWritesOnlyOneSession()
+    {
+        using var factory = WorkoutSessionTestData.CreateFactory();
+        using var client = WorkoutSessionTestData.CreateClient(factory);
+        var member = await WorkoutSessionTestData.CreateMemberAsync(factory);
+        await WorkoutSessionTestData.AuthenticateAsync(client, member.Email);
+        var catalog = await WorkoutSessionTestData.CreateWorkoutPlanAsync(factory);
+        var recorded = WorkoutSessionTestData.DefaultUtcNow.AddDays(-2);
+        var request = new LogExerciseRequest(Guid.NewGuid(), catalog.StrengthExerciseId, "UTC", [new(8, 20)])
+        {
+            RecordedAt = recorded
+        };
+        const string route = "/api/member/workout-sessions";
+        using var first = await client.PostAsJsonAsync(route + "/log-exercise", request);
+        using var retry = await client.PostAsJsonAsync(route + "/log-exercise", request);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var history = await client.GetFromJsonAsync<WorkoutSessionHistoryResponse>(route + "/history");
+        var session = Assert.Single(history!.Sessions);
+        Assert.Equal(request.EntryId, session.Id);
+        Assert.Equal(DateOnly.FromDateTime(recorded.UtcDateTime), session.WorkoutDate);
+    }
+
+    [Fact]
     public async Task MemberWithoutAnAssignmentCanLogApprovedExerciseAndSeeItInHistory()
     {
         using var factory = WorkoutSessionTestData.CreateFactory();

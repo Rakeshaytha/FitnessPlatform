@@ -634,6 +634,15 @@ public class FitnessPlatformDbContext : IdentityDbContext<ApplicationUser, Ident
         });
 
         // Workout Session Configuration
+        modelBuilder.Entity<DeletedManualWorkout>(entity =>
+        {
+            entity.ToTable("DeletedManualWorkouts");
+            entity.HasKey(workout => workout.EntryId);
+            entity.Property(workout => workout.EntryId).ValueGeneratedNever();
+            entity.HasOne<UserProfile>().WithMany().HasForeignKey(workout => workout.UserProfileId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<WorkoutSession>(entity =>
         {
             entity.ToTable("WorkoutSessions");

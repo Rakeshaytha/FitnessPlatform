@@ -1,0 +1,95 @@
+@using System.Net
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<button type="button" class="btn btn-outline-secondary" @onclick="SyncAsync" disabled="@busy">Sync offline workout changes</button>
+@if (Detail is { Session.Status: "Completed" })
+{
+    <button type="button" class="btn btn-outline-secondary" @onclick="CacheAsync" disabled="@busy">Save this workout for offline changes</button>
+}
+<p role="status">@status</p>
+
+@code {
+    [Parameter] public WorkoutSessionDetailResponse? Detail { get; set; }
+    private string? status;
+    private bool busy;
+
+    private Task CacheAsync() => RunAsync(async (storage, account) =>
+    {
+        if (Detail is not { } detail) return;
+        var saved = await storage.InvokeAsync<bool>("saveHistory", account, new
+        {
+            detail.Session.Id,
+            Name = detail.Session.WorkoutDayName,
+            detail.Session.RowVersion,
+            CanDelete = detail.Session is { WorkoutPlanId: null, HealthSource: null } &&
+                detail.Exercises.All(exercise => exercise.ImportedHealthSource is null),
+            Exercises = detail.Exercises.Where(exercise => exercise.ImportedHealthSource is null && exercise.Status == "Completed")
+                .Select(exercise => new
+                {
+                    exercise.Id,
+                    Name = exercise.ExerciseName,
+                    Sets = exercise.Sets.Where(set => set.Status == "Completed").Select(set => new
+                    {
+                        set.Id,
+                        Number = set.SetNumber,
+                        Duration = set.ActualDurationSeconds
+                    })
+                })
+        });
+        status = saved ? "Workout saved for offline changes." : "Save a plan on this trusted browser first.";
+    });
+
+    private Task SyncAsync() => RunAsync(async (storage, account) =>
+    {
+        var changes = await storage.InvokeAsync<OfflineWorkoutChange[]>("readHistoryChanges", account);
+        var synced = 0;
+        foreach (var change in changes)
+        {
+            try
+            {
+                if (change.IsDelete)
+                    await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, change.Path, new DeleteManualWorkoutRequest(change.RowVersion));
+                else
+                {
+                    try
+                    {
+                        await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Patch, change.Path,
+                            new CorrectCompletedSetDurationRequest(change.DurationSeconds!.Value, change.RowVersion));
+                    }
+                    catch (WorkoutApiException error) when (error.Status == HttpStatusCode.Conflict)
+                    {
+                        var current = await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Get, change.SessionPath);
+                        if (!change.AlreadyApplied(current)) throw;
+                    }
+                }
+                await storage.InvokeVoidAsync("acknowledgeHistory", account, change.SessionId);
+                synced++;
+            }
+            catch (WorkoutApiException error) when (error.Status is HttpStatusCode.Conflict or HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            { /* Preserve the queued change for review. */ }
+        }
+        status = changes.Length == 0 ? "No offline workout changes." :
+            $"Synced {synced} of {changes.Length} workout changes.";
+    });
+
+    private async Task RunAsync(Func<IJSObjectReference, string, Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            await using var storage = await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            await action(storage, profile.Id.ToString("D"));
+        }
+        catch (Exception error) when (error is JSException or HttpRequestException or WorkoutApiException or OperationCanceledException)
+        {
+            status = "Offline workout storage or sync is unavailable. Try again when connected.";
+        }
+        finally { busy = false; }
+    }
+}

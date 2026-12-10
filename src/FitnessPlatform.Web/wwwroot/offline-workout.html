@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Offline workout plans · RepPath</title>
+  <style>
+    :root { color-scheme: dark; font: 17px system-ui,sans-serif; background: #101725; color: #f3f7fc; }
+    main { max-width: 42rem; padding: 1.4rem; margin: auto; }
+    article { background: #192235; border: 1px solid #384760; border-radius: .75rem; padding: 0 1rem; margin: 1rem 0; }
+    button, a { color: #c7f339; padding: .6rem; font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Offline workout plans</h1>
+    <p id="status" role="status">Checking saved plans…</p>
+    <div id="plan"></div>
+    <section id="history" aria-label="Cached workout history"></section>
+    <section id="drafts" aria-label="Pending workout logs"></section>
+    <button id="remove" hidden>Remove saved plan</button>
+    <a href="/workout/plans?mode=saved">Try reconnecting</a>
+  </main>
+  <script type="module" src="/offline-workout.js"></script>
+</body>
+</html>

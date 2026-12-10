@@ -40,6 +40,7 @@
         }
         @if (active is { } plan)
         {
+            <OfflinePlanControls Plan="plan" />
             <section class="catalog-card member-panel catalog-selected member-plan-overview">
                 <div class="catalog-row">
                     <div>
@@ -101,7 +102,7 @@
         @if (trainingPlans.Count == 0) { <p>Choose a template or create a custom plan to get started.</p> }
         @foreach (var saved in trainingPlans)
         {
-            <article class="catalog-card member-panel catalog-row" @key="saved.AssignmentId">
+            <article class="catalog-card member-panel catalog-row" @key="(saved.AssignmentId, false)">
                 <div class="member-saved-plan">
                     @if (ExerciseMediaGuide.MediaUrl(saved.ThumbnailUrl) is { } thumbnail)
                     {
@@ -125,7 +126,7 @@
         @if (!assignments.Assignments.Any(item => item.Status != "Saved")) { <p>No previous assignments.</p> }
         @foreach (var assignment in assignments.Assignments.Where(item => item.Status != "Saved"))
         {
-            <article class="catalog-card member-panel member-plan-history" @key="assignment.Id">
+            <article class="catalog-card member-panel member-plan-history" @key="(assignment.Id, true)">
                 <h3>@assignment.WorkoutPlanName</h3>
                 <p class="catalog-meta">@assignment.Status · Version @assignment.VersionNumber · Starts @assignment.StartDate.ToString("d MMM yyyy")</p>
                 @if (assignment.EndDate is DateOnly end) { <p class="catalog-meta">Ends @end.ToString("d MMM yyyy")</p> }

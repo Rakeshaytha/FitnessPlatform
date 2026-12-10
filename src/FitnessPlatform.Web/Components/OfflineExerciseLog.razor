@@ -1,0 +1,112 @@
+@using System.Net
+@using FitnessPlatform.Contracts.Profiles
+@using FitnessPlatform.Contracts.WorkoutSessions
+@implements IAsyncDisposable
+@inject MemberWorkoutApi Api
+@inject IJSRuntime Js
+
+<details @ref="panel">
+    <summary>Offline logging on a trusted browser</summary>
+    <p>Enable while connected. Queued sets stay on this browser until you sync or remove them.</p>
+    <button type="button" class="btn btn-outline-secondary" @onclick="EnableAsync">Enable offline logging</button>
+    <button type="button" class="btn btn-outline-secondary" @onclick="SyncAsync" disabled="@busy">Sync queued logs</button>
+    <div data-offline-controls hidden>
+        <label>Reps <input data-reps type="number" min="1" max="1000" /></label>
+        <label>Weight (kg) <input data-weight type="number" min="0" max="2000" step=".001" /></label>
+        <label>Duration (seconds) <input data-duration type="number" min="1" max="86400" /></label>
+        <label>Distance (metres) <input data-distance type="number" min="0" max="500000" step=".01" /></label>
+        <button type="button" class="btn btn-primary" data-queue>Queue set</button>
+        <button type="button" class="btn btn-outline-secondary" data-clear>Remove local logs and disable</button>
+    </div>
+    <p data-local-status role="status"></p>
+    <p role="status">@status</p>
+</details>
+
+@code {
+    [Parameter] public Guid ExerciseId { get; set; }
+    [Parameter] public string Tracking { get; set; } = "";
+    private ElementReference panel;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<OfflineExerciseLog>? callback;
+    private bool busy;
+    private string? status;
+
+    private async Task EnableAsync()
+    {
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            var account = profile.Id.ToString("D");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            callback ??= DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("enable", panel, account, ExerciseId, Tracking, callback);
+            status = null;
+        }
+        catch (Exception error) when (error is JSException or WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            status = "Offline storage could not be enabled on this browser.";
+        }
+    }
+
+    [JSInvokable]
+    public Task SyncAfterReconnectAsync() => InvokeAsync(async () =>
+    {
+        await SyncAsync();
+        StateHasChanged();
+    });
+
+    private async Task SyncAsync()
+    {
+        if (busy) return;
+        busy = true;
+        var sent = 0;
+        var needsReview = 0;
+        try
+        {
+            var profile = await Api.SendAsync<UserProfileResponse>(HttpMethod.Get, "api/profiles/me");
+            if (profile is null) return;
+            var account = profile.Id.ToString("D");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./offline-exercise-log.js");
+            var entries = await module.InvokeAsync<LogExerciseRequest[]>("read", account);
+            foreach (var entry in entries.OrderBy(entry => entry.RecordedAt))
+            {
+                try
+                {
+                    var prepared = await module.InvokeAsync<LogExerciseRequest?>("beginUpload", account, entry.EntryId);
+                    if (prepared is null) continue;
+                    await Api.SendAsync<WorkoutSessionDetailResponse>(HttpMethod.Post, "api/member/workout-sessions/log-exercise", prepared);
+                    await module.InvokeVoidAsync("acknowledge", account, prepared.EntryId);
+                    sent++;
+                }
+                catch (WorkoutApiException error) when (error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+                {
+                    needsReview++;
+                }
+            }
+            status = needsReview > 0
+                ? $"Synced {sent}. {needsReview} still need review and remain on this browser."
+                : sent == 0 ? "No queued logs." : $"Synced {sent} exercise logs.";
+            await module.InvokeVoidAsync("clearStatus", panel);
+        }
+        catch (Exception error) when (error is JSException or WorkoutApiException or HttpRequestException or OperationCanceledException)
+        {
+            status = $"Synced {sent}. Remaining logs are kept on this browser for retry.";
+        }
+        finally { busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("detach", panel);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        finally { callback?.Dispose(); }
+    }
+}

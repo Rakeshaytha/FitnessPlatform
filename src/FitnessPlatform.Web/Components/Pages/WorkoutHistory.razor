@@ -44,6 +44,8 @@
             <button class="rep-ui-button" type="button" disabled="@busy" @onclick="() => ChangePageAsync(history?.PageNumber ?? 1)">Refresh</button>
         </div>
 
+        <OfflineHistoryControls Detail="selectedDetail" />
+
         @if (selected is { } summary)
         {
             <section class="history-card member-panel history-summary" aria-labelledby="summary-title">

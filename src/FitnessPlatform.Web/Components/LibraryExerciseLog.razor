@@ -5,6 +5,7 @@
 @inject IJSRuntime Js
 
 <div class="library-exercise-log">
+    <OfflineExerciseLog ExerciseId="ExerciseId" Tracking="@Mode.ToString()" @key="ExerciseId" />
     <ExerciseAnalyticsDisclosure ExerciseId="ExerciseId" @key="(ExerciseId, saved)" />
     @if (sets.Count == 0)
     {

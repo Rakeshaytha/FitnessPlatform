@@ -9,7 +9,7 @@ using FitnessPlatform.Contracts.WorkoutSessions;
 
 namespace FitnessPlatform.Mobile;
 
-internal sealed class MemberTrainingApi(string accessToken)
+internal sealed partial class MemberTrainingApi(string accessToken)
 {
     internal bool HasActivePlusMembership { get; set; }
 
@@ -26,6 +26,8 @@ internal sealed class MemberTrainingApi(string accessToken)
 
     public async Task SyncPendingWorkoutAsync()
     {
+        await SyncExerciseLogsAsync();
+        await SyncHistoryChangesAsync();
         WorkoutSessionDetailResponse? completed;
         try
         {
@@ -207,7 +209,21 @@ internal sealed class MemberTrainingApi(string accessToken)
         lastSettings = value;
     }
 
-    public Task<List<MemberTrainingPlan>> ListAsync() => GetAsync<List<MemberTrainingPlan>>($"{PlansPath}/training");
+    public async Task<List<MemberTrainingPlan>> ListAsync()
+    {
+        try
+        {
+            RequireWorkoutConnectivity();
+            var plans = await GetAsync<List<MemberTrainingPlan>>($"{PlansPath}/training");
+            await StorePlanSnapshotAsync("list", plans);
+            return plans;
+        }
+        catch (HttpRequestException error) when (error.StatusCode is null)
+        {
+            return await ReadPlanSnapshotAsync<List<MemberTrainingPlan>>("list") ?? throw new WorkoutRequestException(
+                "Open My Plans while connected to make them available offline.", HttpStatusCode.ServiceUnavailable);
+        }
+    }
 
     public Task<MemberWorkoutPlanDetailResponse> GetAsync(Guid assignmentId) =>
         GetAsync<MemberWorkoutPlanDetailResponse>($"{PlansPath}/training/{assignmentId}");
