@@ -34,10 +34,10 @@ public static class ExerciseLibraryEndpoints
 
         group.MapGet("/groups", async (ClaimsPrincipal principal, ExerciseCatalogLibraryService catalog, CancellationToken ct) =>
             Results.Ok(await catalog.GetGroupTilesAsync(GetUserId(principal), ct)))
-            .WithName("GetExerciseGroups").Produces<List<ExerciseGroupTile>>();
+            .AddEndpointFilter<ExerciseMarketCatalogFilter>().WithName("GetExerciseGroups").Produces<List<ExerciseGroupTile>>();
 
         group.MapGet("/filter-options", async (ExerciseCatalogLibraryService catalog, CancellationToken cancellationToken) =>
-            Results.Ok(await catalog.FilterOptionsAsync(cancellationToken)));
+            Results.Ok(await catalog.FilterOptionsAsync(cancellationToken))).AddEndpointFilter<ExerciseMarketCatalogFilter>();
 
         group.MapGet("/", async (
             string? search,
@@ -58,7 +58,7 @@ public static class ExerciseLibraryEndpoints
             ExerciseCatalogLibraryService catalog,
             CancellationToken cancellationToken) =>
             (await catalog.SearchAsync(search, muscleGroup, exerciseType, equipment, difficultyLevel, trainingLocation, favouritesOnly, favouritesFirst, GetUserId(principal), page, pageSize, cancellationToken, bodyPart, wearableOnly == true, supportingMuscle, includePageInfo == true)).ToHttpResult())
-        .WithName("GetExerciseLibrary");
+        .AddEndpointFilter<ExerciseMarketCatalogFilter>().WithName("GetExerciseLibrary");
 
         group.MapGet("/{id:guid}", async (
             Guid id,
@@ -66,7 +66,7 @@ public static class ExerciseLibraryEndpoints
             ExerciseCatalogLibraryService catalog,
             CancellationToken cancellationToken) =>
             (await catalog.GetAsync(id, GetUserId(principal), cancellationToken)).ToHttpResult())
-        .WithName("GetExerciseLibraryById");
+        .AddEndpointFilter<ExerciseMarketCatalogFilter>().WithName("GetExerciseLibraryById");
 
         return app;
     }

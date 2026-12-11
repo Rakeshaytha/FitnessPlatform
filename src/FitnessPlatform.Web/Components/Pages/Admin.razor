@@ -34,6 +34,7 @@
             <button disabled="@panelEditing" class="@TabClass("assignments")" aria-pressed="@(tab == "assignments")" @onclick='() => tab = "assignments"'>Member assignments</button>
             <button disabled="@panelEditing" class="@TabClass("scheduling")" aria-pressed="@(tab == "scheduling")" @onclick='() => tab = "scheduling"'>Workout scheduling</button>
             <button disabled="@panelEditing" class="@TabClass("support")" aria-pressed="@(tab == "support")" @onclick='() => tab = "support"'>Member support</button>
+            <button disabled="@panelEditing" class="@TabClass("publishing")" aria-pressed="@(tab == "publishing")" @onclick='() => tab = "publishing"'>Content publishing</button>
             <button class="btn btn-outline-secondary ms-auto" disabled="@(busy || panelEditing)" @onclick="SignOutAsync">Sign out of admin</button>
         </nav>
         @switch (tab)
@@ -69,6 +70,9 @@
                 break;
             case "scheduling":
                 <AdminWorkoutScheduling />
+                break;
+            case "publishing":
+                <AdminContentPublishing />
                 break;
             case "support":
                 <AdminSupport />

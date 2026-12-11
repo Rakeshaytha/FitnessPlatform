@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FitnessPlatform.Infrastructure.Persistence;
 
-public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemberTrainingPlanStore
+public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db, MarketPublishingStore publishing) : IMemberTrainingPlanStore
 {
     public async Task<AdminCatalogPage<MemberPlanOption>> SearchAsync(Guid profileId, MemberPlanSearch filter,
         int number, int size, CancellationToken ct)
@@ -17,7 +17,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
         var diet = preferences?.DietType.ToUpperInvariant();
         var cuisine = preferences?.PreferredCuisine.ToUpperInvariant();
         var hasPreferences = preferences is not null;
-        var plans = AvailablePlans(db, profileId).AsNoTracking();
+        var plans = AvailablePlans(profileId, await publishing.AllowsTemplatesAsync(profileId, ct)).AsNoTracking();
         if (filter.TemplatesOnly == true) plans = plans.Where(plan => plan.OwnerProfileId == null);
         if (filter.PersonalOnly == true) plans = plans.Where(plan => plan.OwnerProfileId == profileId);
         if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -98,7 +98,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
 
     public async Task<List<MemberPlanCategory>> GetCategoriesAsync(Guid profileId, CancellationToken ct)
     {
-        var published = AvailablePlans(db, profileId)
+        var published = AvailablePlans(profileId, await publishing.AllowsTemplatesAsync(profileId, ct))
             .AsNoTracking().Where(plan => plan.OwnerProfileId == null);
         var locations = await published.OrderBy(plan => plan.Id)
             .Select(plan => new { plan.TrainingLocation, plan.CoverPhoto }).ToListAsync(ct);
@@ -121,7 +121,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
 
     public async Task<List<WorkoutPlanDay>?> GetPreviewDaysAsync(Guid profileId, Guid planId, CancellationToken ct)
     {
-        var allowed = AvailablePlans(db, profileId).Where(plan => plan.Id == planId);
+        var allowed = AvailablePlans(profileId, await publishing.AllowsTemplatesAsync(profileId, ct)).Where(plan => plan.Id == planId);
         if (!await allowed.AnyAsync(ct)) return null;
 
         return await PlanDays().Where(day => allowed.Any(plan => plan.Id == day.WorkoutPlanId))
@@ -192,6 +192,7 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
     public async Task<List<PlanningTrainingTemplate>> RecommendTemplatesAsync(WorkoutPreference training, CancellationToken ct,
         IReadOnlyCollection<string>? equipment)
     {
+        if (!await publishing.AllowsTemplatesAsync(training.UserProfileId, ct)) return [];
         var plans = db.WorkoutPlans.AsNoTracking().Where(plan => plan.OwnerProfileId == null && plan.IsActive &&
             plan.IsLatestVersion && plan.ReviewStatus == "Approved" && plan.ExperienceLevel == training.ExperienceLevel &&
             (training.TrainingLocation == "Mixed" || plan.TrainingLocation == training.TrainingLocation));
@@ -211,8 +212,9 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
             .Take(6).Select(item => item.Template).ToList();
     }
 
-    public Task<bool> IsPlanAvailableAsync(Guid profileId, Guid planId, CancellationToken cancellationToken) =>
-        AvailablePlans(db, profileId).AnyAsync(plan => plan.Id == planId, cancellationToken);
+    public async Task<bool> IsPlanAvailableAsync(Guid profileId, Guid planId, CancellationToken cancellationToken) =>
+        await AvailablePlans(profileId, await publishing.AllowsTemplatesAsync(profileId, cancellationToken))
+            .AnyAsync(plan => plan.Id == planId, cancellationToken);
 
     public Task<bool> HasTrainingAssignmentAsync(Guid profileId, Guid planId, CancellationToken cancellationToken) =>
         TrainingAssignments(db, profileId).AnyAsync(item => item.WorkoutPlanId == planId, cancellationToken);
@@ -230,9 +232,9 @@ public sealed class MemberTrainingPlanStore(FitnessPlatformDbContext db) : IMemb
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static IQueryable<WorkoutPlan> AvailablePlans(FitnessPlatformDbContext db, Guid profileId) =>
+    private IQueryable<WorkoutPlan> AvailablePlans(Guid profileId, bool templatesPublished) =>
         db.WorkoutPlans.Where(plan => plan.IsActive && plan.IsLatestVersion &&
-            (plan.OwnerProfileId == profileId || (plan.OwnerProfileId == null && plan.ReviewStatus == "Approved")));
+            (plan.OwnerProfileId == profileId || (templatesPublished && plan.OwnerProfileId == null && plan.ReviewStatus == "Approved")));
 
     private static IQueryable<MemberWorkoutPlanAssignment> TrainingAssignments(FitnessPlatformDbContext db, Guid profileId) =>
         db.MemberWorkoutPlanAssignments.Where(item => item.UserProfileId == profileId &&

@@ -1,0 +1,95 @@
+@using FitnessPlatform.Contracts.Administration
+
+<section class="admin-card" aria-label="Content publishing">
+    <h2>Content publishing</h2>
+    <p>Control availability of approved catalogs in each market.</p>
+    <label>Market
+        <select class="form-select" @bind="market" @bind:after="LoadAsync" disabled="@busy">
+            <option value="AE">United Arab Emirates</option>
+            <option value="IN">India</option>
+        </select>
+    </label>
+    @if (state is not null)
+    {
+        <label class="d-block"><input type="checkbox" @bind="exercises" disabled="@busy" /> Exercise library</label>
+        <label class="d-block"><input type="checkbox" @bind="templates" disabled="@busy" /> Workout templates</label>
+        <label class="d-block"><input type="checkbox" @bind="nutrition" disabled="@busy" /> Nutrition catalog</label>
+        @if (state.UpdatedAtUtc is { } updated) { <p>Last changed @updated.UtcDateTime.ToString("u")</p> }
+        <button class="btn btn-primary" type="button" @onclick="SaveAsync" disabled="@busy">Save publishing settings</button>
+    }
+    @if (history.Length > 0)
+    {
+        <h3>Recent changes</h3>
+        <ul>
+            @foreach (var change in history)
+            {
+                <li>
+                    @change.After.UpdatedAtUtc?.UtcDateTime.ToString("u") · Admin @change.OfficerId
+                    <br />Exercises @Availability(change.Before.Exercises) → @Availability(change.After.Exercises),
+                    workout templates @Availability(change.Before.WorkoutTemplates) → @Availability(change.After.WorkoutTemplates),
+                    nutrition @Availability(change.Before.Nutrition) → @Availability(change.After.Nutrition)
+                </li>
+            }
+        </ul>
+    }
+    <button class="btn btn-outline-secondary" type="button" @onclick="LoadAsync" disabled="@busy">Reload</button>
+    @if (feedback is not null) { <p role="status">@feedback</p> }
+</section>
+
+@code {
+    [Inject(Key = "admin")] private MemberWorkoutApi Api { get; set; } = default!;
+    private string market = "AE";
+    private string Path => $"api/admin/content-publishing/{market}";
+    private MarketPublishingState? state;
+    private MarketPublishingAudit[] history = [];
+    private bool exercises, templates, nutrition, busy;
+    private string? feedback;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        state = null;
+        history = [];
+        Apply(await Api.SendAsync<MarketPublishingState>(HttpMethod.Get, Path));
+        await LoadHistoryAsync();
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (state?.Market != market) return;
+        Apply(await Api.SendAsync<MarketPublishingState>(HttpMethod.Put, Path,
+            new UpdateMarketPublishing(exercises, templates, nutrition)));
+        if (state is not null) feedback = "Publishing settings saved.";
+        await LoadHistoryAsync();
+    });
+
+    private async Task LoadHistoryAsync() =>
+        history = await Api.SendAsync<MarketPublishingAudit[]>(HttpMethod.Get, Path + "/history") ?? [];
+
+    private static string Availability(bool enabled) => enabled ? "published" : "paused";
+
+    private void Apply(MarketPublishingState? saved)
+    {
+        state = saved;
+        if (saved is null)
+        {
+            feedback = "RepPath did not return the publishing settings.";
+            return;
+        }
+        exercises = saved.Exercises;
+        templates = saved.WorkoutTemplates;
+        nutrition = saved.Nutrition;
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        feedback = null;
+        try { await action(); }
+        catch (Exception error) when (error is WorkoutApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        { feedback = error is WorkoutApiException response ? response.Message : "Could not load or save publishing settings."; }
+        finally { busy = false; }
+    }
+}
