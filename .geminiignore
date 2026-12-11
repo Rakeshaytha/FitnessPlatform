@@ -1,0 +1,20 @@
+# .NET Build outputs and caches
+bin/
+obj/
+.vs/
+TestResults/
+
+# User-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# NuGet packages
+packages/
+*.nupkg
+
+# Environment & temporary files
+.env
+.DS_Store
+Thumbs.db
