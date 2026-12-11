@@ -4,11 +4,11 @@
     <h2>Workout scheduling</h2>
     @if (loaded)
     {
-        <label><input type="checkbox" @bind="enabled" /> Enable workout schedules and rescheduling</label>
-        <fieldset disabled="@(!enabled || busy)">
+        <label class="d-block mb-3"><input class="form-check-input me-2" type="checkbox" @bind="enabled" /> Enable workout schedules and rescheduling</label>
+        <fieldset class="mb-3" disabled="@(!enabled || busy)">
             <legend class="h5">Scheduling options available to members</legend>
-            <label><input type="checkbox" @bind="suggested" /> Suggest training weekdays</label>
-            <label><input type="checkbox" @bind="manual" /> Let members pick weekdays</label>
+            <label class="d-block mb-2"><input class="form-check-input me-2" type="checkbox" @bind="suggested" /> Suggest training weekdays</label>
+            <label class="d-block mb-2"><input class="form-check-input me-2" type="checkbox" @bind="manual" /> Let members pick weekdays</label>
         </fieldset>
         <button type="button" class="btn btn-primary" disabled="@(busy || (enabled && !suggested && !manual))" @onclick="SaveAsync">Save scheduling settings</button>
     }

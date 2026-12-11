@@ -9,12 +9,15 @@ main {
 }
 
 .sidebar {
-    background-image: linear-gradient(165deg, var(--rep-navy), #58342d);
+    background:
+        radial-gradient(circle at 18% 0%, rgb(198 244 50 / .09), transparent 42%),
+        linear-gradient(180deg, #121722 0%, #0b0d10 100%);
+    border-right: 1px solid #222938;
 }
 
 .top-row {
-    background-color: #f7f7f7;
-    border-bottom: 1px solid #d6d5d5;
+    background-color: var(--rep-panel);
+    border-bottom: 1px solid #222938;
     justify-content: flex-end;
     height: 3.5rem;
     display: flex;

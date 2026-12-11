@@ -13,11 +13,16 @@
             <button type="button" class="btn btn-outline-danger" disabled="@CannotSubmit" @onclick='() => DecideAsync("reject")'>Reject</button>
         }
     </div>
+    @if (!string.IsNullOrWhiteSpace(Error))
+    {
+        <p class="alert alert-danger mt-2 mb-0" role="alert">@Error</p>
+    }
 </section>
 
 @code {
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool ApprovalOnly { get; set; }
+    [Parameter] public string? Error { get; set; }
     [Parameter, EditorRequired] public EventCallback<(string Action, string Comment)> OnDecision { get; set; }
 
     private string comment = "";

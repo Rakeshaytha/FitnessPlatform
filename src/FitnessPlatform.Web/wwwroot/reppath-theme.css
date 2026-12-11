@@ -59,6 +59,19 @@ a, .btn-link {
     --bs-btn-active-border-color: var(--rep-primary-hover);
 }
 
+.btn-outline-secondary {
+    --bs-btn-color: #cbd5e1;
+    --bs-btn-border-color: #4b5563;
+    --bs-btn-hover-color: var(--rep-ink);
+    --bs-btn-hover-bg: var(--rep-tint);
+    --bs-btn-hover-border-color: #94a3b8;
+    --bs-btn-active-color: var(--rep-ink);
+    --bs-btn-active-bg: var(--rep-tint);
+    --bs-btn-active-border-color: #94a3b8;
+    --bs-btn-disabled-color: #64748b;
+    --bs-btn-disabled-border-color: #334155;
+}
+
 .member-panel.member-panel {
     border-color: var(--rep-line);
 }
@@ -163,13 +176,15 @@ a, .btn-link {
 :root {
     --rep-radius: 1.25rem;
     --rep-control-radius: .8rem;
-    --rep-shadow: 0 8px 24px rgb(0 0 0 / .22);
-    --rep-banner: linear-gradient(125deg, var(--rep-panel), var(--rep-tint));
+    --rep-shadow: 0 10px 28px rgb(0 0 0 / .28);
+    --rep-banner: radial-gradient(circle at 100% 0%, rgb(198 244 50 / .09), transparent 45%), linear-gradient(125deg, #141923, #1b2231);
 }
 
 .rep-page-content :is(.member-page-title, .admin-heading > h1) {
-    padding: clamp(1.1rem, 3vw, 2rem);
+    padding: clamp(1.1rem, 2.6vw, 1.75rem);
     margin-bottom: 1rem;
+    border: 1px solid #283346;
+    border-inline-start: .3rem solid var(--rep-primary);
     border-radius: var(--rep-radius);
     background: var(--rep-banner);
     color: var(--rep-ink);
@@ -269,7 +284,7 @@ a, .btn-link {
 
     border-radius: 999px;
     background-color: var(--rep-primary);
-    color: white;
+    color: var(--rep-on-primary);
     font-size: .8rem;
     font-weight: 700;
 }
@@ -386,3 +401,130 @@ a, .btn-link {
 .set-ready-popup { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; pointer-events: none; }
 .set-ready-popup .set-ready-banner { display: grid; gap: .65rem; width: min(100%, 24rem); padding: 1rem; background: #151921; box-shadow: 0 1rem 3rem #0009; pointer-events: auto; }
 .set-ready-popup .set-ready-banner > span { color: #f8fafc; font-weight: 400; }
+
+/* Android WorkoutActionStyles & KineticLogPage shared exercise card controls */
+.rep-action-progress.btn {
+    background-color: #202a1a;
+    color: #d9f78d;
+    border: 1px solid #465a2d;
+    font-size: .82rem;
+    font-weight: 700;
+    padding: .38rem .75rem;
+    border-radius: .7rem;
+}
+.rep-action-progress.btn:hover {
+    background-color: #2a3822;
+    color: #ecfccb;
+    border-color: #658040;
+}
+
+.rep-action-substitute.btn {
+    background-color: #132831;
+    color: #8adee9;
+    border: 1px solid #306271;
+    font-size: .85rem;
+    font-weight: 700;
+    padding: .48rem .85rem;
+    border-radius: .75rem;
+}
+.rep-action-substitute.btn:hover {
+    background-color: #1a3743;
+    color: #bae6fd;
+    border-color: #468a9e;
+}
+
+.rep-action-skip.btn {
+    background-color: #282133;
+    color: #e7c6fb;
+    border: 1px solid #503c5c;
+    font-size: .85rem;
+    font-weight: 700;
+    padding: .48rem .85rem;
+    border-radius: .75rem;
+}
+.rep-action-skip.btn:hover {
+    background-color: #352b44;
+    color: #f3e8ff;
+    border-color: #6f5480;
+}
+
+.rep-icon-pill.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .36rem .7rem;
+    border-radius: .7rem;
+    background: #1f2430;
+    border: 1px solid #303848;
+    color: #f8fafc;
+    font-size: .82rem;
+    font-weight: 650;
+}
+.rep-icon-pill.btn:hover,
+.rep-icon-pill.btn[aria-expanded="true"] {
+    border-color: #c6f432;
+    color: #c6f432;
+    background: #1a2218;
+}
+
+.rep-previous-set {
+    margin: 0;
+    color: #38bdf8;
+    font-size: .86rem;
+    font-weight: 600;
+}
+.rep-previous-set.is-muted {
+    color: #a3aec0;
+}
+
+.rep-saved-set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+    min-height: 2.9rem;
+    padding: .45rem .8rem;
+    border-radius: .75rem;
+    background: #1f2430;
+    border: 1px solid #303848;
+    color: #f8fafc;
+    font-size: .9rem;
+}
+
+.rep-saved-set-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.rep-active-set-panel {
+    display: grid;
+    gap: .75rem;
+    padding: .95rem;
+    border-radius: .9rem;
+    background: #0f131a;
+    border: 1px solid #283244;
+}
+
+.rep-active-set-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.rep-active-set-head strong {
+    font-size: 1rem;
+    color: #f8fafc;
+}
+
+.rep-exercise-clock-strip .workout-rest-countdown {
+    background: #1f2430;
+    border: 1px solid #303848;
+    border-radius: .8rem;
+    padding: .55rem .85rem;
+}

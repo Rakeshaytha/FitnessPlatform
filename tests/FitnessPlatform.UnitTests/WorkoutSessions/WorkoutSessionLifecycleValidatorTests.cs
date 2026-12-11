@@ -201,6 +201,25 @@ public sealed class WorkoutSessionLifecycleValidatorTests
 
     [Theory]
     [MemberData(nameof(ExerciseStatusCases))]
+    public void CanReopenExercise_ReturnsExpectedResult(
+        string sessionStatus,
+        string exerciseStatus)
+    {
+        var expected =
+            sessionStatus == WorkoutSessionStatuses.InProgress
+            && exerciseStatus ==
+                WorkoutSessionExerciseStatuses.Completed;
+
+        Assert.Equal(
+            expected,
+            WorkoutSessionLifecycleValidator
+                .CanReopenExercise(
+                    sessionStatus,
+                    exerciseStatus));
+    }
+
+    [Theory]
+    [MemberData(nameof(ExerciseStatusCases))]
     public void CanSkipExercise_ReturnsExpectedResult(
         string sessionStatus,
         string exerciseStatus)

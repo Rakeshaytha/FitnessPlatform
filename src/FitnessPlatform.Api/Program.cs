@@ -143,6 +143,11 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+builder.Services.ConfigureHttpClientDefaults(http =>
+    http.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        SslOptions = { EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12 }
+    }));
 builder.Services.AddHttpClient("GooglePlaces", client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
     options.TokenLifespan = TimeSpan.FromMinutes(30));

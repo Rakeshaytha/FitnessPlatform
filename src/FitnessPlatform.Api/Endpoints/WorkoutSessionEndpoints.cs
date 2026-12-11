@@ -305,6 +305,19 @@ public static partial class WorkoutSessionEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
 
+        memberGroup.MapPost(
+            "/{sessionId:guid}/exercises/{exerciseId:guid}/reopen",
+            ReopenWorkoutSessionExerciseAsync)
+            .WithName("ReopenWorkoutSessionExercise")
+            .AddEndpointFilter<SerializableTransactionFilter>()
+            .Produces<WorkoutSessionDetailResponse>(
+                StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
         memberGroup.MapPatch("/{sessionId:guid}/exercises/{exerciseId:guid}/sets/{setId:guid}/duration",
             async (Guid sessionId, Guid exerciseId, Guid setId, CorrectCompletedSetDurationRequest request,
                 HttpContext httpContext, WorkoutSessionChanges changes, CancellationToken cancellationToken) =>
@@ -459,6 +472,15 @@ public static partial class WorkoutSessionEndpoints
         WorkoutSessionChanges changes,
         CancellationToken cancellationToken) =>
         (await changes.CompleteWorkoutSessionExerciseAsync(sessionId, exerciseId, request, GetAuthenticatedUserId(httpContext), cancellationToken)).ToHttpResult();
+
+    private static async Task<IResult> ReopenWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        WorkoutSessionConcurrencyRequest request,
+        HttpContext httpContext,
+        WorkoutSessionChanges changes,
+        CancellationToken cancellationToken) =>
+        (await changes.ReopenWorkoutSessionExerciseAsync(sessionId, exerciseId, request, GetAuthenticatedUserId(httpContext), cancellationToken)).ToHttpResult();
 
     private static async Task<IResult> SkipWorkoutSessionExerciseAsync(
         Guid sessionId,

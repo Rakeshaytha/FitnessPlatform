@@ -180,11 +180,11 @@
         </div>
         @if (!EditorOpen && IsLatest && current is { IsActive: true, ReviewStatus: "In Review" })
         {
-            <ReviewDecision @key="current.Id" Disabled="@Busy" OnDecision="DecideReviewAsync" />
+            <ReviewDecision @key='("review", current.Id)' Disabled="@Busy" Error="@Error" OnDecision="DecideReviewAsync" />
         }
         @if (!EditorOpen && (current.ReviewStatus != "Disabled" || current.IsActive))
         {
-            <AdminEmergencyDisablePanel @key="current.Id" Endpoint="@($"api/admin/workout-plans/{current.Id}/emergency-disable")" TargetName="@current.Name" Disabled="@Busy" OnDisabled="() => OpenAsync(current.Id)" />
+            <AdminEmergencyDisablePanel @key='("disable", current.Id)' Endpoint="@($"api/admin/workout-plans/{current.Id}/emergency-disable")" TargetName="@current.Name" Disabled="@Busy" OnDisabled="() => OpenAsync(current.Id)" />
         }
         <details class="plan-versions">
             <summary>Version history</summary>

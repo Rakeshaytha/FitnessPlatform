@@ -7,6 +7,6 @@
 .profile-fields label { font-weight: 600; margin-bottom: .25rem; }
 .profile-actions { display: flex; flex-wrap: wrap; gap: .65rem; grid-column: 1 / -1; }
 .profile-details { margin: 1rem 0 0; }
-.profile-details div { background: #fbf1e9; border-radius: .65rem; padding: .85rem; }
+.profile-details div { background: var(--rep-tint); border: 1px solid var(--rep-line); border-radius: .65rem; padding: .85rem; }
 .profile-details dd { font-weight: 700; margin: .25rem 0 0; }
 .profile-status:empty { margin: 0; }

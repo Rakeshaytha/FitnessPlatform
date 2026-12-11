@@ -12,7 +12,7 @@
                 <span role="status">@Confirmation</span>
                 @if (OnUndo.HasDelegate)
                 {
-                    <button type="button" class="btn btn-outline-secondary" @onclick="OnUndo">Undo</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="UndoAsync">Undo</button>
                 }
             </div>
         }
@@ -20,8 +20,8 @@
             <div><span>Rest</span><strong>@Settings.FormatTimer(Remaining)</strong></div>
         </div>
         <div class="set-timer-actions">
-            <button type="button" class="btn btn-outline-secondary" @onclick="OnExtend">+15 sec</button>
-            <button type="button" class="btn btn-outline-secondary" @onclick="Skip">Skip</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="ExtendAsync">+15 sec</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="SkipAsync">Skip</button>
         </div>
     </section>
 }
@@ -36,7 +36,7 @@ else
                     <span>@Confirmation</span>
                 }
                 <strong role="status">@ReadyLabel</strong>
-                <button type="button" class="btn btn-primary" @onclick="() => readyDismissed = true">Dismiss</button>
+                <button type="button" class="btn btn-primary" @onclick="DismissReady">Dismiss</button>
             </div>
         </div>
     }
@@ -51,7 +51,7 @@ else
                 </button>
                 @if (Timing.HasStarted && !Timing.IsExercisePaused)
                 {
-                    <button type="button" class="btn btn-outline-secondary" @onclick="Timing.Reset">Reset timer</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ResetSetTimer">Reset timer</button>
                 }
                 @if (OnUseTime is not null)
                 {
@@ -76,13 +76,13 @@ else
     [Parameter] public EventCallback OnSkip { get; set; }
     [Parameter] public Action<int>? OnUseTime { get; set; }
     [Parameter] public EventCallback DurationChanged { get; set; }
+    [Parameter] public bool RestOnly { get; set; }
 
     private readonly CancellationTokenSource disposed = new();
     private bool ticking, ready, readyDismissed;
     private DateTimeOffset? lastDeadline;
     private int Remaining => RestUntil is { } deadline
         ? Math.Max(0, (int)Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds)) : 0;
-    [Parameter] public bool RestOnly { get; set; }
     private bool ShowSet => !RestOnly && (Settings.ShowsTimer(WorkoutTimerLevels.Set) || Settings.ShowsTimer(WorkoutTimerLevels.Rep));
     private string RingStyle => FormattableString.Invariant($"--rest-progress: {Math.Clamp(100d * Remaining / Math.Max(1, RestSeconds), 0, 100)}%");
     private string TimerText => Timing.IsExercisePaused ? "Exercise paused"
@@ -100,15 +100,33 @@ else
                 ready = Remaining == 0;
                 readyDismissed = false;
             }
+            else
+            {
+                ready = false;
+                readyDismissed = true;
+            }
         }
         StartRefresh();
     }
 
-    private async Task Skip()
+    private Task UndoAsync() => OnUndo.InvokeAsync();
+
+    private async Task ExtendAsync()
     {
-        ready = true;
-        readyDismissed = false;
+        await OnExtend.InvokeAsync();
+        StartRefresh();
+    }
+
+    private async Task SkipAsync()
+    {
+        ready = false;
+        readyDismissed = true;
         await OnSkip.InvokeAsync();
+    }
+
+    private void DismissReady()
+    {
+        readyDismissed = true;
     }
 
     private void Toggle()
@@ -116,6 +134,11 @@ else
         ready = false;
         Timing.Toggle();
         StartRefresh();
+    }
+
+    private void ResetSetTimer()
+    {
+        Timing.Reset();
     }
 
     private async Task UseTime()
@@ -129,7 +152,7 @@ else
 
     private void StartRefresh()
     {
-        if (!ticking && (Remaining > 0 || (ShowSet && Timing.IsRunning)))
+        if (!ticking && !disposed.IsCancellationRequested && (Remaining > 0 || (ShowSet && Timing.IsRunning)))
             _ = RefreshAsync(disposed.Token);
     }
 
@@ -144,15 +167,24 @@ else
                 if (RestUntil is not null && Remaining == 0 && !ready && !Timing.HasStarted)
                 {
                     ready = true;
-                    StateHasChanged();
+                    await InvokeAsync(StateHasChanged);
                     await WorkoutHaptics.PulseAsync(Js, restFinished: true);
                 }
-                StateHasChanged();
-                if (Remaining == 0 && !Timing.IsRunning) return;
+                else
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
+
+                if (Remaining == 0 && !(ShowSet && Timing.IsRunning))
+                    return;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { ticking = false; }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            ticking = false;
+        }
     }
 
     public void Dispose()

@@ -1,8 +1,151 @@
-<section class="shared-exercise-card" aria-label="@Name">
-    @ChildContent
-</section>
+@using System.Globalization
+@using FitnessPlatform.Contracts.WorkoutSessions
+
+<article class="rep-exercise-card @(Active ? "is-active" : "")"
+         data-day-status="@DayStatus"
+         aria-label="@Name">
+    <header class="rep-exercise-card-head">
+        @if (!string.IsNullOrWhiteSpace(ThumbnailUrl))
+        {
+            <img class="rep-exercise-thumb" src="@ThumbnailUrl" alt="@($"{Name} demonstration")"
+                 width="88" height="72" loading="lazy" referrerpolicy="no-referrer" />
+        }
+        else if (ShowThumbnailPlaceholder)
+        {
+            <div class="rep-exercise-thumb rep-exercise-thumb-empty" aria-hidden="true">
+                <span>🏋</span>
+            </div>
+        }
+        else if (Position is int pos)
+        {
+            <span class="rep-exercise-pos @(Active ? "is-active" : "")" aria-label="@($"Exercise {pos}")">
+                @pos.ToString("00", CultureInfo.InvariantCulture)
+            </span>
+        }
+
+        <div class="rep-exercise-titles">
+            @if (!string.IsNullOrWhiteSpace(Category))
+            {
+                <span class="rep-exercise-category">@Category</span>
+            }
+            <h3 class="rep-exercise-name">@Name</h3>
+            @if (!string.IsNullOrWhiteSpace(Subtitle))
+            {
+                <p class="rep-exercise-subtitle">@Subtitle</p>
+            }
+        </div>
+
+        @if (HeaderActions is not null || CanFlipProgress)
+        {
+            <div class="rep-exercise-head-actions">
+                @HeaderActions
+                @if (CanFlipProgress && !showingProgress)
+                {
+                    <button type="button" class="btn rep-action-progress"
+                            aria-label="@($"View progress for {Name}")"
+                            @onclick="() => showingProgress = true">
+                        <span aria-hidden="true">↗</span> Progress
+                    </button>
+                }
+            </div>
+        }
+    </header>
+
+    @if (!showingProgress && (HasStatusChip || TargetSets.HasValue || LoggedSets.HasValue || WearableSync || MetaBadges is not null))
+    {
+        <div class="rep-exercise-chips">
+            @if (HasStatusChip)
+            {
+                <span class="rep-exercise-status-chip" data-tone="@(StatusTone ?? DayStatus)">@StatusChip</span>
+            }
+            @if (LoggedSets is int logged)
+            {
+                var target = TargetSets.GetValueOrDefault();
+                var ratio = target > 0 ? Math.Clamp((double)logged / target, 0d, 1d) : (logged > 0 ? 1d : 0d);
+                var dashOffset = (37.7d * (1d - ratio)).ToString("0.##", CultureInfo.InvariantCulture);
+                <span class="rep-set-progress-pill" aria-label="@(target > 0 ? $"{logged} of {target} sets logged" : $"{logged} sets logged")">
+                    <span>@(target > 0 ? $"{logged}/{target} sets logged" : $"{logged} {(logged == 1 ? "set" : "sets")} logged")</span>
+                    <svg class="rep-set-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                        <circle cx="9" cy="9" r="6" fill="none" stroke="#303848" stroke-width="2.2" />
+                        @if (ratio > 0)
+                        {
+                            <circle cx="9" cy="9" r="6" fill="none" stroke="#C6F432" stroke-width="2.2"
+                                    stroke-linecap="round"
+                                    stroke-dasharray="37.7"
+                                    stroke-dashoffset="@dashOffset"
+                                    transform="rotate(-90 9 9)" />
+                        }
+                    </svg>
+                </span>
+            }
+            @if (WearableSync)
+            {
+                <span class="rep-wearable-badge m-0">Wearable sync</span>
+            }
+            @MetaBadges
+        </div>
+    }
+
+    @if (showingProgress && CanFlipProgress)
+    {
+        <div class="rep-exercise-backface">
+            <div class="rep-exercise-backface-bar">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showingProgress = false">
+                    ← Back to exercise
+                </button>
+                <span class="rep-exercise-backface-label">Progress &amp; Recent Sessions</span>
+            </div>
+            @if (ProgressSummary is not null)
+            {
+                <div class="rep-exercise-today-sets">
+                    @ProgressSummary
+                </div>
+            }
+            <WorkoutExerciseTrends @key="ExerciseId" FixedExerciseId="ExerciseId" AssignmentId="AssignmentId" IncludeCompleted="true" />
+        </div>
+    }
+    else if (ChildContent is not null)
+    {
+        <div class="rep-exercise-body">
+            @ChildContent
+        </div>
+    }
+</article>
 
 @code {
     [Parameter, EditorRequired] public string Name { get; set; } = "";
-    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public int? Position { get; set; }
+    [Parameter] public string? Category { get; set; }
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? ThumbnailUrl { get; set; }
+    [Parameter] public bool ShowThumbnailPlaceholder { get; set; }
+    [Parameter] public bool Active { get; set; }
+    [Parameter] public string? DayStatus { get; set; }
+    [Parameter] public string? StatusChip { get; set; }
+    [Parameter] public string? StatusTone { get; set; }
+    [Parameter] public int? LoggedSets { get; set; }
+    [Parameter] public int? TargetSets { get; set; }
+    [Parameter] public bool WearableSync { get; set; }
+    [Parameter] public Guid ExerciseId { get; set; }
+    [Parameter] public Guid? AssignmentId { get; set; }
+    [Parameter] public bool ShowProgressToggle { get; set; }
+    [Parameter] public RenderFragment? HeaderActions { get; set; }
+    [Parameter] public RenderFragment? MetaBadges { get; set; }
+    [Parameter] public RenderFragment? ProgressSummary { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool showingProgress;
+    private Guid lastExerciseId;
+
+    private bool HasStatusChip => !string.IsNullOrWhiteSpace(StatusChip);
+    private bool CanFlipProgress => ShowProgressToggle && ExerciseId != Guid.Empty;
+
+    protected override void OnParametersSet()
+    {
+        if (lastExerciseId != ExerciseId)
+        {
+            lastExerciseId = ExerciseId;
+            showingProgress = false;
+        }
+    }
 }

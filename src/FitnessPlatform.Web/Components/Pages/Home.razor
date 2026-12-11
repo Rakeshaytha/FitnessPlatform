@@ -1,6 +1,355 @@
 @page "/"
-@inject NavigationManager Navigation
+@rendermode InteractiveServer
+@inject MemberWorkoutApi Api
+
+<PageTitle>RepPath | Workout Plans, Exercise Tracking &amp; Personal Milestones</PageTitle>
+
+<section class="kinetic-home" aria-label="RepPath overview">
+    <!-- Top Bar -->
+    <header class="kinetic-topbar">
+        <div class="kinetic-brand-group">
+            <span class="kinetic-mark" aria-hidden="true">↗</span>
+            <span class="kinetic-brand-title">RepPath</span>
+            <span class="kinetic-market-pill">Web &amp; Mobile Sync</span>
+        </div>
+
+        <nav class="kinetic-anchor-links" aria-label="Overview sections">
+            <a href="#how-it-works">Workout Plans</a>
+            <a href="#how-it-works">Exercise Tracking</a>
+            <a href="#milestones-showcase">Progress &amp; PRs</a>
+            <a href="#future-roadmap">Future Roadmap</a>
+        </nav>
+
+        <div class="kinetic-auth-actions">
+            @if (signedIn)
+            {
+                <a class="btn btn-primary" href="workout">Open My Workout →</a>
+            }
+            else
+            {
+                <a class="btn btn-outline-secondary" href="workout">Member sign in</a>
+                <a class="btn btn-primary" href="register">Start free account</a>
+            }
+        </div>
+    </header>
+
+    <!-- Hero Grid -->
+    <div class="kinetic-hero">
+        <div class="kinetic-hero-copy">
+            <p class="kinetic-eyebrow">
+                <span class="kinetic-dot" aria-hidden="true"></span>
+                Structured Plans · 400+ Guided Exercises · Offline &amp; Wearable Ready
+            </p>
+            <h1>
+                Build your plan. Track every rep.<br />
+                <span class="kinetic-volt">Hit new personal milestones.</span>
+            </h1>
+            <p class="kinetic-lead">
+                Follow goal-built workout plans or craft your own split, log sets in one tap against your previous best,
+                stay on pace with live rest-ring timers, and watch your strength curves and personal records climb week after week.
+            </p>
+
+            <div class="kinetic-cta-row">
+                @if (signedIn)
+                {
+                    <a class="btn btn-primary kinetic-cta-main" href="workout">Continue Today’s Workout →</a>
+                    <a class="btn btn-outline-primary kinetic-cta-sub" href="workout/plans">Explore Workout Plans</a>
+                }
+                else
+                {
+                    <a class="btn btn-primary kinetic-cta-main" href="register">Start Tracking Free →</a>
+                    <a class="btn btn-outline-primary kinetic-cta-sub" href="exercises">Browse Exercise Library</a>
+                }
+            </div>
+
+            <div class="kinetic-kpi-grid" aria-label="Platform highlights">
+                <div class="kinetic-kpi-card">
+                    <strong class="kinetic-volt">400+</strong>
+                    <span>Exercises with primary &amp; supporting muscle-impact guides</span>
+                </div>
+                <div class="kinetic-kpi-card">
+                    <strong class="kinetic-cyan">Smart Sets</strong>
+                    <span>Weight × Reps, timed holds, bodyweight &amp; previous-set benchmarks</span>
+                </div>
+                <div class="kinetic-kpi-card">
+                    <strong class="kinetic-mint">Live PRs</strong>
+                    <span>Automatic personal records, weekly volume trends &amp; streaks</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Interactive 2-Tab Live Preview (Tracker vs Milestones) -->
+        <aside class="kinetic-preview-card" aria-label="Interactive workout tracker and milestone preview">
+            <div class="kinetic-preview-tabs" role="tablist" aria-label="Preview mode">
+                <button type="button" role="tab" class="@PreviewTabClass("tracker")"
+                        aria-selected="@(previewTab == "tracker")" @onclick='() => previewTab = "tracker"'>
+                    1. Live Set Tracker
+                </button>
+                <button type="button" role="tab" class="@PreviewTabClass("progress")"
+                        aria-selected="@(previewTab == "progress")" @onclick='() => previewTab = "progress"'>
+                    2. Progress &amp; Milestones
+                </button>
+            </div>
+
+            @if (previewTab == "tracker")
+            {
+                <div class="kinetic-preview-header">
+                    <div>
+                        <span class="kinetic-preview-kicker">4-Day Upper / Lower Split · Day 1</span>
+                        <h2>Incline Dumbbell Press</h2>
+                        <p>Last session best: <strong>22.5 kg × 10</strong> · Primary: Chest · Supporting: Triceps, Front Delts</p>
+                    </div>
+                    <span class="rep-wearable-badge">Offline ready</span>
+                </div>
+
+                <div class="kinetic-set-list">
+                    @for (var i = 0; i < 3; i++)
+                    {
+                        var index = i;
+                        var done = completedSets[index];
+                        <button type="button" class="kinetic-set-row @(done ? "is-done" : "")"
+                                aria-pressed="@done" @onclick="() => ToggleSet(index)">
+                            <span class="kinetic-set-index">@(index + 1)</span>
+                            <span class="kinetic-set-detail">
+                                <strong>25 kg × 10 reps</strong>
+                                <small>+2.5 kg over last week · 60s rest</small>
+                            </span>
+                            <span class="kinetic-set-status">@(done ? "✓ Logged" : "Tap to log")</span>
+                        </button>
+                    }
+                </div>
+
+                <div class="kinetic-rest-bar">
+                    <div class="kinetic-rest-info">
+                        <div class="kinetic-rest-ring" aria-label="Rest countdown">
+                            0:@restSeconds.ToString("D2")
+                        </div>
+                        <div>
+                            <strong>Rest Countdown Ring</strong>
+                            <small>@CompletedCount of 3 sets completed (@(CompletedCount * 250) kg volume)</small>
+                        </div>
+                    </div>
+                    <div class="kinetic-rest-controls">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => AdjustRest(-15)">-15s</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => AdjustRest(15)">+15s</button>
+                    </div>
+                </div>
+
+                <div class="kinetic-milestone-callout @(AllSetsLogged ? "is-unlocked" : "")">
+                    @if (AllSetsLogged)
+                    {
+                        <span class="kinetic-pr-badge">★ NEW PR MILESTONE</span>
+                        <strong>25 kg × 10 Unlocked! (+2.5 kg Personal Record saved to your timeline)</strong>
+                    }
+                    else
+                    {
+                        <span class="kinetic-pr-pending">Milestone Tracker</span>
+                        <span>Tap the remaining set above to unlock a new Personal Record milestone.</span>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="kinetic-preview-header">
+                    <div>
+                        <span class="kinetic-preview-kicker">6-Week Strength &amp; Volume Progression</span>
+                        <h2>Incline Press &amp; Weekly Tonnage</h2>
+                        <p>Every logged set automatically updates your strength curve and PR history</p>
+                    </div>
+                    <span class="kinetic-safe-pill">+18.4% Volume</span>
+                </div>
+
+                <div class="kinetic-chart-box" aria-label="6-week progression chart">
+                    @foreach (var point in ProgressionPoints)
+                    {
+                        <div class="kinetic-chart-col">
+                            <span class="kinetic-chart-val">@point.Label</span>
+                            <div class="kinetic-chart-track">
+                                <div class="kinetic-chart-bar @(point.IsCurrent ? "is-peak" : "")" style="height: @(point.HeightPercent)%;"></div>
+                            </div>
+                            <span class="kinetic-chart-week">@point.Week</span>
+                        </div>
+                    }
+                </div>
+
+                <div class="kinetic-milestones-mini">
+                    <div class="kinetic-milestone-chip">
+                        <span class="kinetic-volt">★ Heaviest Set PR</span>
+                        <strong>25 kg × 10 reps</strong>
+                        <small>Up from 17.5 kg in Week 1</small>
+                    </div>
+                    <div class="kinetic-milestone-chip">
+                        <span class="kinetic-cyan">🔥 Active Streak</span>
+                        <strong>4 Weeks Consistent</strong>
+                        <small>16 scheduled workouts completed</small>
+                    </div>
+                </div>
+            }
+        </aside>
+    </div>
+
+    <!-- 4-Pillar Core Training Journey -->
+    <section id="how-it-works" class="kinetic-section" aria-labelledby="how-heading">
+        <div class="kinetic-section-head">
+            <span class="kinetic-section-kicker kinetic-volt">Core Training Experience</span>
+            <h2 id="how-heading">Everything you need from first warm-up set to new personal best</h2>
+        </div>
+
+        <div class="kinetic-bento kinetic-bento-four">
+            <article class="kinetic-bento-card">
+                <span class="kinetic-bento-num kinetic-volt">01 · Workout Plans</span>
+                <h3>Goal-Built Splits &amp; Flexible Scheduling</h3>
+                <p>
+                    Pick structured multi-week plans for Gym, Home, or Outdoor training—or build a custom day-by-day split
+                    and reschedule training weekdays whenever life shifts.
+                </p>
+                <a class="kinetic-bento-link" href="@(signedIn ? "workout/plans" : "workout")">Explore workout plans →</a>
+            </article>
+
+            <article class="kinetic-bento-card">
+                <span class="kinetic-bento-num kinetic-cyan">02 · 400+ Exercise Library</span>
+                <h3>Visual Form Cues &amp; Muscle-Impact Maps</h3>
+                <p>
+                    Filter exercises by primary or supporting muscle, equipment, and difficulty. Inspect clear step-by-step
+                    instructions, save favourites, or log freestanding sets on the spot.
+                </p>
+                <a class="kinetic-bento-link" href="exercises">Open exercise library →</a>
+            </article>
+
+            <article class="kinetic-bento-card">
+                <span class="kinetic-bento-num kinetic-mint">03 · Effortless Set Tracking</span>
+                <h3>Previous-Set Benchmarks &amp; Rest Rings</h3>
+                <p>
+                    Never guess what you lifted last week. See your previous best inline, log weight, reps, or timed sets
+                    with +/- steppers, and keep logging offline in basement gyms.
+                </p>
+                <a class="kinetic-bento-link" href="workout">Start logging workouts →</a>
+            </article>
+
+            <article id="milestones-showcase" class="kinetic-bento-card">
+                <span class="kinetic-bento-num kinetic-volt">04 · Progress &amp; Personal Milestones</span>
+                <h3>PR Timelines, Volume Trends &amp; Streaks</h3>
+                <p>
+                    Track weekly tonnage, per-exercise strength trends, completed workout history, and celebrate every
+                    heaviest-weight, volume, and endurance milestone automatically.
+                </p>
+                <a class="kinetic-bento-link" href="@(signedIn ? "workout/analytics" : "workout")">View progress analytics →</a>
+            </article>
+        </div>
+    </section>
+
+    <!-- Milestone Highlights Strip -->
+    <section class="kinetic-milestone-strip" aria-label="Personal milestone tracking examples">
+        <div class="kinetic-strip-intro">
+            <span class="kinetic-section-kicker kinetic-cyan">Milestone Engine</span>
+            <h2>Every rep builds your personal record book</h2>
+            <p>RepPath automatically detects and records breakthroughs as you train—no manual spreadsheet math required.</p>
+        </div>
+        <div class="kinetic-strip-badges">
+            <div class="kinetic-badge-card">
+                <span class="kinetic-badge-icon kinetic-volt">🏆</span>
+                <div>
+                    <strong>Strength &amp; Set PRs</strong>
+                    <small>Heaviest weight, top set volume, and estimated strength progression per lift</small>
+                </div>
+            </div>
+            <div class="kinetic-badge-card">
+                <span class="kinetic-badge-icon kinetic-cyan">📈</span>
+                <div>
+                    <strong>Weekly &amp; Monthly Tonnage</strong>
+                    <small>Compare total volume lifted and muscle-group balance across training blocks</small>
+                </div>
+            </div>
+            <div class="kinetic-badge-card">
+                <span class="kinetic-badge-icon kinetic-mint">⚡</span>
+                <div>
+                    <strong>Consistency Streaks</strong>
+                    <small>Stay accountable with weekly adherence tracking and workout recap highlights</small>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Future Roadmap Section -->
+    <section id="future-roadmap" class="kinetic-roadmap" aria-labelledby="roadmap-heading">
+        <div class="kinetic-roadmap-head">
+            <div>
+                <span class="kinetic-roadmap-pill">Future Roadmap · Coming Next</span>
+                <h2 id="roadmap-heading">Expanding RepPath with Human Coaching &amp; Nutrition</h2>
+                <p>
+                    While today’s platform is laser-focused on giving you the best workout planning, exercise tracking,
+                    and milestone analytics, here is what is coming next on the RepPath roadmap:
+                </p>
+            </div>
+        </div>
+
+        <div class="kinetic-roadmap-grid">
+            <article class="kinetic-roadmap-card">
+                <div class="kinetic-roadmap-top">
+                    <span class="kinetic-roadmap-tag">Planned Phase · Coaching</span>
+                    <span class="kinetic-roadmap-status">In Roadmap</span>
+                </div>
+                <h3>1-on-1 Certified Personal Trainers</h3>
+                <p>
+                    Connect directly with verified strength and conditioning coaches who can review your workout history,
+                    tailor custom progression blocks around your PR milestones, and adjust your weekly split as you advance.
+                </p>
+            </article>
+
+            <article class="kinetic-roadmap-card">
+                <div class="kinetic-roadmap-top">
+                    <span class="kinetic-roadmap-tag">Planned Phase · Fueling</span>
+                    <span class="kinetic-roadmap-status">In Roadmap</span>
+                </div>
+                <h3>Clinical Nutritionists &amp; Guided Meal Plans</h3>
+                <p>
+                    Pair your training volume with credential-verified sports nutritionists, calorie-aligned regional meal
+                    templates, and allergen-conscious nutrition guidance built around your recovery goals.
+                </p>
+            </article>
+        </div>
+    </section>
+</section>
 
 @code {
-    protected override void OnInitialized() => Navigation.NavigateTo("workout", replace: true);
+    private string previewTab = "tracker";
+    private bool signedIn;
+    private int restSeconds = 45;
+    private readonly bool[] completedSets = [true, true, false];
+
+    private int CompletedCount => completedSets.Count(x => x);
+    private bool AllSetsLogged => CompletedCount == completedSets.Length;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            signedIn = await Api.RestoreAsync();
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            // Anonymous visitors can browse the overview page without session storage errors.
+        }
+    }
+
+    private void ToggleSet(int index) => completedSets[index] = !completedSets[index];
+
+    private void AdjustRest(int delta) => restSeconds = Math.Clamp(restSeconds + delta, 15, 120);
+
+    private string PreviewTabClass(string tab) =>
+        previewTab == tab ? "kinetic-tab-btn is-active" : "kinetic-tab-btn";
+
+    private sealed record ChartPoint(string Week, string Label, int HeightPercent, bool IsCurrent = false);
+
+    private static readonly ChartPoint[] ProgressionPoints =
+    [
+        new("W1", "17.5kg", 42),
+        new("W2", "20kg", 55),
+        new("W3", "20kg", 62),
+        new("W4", "22.5kg", 76),
+        new("W5", "22.5kg", 84),
+        new("W6", "25kg PR", 100, IsCurrent: true)
+    ];
 }

@@ -9,7 +9,7 @@
         var action = clock.IsPaused ? "Resume" : "Pause";
         <div class="exercise-clock">
             <div><span>@Label</span><strong>@DisplayTime</strong></div>
-            <button type="button" class="btn btn-outline-secondary" aria-label="@($"{action} exercise timer")" disabled="@Disabled" @onclick="Toggle">
+            <button type="button" class="btn btn-outline-secondary" aria-label="@($"{action} exercise timer")" disabled="@Disabled" @onclick="ToggleAsync">
                 <span aria-hidden="true">@(clock.IsPaused ? "▶" : "Ⅱ")</span> @action
             </button>
         </div>
@@ -20,7 +20,7 @@
     }
     @if (ExerciseClock is null && StartedAtUtc is null)
     {
-        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="Toggle">
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Disabled" @onclick="ToggleAsync">
             @(stopwatch.IsRunning ? "Pause" : stopwatch.Elapsed == TimeSpan.Zero ? "Start" : "Resume")
         </button>
         @if (stopwatch.Elapsed > TimeSpan.Zero)
@@ -47,8 +47,8 @@
     [Parameter] public EventCallback<int> UseTime { get; set; }
 
     private readonly Stopwatch stopwatch = new();
-    private readonly CancellationTokenSource disposed = new();
-    private bool ticking;
+    private CancellationTokenSource? tickCts;
+    private bool isDisposed;
     private bool IsRunning => ExerciseClock is { } clock
         ? !clock.IsPaused && !EndedAtUtc.HasValue
         : StartedAtUtc.HasValue ? !EndedAtUtc.HasValue : stopwatch.IsRunning;
@@ -63,53 +63,91 @@
     protected override void OnParametersSet()
     {
         if (Disabled) stopwatch.Stop();
-        StartTicks();
+        SyncTicks();
     }
 
-    private async Task Toggle()
+    private async Task ToggleAsync()
     {
         if (ExerciseClock is { } clock)
         {
             clock.Toggle(DateTime.UtcNow);
             await OnExerciseToggle.InvokeAsync();
         }
-        else if (stopwatch.IsRunning) stopwatch.Stop();
-        else stopwatch.Start();
-        StartTicks();
+        else if (stopwatch.IsRunning)
+        {
+            stopwatch.Stop();
+        }
+        else
+        {
+            stopwatch.Start();
+        }
+        SyncTicks();
     }
 
-    private void Reset() => stopwatch.Reset();
+    private void Reset()
+    {
+        stopwatch.Reset();
+        SyncTicks();
+    }
 
     private Task ApplyAsync()
     {
         stopwatch.Stop();
+        SyncTicks();
         return UseTime.InvokeAsync(ElapsedSeconds);
     }
 
-    private void StartTicks()
+    private void SyncTicks()
     {
-        if (IsRunning && !ticking)
+        if (isDisposed || !IsRunning)
         {
-            ticking = true;
-            _ = TickAsync(disposed.Token);
+            StopTicks();
+            return;
+        }
+
+        if (tickCts is null)
+        {
+            var cts = new CancellationTokenSource();
+            tickCts = cts;
+            _ = TickAsync(cts);
         }
     }
 
-    private async Task TickAsync(CancellationToken cancellationToken)
+    private void StopTicks()
     {
+        if (tickCts is not { } cts) return;
+        tickCts = null;
+        cts.Cancel();
+        cts.Dispose();
+    }
+
+    private async Task TickAsync(CancellationTokenSource cts)
+    {
+        var token = cts.Token;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(ShowTenths ? 100 : 1000));
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken) && IsRunning)
-                StateHasChanged();
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (!IsRunning) break;
+                await InvokeAsync(StateHasChanged);
+            }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        finally { ticking = false; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            if (ReferenceEquals(tickCts, cts))
+            {
+                tickCts = null;
+                cts.Dispose();
+            }
+        }
     }
 
     public void Dispose()
     {
-        disposed.Cancel();
-        disposed.Dispose();
+        isDisposed = true;
+        StopTicks();
     }
 }

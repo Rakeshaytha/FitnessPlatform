@@ -13,12 +13,12 @@
 .setup .setup-checklist { background: var(--rep-tint); border-left: .25rem solid var(--rep-primary); }
 .setup-checklist h3 { font-size: 1.15rem; font-weight: 700; }
 .setup-checklist-items { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); list-style: none; padding: 0; margin: 0; }
-.setup-checklist-items li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; background: white; border: 1px solid var(--rep-line); border-radius: .55rem; padding: .6rem .75rem; }
+.setup-checklist-items li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; background: var(--rep-panel); border: 1px solid var(--rep-line); border-radius: .55rem; padding: .6rem .75rem; }
 .setup-card[id] { scroll-margin-top: 1rem; }
 
 .setup-group-choice { color: var(--rep-primary); background: transparent; border: 0; padding: .3rem .45rem; border-radius: .35rem; font-weight: 650; text-align: start; }
 .setup-group-choice:hover { background: var(--rep-tint); }
-.setup-group-choice[aria-pressed="true"] { background: var(--rep-primary); color: white; }
+.setup-group-choice[aria-pressed="true"] { background: var(--rep-primary); color: var(--rep-on-primary); }
 
 .setup-progress { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; }
 .setup-progress-pie {
@@ -26,7 +26,7 @@
     aspect-ratio: 1;
     border-radius: 50%;
     border: 1px solid var(--rep-line);
-    background: conic-gradient(var(--rep-primary) var(--completion), #efd9cc 0);
+    background: conic-gradient(var(--rep-primary) var(--completion), var(--rep-line) 0);
 }
 .setup-progress figcaption strong { display: block; color: var(--rep-ink); font-size: 1.25rem; }
 .setup-progress figcaption span { color: var(--rep-muted); }

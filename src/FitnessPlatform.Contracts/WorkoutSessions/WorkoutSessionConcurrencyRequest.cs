@@ -10,5 +10,7 @@ public sealed class WorkoutSessionConcurrencyRequest
 
     public bool FinishUnfinishedExercises { get; set; }
 
+    public bool SkipPendingSets { get; set; }
+
     public string RowVersion { get; set; } = string.Empty;
 }

@@ -3,24 +3,35 @@
 <section class="admin-card" aria-label="Content publishing">
     <h2>Content publishing</h2>
     <p>Control availability of approved catalogs in each market.</p>
-    <label>Market
-        <select class="form-select" @bind="market" @bind:after="LoadAsync" disabled="@busy">
-            <option value="AE">United Arab Emirates</option>
-            <option value="IN">India</option>
-        </select>
-    </label>
+    <div class="admin-fields mb-3">
+        <label>Market
+            <select class="form-select" @bind="market" @bind:after="LoadAsync" disabled="@busy">
+                <option value="AE">United Arab Emirates</option>
+                <option value="IN">India</option>
+            </select>
+        </label>
+    </div>
     @if (state is not null)
     {
-        <label class="d-block"><input type="checkbox" @bind="exercises" disabled="@busy" /> Exercise library</label>
-        <label class="d-block"><input type="checkbox" @bind="templates" disabled="@busy" /> Workout templates</label>
-        <label class="d-block"><input type="checkbox" @bind="nutrition" disabled="@busy" /> Nutrition catalog</label>
-        @if (state.UpdatedAtUtc is { } updated) { <p>Last changed @updated.UtcDateTime.ToString("u")</p> }
-        <button class="btn btn-primary" type="button" @onclick="SaveAsync" disabled="@busy">Save publishing settings</button>
+        <label class="d-block mb-2"><input class="form-check-input me-2" type="checkbox" @bind="exercises" disabled="@busy" /> Exercise library</label>
+        <label class="d-block mb-2"><input class="form-check-input me-2" type="checkbox" @bind="templates" disabled="@busy" /> Workout templates</label>
+        <label class="d-block mb-3"><input class="form-check-input me-2" type="checkbox" @bind="nutrition" disabled="@busy" /> Nutrition catalog</label>
+        @if (state.UpdatedAtUtc is { } updated) { <p class="admin-meta">Last changed @updated.UtcDateTime.ToString("u")</p> }
+        <div class="admin-actions mb-3">
+            <button class="btn btn-primary" type="button" @onclick="SaveAsync" disabled="@busy">Save publishing settings</button>
+            <button class="btn btn-outline-secondary" type="button" @onclick="LoadAsync" disabled="@busy">Reload</button>
+        </div>
+    }
+    else
+    {
+        <div class="admin-actions mb-3">
+            <button class="btn btn-outline-secondary" type="button" @onclick="LoadAsync" disabled="@busy">Reload</button>
+        </div>
     }
     @if (history.Length > 0)
     {
         <h3>Recent changes</h3>
-        <ul>
+        <ul class="admin-list">
             @foreach (var change in history)
             {
                 <li>
@@ -32,8 +43,7 @@
             }
         </ul>
     }
-    <button class="btn btn-outline-secondary" type="button" @onclick="LoadAsync" disabled="@busy">Reload</button>
-    @if (feedback is not null) { <p role="status">@feedback</p> }
+    @if (feedback is not null) { <p class="mt-2 mb-0" role="status">@feedback</p> }
 </section>
 
 @code {

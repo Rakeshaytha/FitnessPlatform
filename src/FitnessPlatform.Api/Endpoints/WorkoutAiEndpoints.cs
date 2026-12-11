@@ -88,7 +88,7 @@ internal static class WorkoutAiEndpoints
             systemInstruction = new { parts = new[] { new { text =
                 "If a first-set target is supplied, explain in one short sentence why it is supported by the logged reps. " +
                 "Otherwise summarize the rep pattern in one short sentence without suggesting a target. " +
-                "Use only the supplied facts. Do not add numbers, targets, exercise names or health advice." } } },
+                "Use only the supplied facts. Do not add numbers, digits (0-9), targets, exercise names or health advice." } } },
             contents = new[] { new { parts = new[] { new { text =
                 JsonSerializer.Serialize(new { loggedReps = recap.Reps, suggestedReps = recap.NextReps }) } } } },
             generationConfig = new { maxOutputTokens = 192, thinkingConfig = new { thinkingLevel = "MINIMAL" } }

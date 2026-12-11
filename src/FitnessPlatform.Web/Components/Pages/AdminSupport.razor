@@ -3,7 +3,7 @@
 <section aria-label="Member support">
     <h2>Member support</h2>
     @if (feedback is not null) { <p role="status">@feedback</p> }
-    <div class="catalog-actions mb-2">
+    <div class="admin-actions align-items-end mb-3">
         <label>Priority filter
             <select class="form-select" @bind="priorityFilter" @bind:after="() => LoadAsync(1)">
                 <option value="">All priorities</option>
@@ -23,14 +23,18 @@
             @if (!string.IsNullOrWhiteSpace(request.Reply)) { <p>@request.Reply</p> }
             @if (selected?.Reference == request.Reference)
             {
-                <label>Status
-                    <select class="form-select" @bind="status">
-                        <option>Open</option><option>In review</option><option>Resolved</option>
-                    </select>
-                </label>
-                <label>Reply <textarea class="form-control" maxlength="2000" @bind="reply" @bind:event="oninput"></textarea></label>
-                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="SaveAsync">Save update</button>
-                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => selected = null">Cancel</button>
+                <div class="admin-fields mt-3">
+                    <label>Status
+                        <select class="form-select" @bind="status">
+                            <option>Open</option><option>In review</option><option>Resolved</option>
+                        </select>
+                    </label>
+                    <label class="wide">Reply <textarea class="form-control" rows="3" maxlength="2000" @bind="reply" @bind:event="oninput"></textarea></label>
+                    <div class="admin-actions wide">
+                        <button type="button" class="btn btn-primary" disabled="@busy" @onclick="SaveAsync">Save update</button>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => selected = null">Cancel</button>
+                    </div>
+                </div>
             }
             else
             {
@@ -39,8 +43,10 @@
         </section>
     }
     @if (requests.Length == 0 && !busy) { <p>No requests on this page.</p> }
-    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => LoadAsync(page - 1)">Previous page</button>
-    <button type="button" class="btn btn-outline-secondary" disabled="@(busy || requests.Length < 50)" @onclick="() => LoadAsync(page + 1)">Next page</button>
+    <div class="admin-actions mt-3">
+        <button type="button" class="btn btn-outline-secondary" disabled="@(busy || page == 1)" @onclick="() => LoadAsync(page - 1)">Previous page</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@(busy || requests.Length < 50)" @onclick="() => LoadAsync(page + 1)">Next page</button>
+    </div>
 </section>
 
 @code {

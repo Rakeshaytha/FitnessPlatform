@@ -9,26 +9,26 @@
 .nutrition-layout > * { min-width: 0; }
 .nutrition-layout h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: .85rem; }
 .nutrition-search { background: var(--rep-canvas); }
-.nutrition-profile { background: #f1f8f5; }
+.nutrition-profile { background: var(--rep-tint); }
 .nutrition-intake, .nutrition-filters { display: grid; gap: .7rem; }
 .nutrition-intake { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.nutrition-intake > div { background: #fff; border: 1px solid #deebe4; padding: .55rem; border-radius: .55rem; }
+.nutrition-intake > div { background: var(--rep-panel); border: 1px solid var(--rep-line); padding: .55rem; border-radius: .55rem; }
 .nutrition-intake > div:last-child { grid-column: 1 / -1; }
-.nutrition-intake dt { font-size: .85rem; color: #35594a; }
+.nutrition-intake dt { font-size: .85rem; color: var(--rep-muted); }
 .nutrition-intake dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .nutrition-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .nutrition-filters label { font-weight: 600; }
 .nutrition-results { margin-top: 1rem; }
 .nutrition-result {
-    background: #fff; border: 1px solid var(--rep-line); border-radius: .8rem;
+    background: var(--rep-panel); border: 1px solid var(--rep-line); border-radius: .8rem;
     padding: 1rem; margin-top: .75rem;
 }
 .nutrition-result h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: .25rem; overflow-wrap: anywhere; }
 .nutrition-card-header { display: flex; flex-wrap: wrap; gap: .55rem 1rem; justify-content: space-between; align-items: start; }
 .nutrition-card-header p { margin: 0; }
-.nutrition-calories { background: #e7f4ec; color: #20543b; padding: .3rem .65rem; border-radius: .45rem; font-weight: 700; }
+.nutrition-calories { background: var(--rep-success-surface); color: var(--rep-success-text); padding: .3rem .65rem; border-radius: .45rem; font-weight: 700; }
 .nutrition-card-actions { display: flex; justify-content: flex-end; margin-top: .75rem; }
-.nutrition-review-note { background: #fff8e7; border: 1px solid #ebd49e; color: #694b18; padding: .8rem; border-radius: .65rem; }
+.nutrition-review-note { background: var(--rep-warning-surface); border: 1px solid #665126; color: var(--rep-warning-text); padding: .8rem; border-radius: .65rem; }
 .nutrition-review-note p { margin: .3rem 0 0; }
 .nutrition-review-note button { margin-top: .55rem; }
 @container (min-width: 54rem) {

@@ -49,6 +49,14 @@ public static class WorkoutSessionLifecycleValidator
             && exerciseStatus == WorkoutSessionExerciseStatuses.InProgress;
     }
 
+    public static bool CanReopenExercise(
+        string sessionStatus,
+        string exerciseStatus)
+    {
+        return sessionStatus == WorkoutSessionStatuses.InProgress
+            && exerciseStatus == WorkoutSessionExerciseStatuses.Completed;
+    }
+
     public static bool CanSkipExercise(
         string sessionStatus,
         string exerciseStatus)

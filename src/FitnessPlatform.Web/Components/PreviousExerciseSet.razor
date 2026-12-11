@@ -4,11 +4,11 @@
 
 @if (reference is not null)
 {
-    <p class="catalog-meta"><strong>Last workout</strong> · @Settings.DescribeSet(reference) · @reference.Date.ToString("d MMM yyyy")</p>
+    <p class="rep-previous-set"><strong>Last workout</strong> · @Settings.DescribeSet(reference) · @reference.Date.ToString("d MMM yyyy")</p>
 }
 else if (message is not null)
 {
-    <p class="catalog-meta">@message</p>
+    <p class="rep-previous-set is-muted">@message</p>
 }
 
 @code {

@@ -176,63 +176,44 @@
                         <h2 class="rep-list-heading">@CategoryLabel(group.Key)</h2>
                         @foreach (var exercise in group)
                         {
-                        <article class="member-panel exercise-library-card" @key="exercise.Id">
-                            <header class="exercise-library-card-header">
-                                @if (ExerciseMediaGuide.MediaUrl(exercise.ImageUrl) is { } thumbnail)
-                                {
-                                    <img class="exercise-library-thumbnail" src="@thumbnail" alt="@($"{exercise.Name} demonstration")"
-                                         width="96" height="72" loading="lazy" referrerpolicy="no-referrer" />
-                                }
-                                else
-                                {
-                                    <div class="exercise-library-thumbnail exercise-library-thumbnail-empty">No image</div>
-                                }
-                                <div class="exercise-library-card-title">
-                                    <span class="exercise-library-category">@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "Other exercises" : exercise.MuscleGroup)</span>
-                                    <h2>@exercise.Name</h2>
-                                    @if (exercise.WearableActivity is not null)
-                                    {
-                                        <span class="rep-wearable-badge">Wearable sync</span>
-                                    }
-                                    <p class="catalog-meta">@exercise.Equipment · @exercise.DifficultyLevel · @exercise.TrainingLocation</p>
-                                </div>
-                                <button class="btn exercise-library-favourite @(exercise.IsFavourite ? "btn-primary" : "btn-outline-primary")"
+                        var thumb = ExerciseMediaGuide.MediaUrl(exercise.ImageUrl);
+                        <ExerciseCard @key="exercise.Id"
+                                      Name="@exercise.Name"
+                                      Category="@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "Other exercises" : exercise.MuscleGroup)"
+                                      Subtitle="@($"{exercise.Equipment} · {exercise.DifficultyLevel} · {exercise.TrainingLocation}")"
+                                      ThumbnailUrl="@thumb"
+                                      ShowThumbnailPlaceholder="@(thumb is null)"
+                                      WearableSync="@(exercise.WearableActivity is not null)"
+                                      ExerciseId="@exercise.Id"
+                                      ShowProgressToggle="true">
+                            <HeaderActions>
+                                <button class="btn @(exercise.IsFavourite ? "btn-primary" : "rep-icon-pill")"
                                         type="button" disabled="@busy" aria-pressed="@exercise.IsFavourite"
                                         aria-label="@($"Favourite {exercise.Name}")"
-                                        title="@(exercise.IsFavourite ? "Remove from favourites" : "Add to favourites")" @onclick="() => ToggleFavouriteAsync(exercise)">
+                                        title="@(exercise.IsFavourite ? "Remove from favourites" : "Add to favourites")"
+                                        @onclick="() => ToggleFavouriteAsync(exercise)">
                                     <span aria-hidden="true">@(exercise.IsFavourite ? "★" : "☆")</span>
                                 </button>
-                            </header>
-                            <div class="exercise-library-actions">
-                                <LibraryExerciseLog @key="exercise.Id" Guide="exercise" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" />
-                                <button type="button" class="btn btn-outline-primary" aria-expanded="@openProgress.Contains(exercise.Id)"
-                                        @onclick="() => ToggleProgress(exercise.Id)">
-                                    <span aria-hidden="true">↗</span> Exercise progress
-                                </button>
-                            </div>
-                            @if (openProgress.Contains(exercise.Id))
-                            {
-                                <section class="exercise-content-card exercise-content-progress" aria-label="Exercise progress">
-                                    <h3>Exercise progress</h3>
-                                    <WorkoutExerciseTrends @key="exercise.Id" FixedExerciseId="exercise.Id" />
-                                </section>
-                            }
-                            @if (exercise.ExerciseType is not null)
-                            {
-                                <p class="catalog-meta">@exercise.ExerciseType @if (exercise.ExerciseSubcategory is not null) { <span>· @exercise.ExerciseSubcategory</span> }</p>
-                            }
-                            @if (!string.IsNullOrWhiteSpace(exercise.Description))
-                            {
-                                <section class="exercise-content-card exercise-content-overview">
-                                    <h3>Description</h3>
-                                    <p>@exercise.Description</p>
-                                </section>
-                            }
-                            <details class="exercise-content-card exercise-content-guide">
-                                <summary>Form guide and muscles</summary>
-                                <ExerciseGuideTabs Exercise="exercise" ShowName="false" />
-                            </details>
-                        </article>
+                            </HeaderActions>
+                            <ChildContent>
+                                @if (exercise.ExerciseType is not null)
+                                {
+                                    <p class="catalog-meta mb-0">@exercise.ExerciseType @if (exercise.ExerciseSubcategory is not null) { <span>· @exercise.ExerciseSubcategory</span> }</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(exercise.Description))
+                                {
+                                    <section class="exercise-content-card exercise-content-overview mt-0">
+                                        <h3>Description</h3>
+                                        <p>@exercise.Description</p>
+                                    </section>
+                                }
+                                <details class="exercise-content-card exercise-content-guide mt-0">
+                                    <summary>Form guide and muscles</summary>
+                                    <ExerciseGuideTabs Exercise="exercise" ShowName="false" />
+                                </details>
+                                <LibraryExerciseLog @key="exercise.Id" Guide="exercise" ExerciseId="exercise.Id" ExerciseName="@exercise.Name" ExerciseType="@exercise.ExerciseType" Equipment="@exercise.Equipment" TrackingMode="@exercise.TrackingMode" OpenOnLoad="@(exercise.Id == newExercise)" HideAnalyticsToggle="true" />
+                            </ChildContent>
+                        </ExerciseCard>
                         }
                     }
                 </div>

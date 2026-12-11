@@ -25,9 +25,9 @@
 }
 .history-summary h2 { color: var(--rep-primary); }
 .history-summary-name { font-weight: 650; margin: .35rem 0 .15rem; }
-.history-summary .history-stats div { background: #fff; border: 1px solid var(--rep-line); }
+.history-summary .history-stats div { background: var(--rep-panel); border: 1px solid var(--rep-line); }
 .history-exercises { margin: 1.25rem 0; }
-.history-exercise { background: #fff; border: 1px solid var(--rep-line); border-radius: .65rem; margin-bottom: .5rem; padding: .65rem .85rem; }
+.history-exercise { background: var(--rep-panel); border: 1px solid var(--rep-line); border-radius: .65rem; margin-bottom: .5rem; padding: .65rem .85rem; }
 .history-exercise summary { color: var(--rep-primary); cursor: pointer; }
 .history-exercise summary span { color: var(--rep-muted); display: inline-block; margin-inline-start: .5rem; }
 .history-exercise p { margin: .65rem 0 0; }

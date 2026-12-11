@@ -10,10 +10,10 @@
     inset-inline: 0;
     max-height: 16rem;
     overflow-y: auto;
-    background: white;
+    background: var(--rep-panel);
     border: 1px solid var(--rep-line);
     border-radius: .5rem;
-    box-shadow: 0 .35rem 1rem #18263822;
+    box-shadow: 0 .35rem 1rem #0008;
 }
 
 .catalog-picker:not(:focus-within) .catalog-picker-results {

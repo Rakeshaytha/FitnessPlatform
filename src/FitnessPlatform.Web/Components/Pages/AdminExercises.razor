@@ -98,10 +98,10 @@
         <p>@item.Description</p>
         @if (item.IsActive && item.ReviewStatus == "In Review")
         {
-            <ReviewDecision @key="item.Id" Disabled="@Busy" OnDecision="decision => DecideReviewAsync(item.Id, decision)" />
+            <ReviewDecision @key='("review", item.Id)' Disabled="@Busy" Error="@Error" OnDecision="decision => DecideReviewAsync(item.Id, decision)" />
         }
         <h4>Visual guide</h4>
-        <ExerciseMediaGuide @key="item.Id" Exercise="item" />
+        <ExerciseMediaGuide @key='("media", item.Id)' Exercise="item" />
         <ExerciseMuscleImpact Exercise="item" />
         <h4>Instructions</h4>
         <section class="admin-card admin-instruction-panel"><ExerciseInstructionContent Value="@item.Instructions" /></section>
@@ -118,7 +118,7 @@
         </div>
         @if (item.ReviewStatus != "Disabled" || item.IsActive)
         {
-            <AdminEmergencyDisablePanel @key="item.Id" Endpoint="@($"{Route}/{item.Id}/emergency-disable")" TargetName="@item.Name" Disabled="@Busy" OnDisabled="() => OpenAsync(item.Id)" />
+            <AdminEmergencyDisablePanel @key='("disable", item.Id)' Endpoint="@($"{Route}/{item.Id}/emergency-disable")" TargetName="@item.Name" Disabled="@Busy" OnDisabled="() => OpenAsync(item.Id)" />
         }
         }
         else
@@ -151,7 +151,7 @@
         </div>
         @if (CanBulk("In Review", ignoreBusy: true))
         {
-            <ReviewDecision ApprovalOnly="true" Disabled="@Busy" OnDecision='decision => BulkAsync("approve", decision.Comment)' />
+            <ReviewDecision ApprovalOnly="true" Disabled="@Busy" Error="@Error" OnDecision='decision => BulkAsync("approve", decision.Comment)' />
         }
         @if (page.Items.Count == 0) { <p>@(PendingOnly ? "No exercises are pending approval." : "No exercises match this search.")</p> }
         else

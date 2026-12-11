@@ -27,7 +27,8 @@
     border-radius: 999px;
     cursor: pointer;
     padding: .37rem .8rem;
-    background: #fff;
+    background: var(--rep-panel);
+    color: var(--rep-ink);
 }
 
 .exercise-finder-filters .catalog-grid {
@@ -98,9 +99,9 @@
 }
 
 .exercise-content-progress {
-    background: #e6f4ef;
-    border-color: #b7ddd1;
-    color: #164f45;
+    background: var(--rep-success-surface);
+    border-color: #28543e;
+    color: var(--rep-ink);
 }
 
 .exercise-library-favourite[aria-pressed="true"] {
@@ -110,8 +111,8 @@
 }
 
 .exercise-content-overview { background: var(--rep-canvas); }
-.exercise-content-training { background: #eff7f4; }
-.exercise-content-guide { background: #f5f2fa; }
+.exercise-content-training { background: var(--rep-tint); }
+.exercise-content-guide { background: var(--rep-violet-surface); }
 .exercise-content-instructions { background: var(--rep-tint); }
 
 @media (max-width: 420px) {

@@ -829,8 +829,19 @@ public sealed partial class WorkoutSessionChanges(IWorkoutSessionChangeStore sto
                         "WORKOUT_SESSION_EXERCISE_NOT_IN_PROGRESS");
                 }
 
+                var hasCompletedSet = exercise.Sets.Any(x => x.Status == WorkoutSessionSetStatuses.Completed);
+                if (request.SkipPendingSets && hasCompletedSet)
+                {
+                    foreach (var pendingSet in exercise.Sets.Where(x => x.Status == WorkoutSessionSetStatuses.Pending))
+                    {
+                        pendingSet.Status = WorkoutSessionSetStatuses.Skipped;
+                        pendingSet.SkippedAtUtc = utcNow;
+                        pendingSet.UpdatedAtUtc = utcNow;
+                    }
+                }
+
                 if (exercise.Sets.Any(x => x.Status == WorkoutSessionSetStatuses.Pending)
-                    || !exercise.Sets.Any(x => x.Status == WorkoutSessionSetStatuses.Completed))
+                    || !hasCompletedSet)
                 {
                     return WorkoutSessionChangeResult.Conflict(new
                     {
@@ -841,6 +852,51 @@ public sealed partial class WorkoutSessionChanges(IWorkoutSessionChangeStore sto
 
                 exercise.Status = WorkoutSessionExerciseStatuses.Completed;
                 exercise.CompletedAtUtc = utcNow;
+                return null;
+            });
+    }
+
+    public Task<WorkoutSessionChangeResult> ReopenWorkoutSessionExerciseAsync(
+        Guid sessionId,
+        Guid exerciseId,
+        WorkoutSessionConcurrencyRequest request,
+        Guid? userId,
+        CancellationToken cancellationToken)
+    {
+        return ChangeWorkoutSessionExerciseAsync(
+            sessionId, exerciseId, request.RowVersion, WorkoutSessionRequestValidator.Validate(request),
+            "INVALID_ROW_VERSION", userId, cancellationToken,
+            (session, exercise, utcNow) =>
+            {
+                if (!WorkoutSessionLifecycleValidator.CanReopenExercise(session.Status, exercise.Status))
+                {
+                    return ExerciseLifecycleConflict(session, "Only completed exercises can be reopened.",
+                        "WORKOUT_SESSION_EXERCISE_NOT_COMPLETED");
+                }
+
+                if (exercise.ImportedWorkoutId is not null)
+                {
+                    return WorkoutSessionChangeResult.Conflict(new
+                    {
+                        Error = "Synced wearable workouts cannot be reopened for manual set editing.",
+                        Code = "WORKOUT_SESSION_EXERCISE_NOT_EDITABLE"
+                    });
+                }
+
+                if (!session.AllowFreestyle && !request.AllowIndependentExercises &&
+                    session.Exercises.Any(item => item.Id != exercise.Id && item.Status == WorkoutSessionExerciseStatuses.InProgress))
+                {
+                    return WorkoutSessionChangeResult.Conflict(new
+                    {
+                        Error = "Finish or skip the current exercise before editing another.",
+                        Code = "WORKOUT_SESSION_EXERCISE_ALREADY_IN_PROGRESS"
+                    });
+                }
+
+                exercise.Status = WorkoutSessionExerciseStatuses.InProgress;
+                exercise.CompletedAtUtc = null;
+                exercise.StartedAtUtc ??= utcNow;
+                session.AllowFreestyle |= request.AllowIndependentExercises;
                 return null;
             });
     }
