@@ -26,7 +26,7 @@ internal static class NutritionPlanningEndpoints
                 return Results.BadRequest(new { Error = "Enter a valid daily calorie range and page number." });
             return await service.SearchAsync(user, cuisine, diet, minCalories, maxCalories, number, reviewOnly == true, ct) is { } result
                 ? Results.Ok(result) : Results.Conflict(new { Error = "Confirm your adult eligibility in My profile." });
-        })).AddEndpointFilter<MarketPlanningFilter>();
+        })).AddEndpointFilter<NutritionMarketCatalogFilter>().AddEndpointFilter<MarketPlanningFilter>();
         member.MapGet("/safe-meals", (string? cuisine, string? diet, HttpContext http,
             FitnessPlatformDbContext db, IAppPreferenceStore preferences, TimeProvider clock, CancellationToken ct) =>
             ForMember(http, async user =>
@@ -109,6 +109,8 @@ internal static class NutritionPlanningEndpoints
                     eligible.Count == 0 ? AllergenSafetyEvaluator.ReviewedFallbackGuidance : null,
                     eligible.Count == 0 ? "/profile" : null));
             })).AddEndpointFilter<MarketPlanningFilter>();
+
+
         member.MapGet("/professionals", async (string? search, NutritionPlanning service, CancellationToken ct) =>
             Results.Ok(await service.ProfessionalsAsync(search, true, ct)));
         member.MapGet("/drafts", (HttpContext http, NutritionPlanning service, CancellationToken ct) =>
@@ -116,7 +118,7 @@ internal static class NutritionPlanningEndpoints
         member.MapPost("/drafts", (SaveNutritionDraft input, HttpContext http, NutritionPlanning service, CancellationToken ct) =>
             ForMember(http, async user => await service.SaveDraftAsync(user, input.SampleId, ct) is { } draft
                 ? Results.Ok(draft) : Results.Conflict(new { Error = "The sample is unavailable or your profile is incomplete." })))
-            .AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
+            .AddEndpointFilter<NutritionMarketCatalogFilter>().AddEndpointFilter<MarketPlanningFilter>().AddEndpointFilter<SerializableTransactionFilter>();
         member.MapPost("/drafts/{id:guid}/review", (Guid id, RequestNutritionReview input, HttpContext http, NutritionPlanning service, CancellationToken ct) =>
             ForMember(http, async user => await service.RequestAsync(user, id, input, ct)
                 ? Results.NoContent() : Results.Conflict(new { Error = "The draft or professional is unavailable for review." })))
@@ -133,7 +135,7 @@ internal static class NutritionPlanningEndpoints
             if (number < 1 || number > int.MaxValue / 25)
                 return Results.BadRequest(new { Error = "Invalid page number." });
             return Results.Ok(await templates.CatalogAsync(cuisine, diet, number, ct));
-        });
+        }).AddEndpointFilter<NutritionMarketCatalogFilter>();
 
         var admin = app.MapGroup("/api/v1/admin/nutrition-planning").RequireAuthorization(policy => policy.RequireRole("Admin"));
         admin.MapGet("/professionals", async (NutritionPlanning service, CancellationToken ct) =>
